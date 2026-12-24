@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
+using System.Xml.Linq;
+using Matrix.Common.Ooxml;
+using Matrix.Sheets.Model;
+
+namespace Matrix.Sheets.Files;
+
+public enum DrawingKind { Picture, Chart, Shape, Other }
+
+/// <summary>A shape that plays a recording of the workbook when it is pressed.</summary>
+/// <param name="Id">Which recording.</param>
+/// <param name="Text">What stands on it.</param>
+public sealed record SheetButton(string Id, string Text);
+
+/// <summary>Something that lies on a sheet: a picture, a chart, a shape. Distances are in EMU (914 400 to an inch).</summary>
+public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellPos From, (double X, double Y) FromOffset, CellPos? To, (double X, double Y) ToOffset, (double X, double Y) Size)
+{
+    /// <summary>Counted from the corner of the sheet, not from a cell.</summary>
+    public bool IsAbsolute { get; init; }
+
+    /// <summary>Which one it is among everything that lies on the sheet.</summary>
+    public int Index { get; init; }
+
+    /// <summary>What it shows, in words, for those who cannot see it.</summary>
+    public string Description { get; init; } = "";
+
+    /// <summary>The part of the file that describes a chart; null when it is of a newer kind with a description of its own.</summary>
+    public string? ChartPart { get; init; }
+
+    /// <summary>The name of a button begins like this; the number of its recording follows. A name is what every program keeps.</summary>
+    internal const string ButtonName = "MatrixButton:";
+
+    /// <summary>What it plays, when it is a button.</summary>
+    public SheetButton? Button { get; init; }
+
+    /// <summary>The macro of Excel it is for ("[0]!Macro1"); null when there is none, or the file has no macros. Pressing it starts nothing by itself: the user is asked.</summary>
+    public string? Macro { get; init; }
+
+    /// <summary>What stands on a shape that is for a macro.</summary>
+    public string MacroText { get; init; } = "";
+
+    /// <summary>It is seen on paper, too.</summary>
+    public bool Prints { get; init; } = true;
+
+    /// <summary>It can be moved, sized and deleted without anything else in the file being concerned.</summary>
+    public bool CanChange { get; init; }
+
+    /// <summary>What lies on a sheet, the lowest first. Whatever cannot be read is left out: this is only for showing.</summary>
+    public static List<Drawing> Of(Sheet sheet)
+    {
+        var found = new List<Drawing>();
+        if (sheet.Book.Package is not { } package || sheet.Part is not { } part || package.RelOfKind(part, "drawing") is not { } rel || package.Xml(rel.Target) is not { } root)
+        {
+            return found;
+        }
+        var index = -1;
+        var hasMacros = Vba.VbaProject.PartOf(sheet.Book) is not null;
+        foreach (var anchor in Anchors(root).Take(2000))
+        {
+            index++;
+            var content = Content(anchor);
+            var about = content?.Descendants().FirstOrDefault(e => e.Name.LocalName == "cNvPr");
+            if (content is null)
+            {
+                continue;
+            }
+            // The buttons of the "Developer" tab are hidden here; what they are stands with the sheet.
+            var isOld = (string?)about?.Attribute("hidden") is "1" or "true";
+            var called = !hasMacros || content.Name.LocalName is not ("sp" or "pic") ? null : isOld ? MacroOfOldButton(sheet, package, (string?)about!.Attribute("id")) : (string?)content.Attribute("macro");
+            var macro = Vba.VbaStarts.NameOf(called) is null ? null : called;
+            if (isOld && macro is null)
+            {
+                continue;
+            }
+            byte[]? image = null;
+            var kind = content.Name.LocalName switch
+            {
+                "pic" => DrawingKind.Picture,
+                "graphicFrame" => ((string?)content.Descendants().FirstOrDefault(e => e.Name.LocalName == "graphicData")?.Attribute("uri") ?? "").Contains("chart", StringComparison.OrdinalIgnoreCase) ? DrawingKind.Chart : DrawingKind.Other,
+                "contentPart" => DrawingKind.Other,
+                _ => DrawingKind.Shape,
+            };
+            if (kind == DrawingKind.Picture && content.Descendants().FirstOrDefault(e => e.Name.LocalName == "blip")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "embed")?.Value is { } id
+                && package.Rel(rel.Target, id) is { External: false } picture)
+            {
+                image = package.Bytes(picture.Target);
+            }
+            // The newer kinds (a funnel, a map…) are named by another element and another kind of link.
+            var chart = kind == DrawingKind.Chart && content.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "id")?.Value is { } link
+                && package.Rel(rel.Target, link) is { External: false, Kind: "chart" } plain ? plain.Target : null;
+            var (from, fromOffset) = Corner(anchor, "from");
+            var (to, toOffset) = Corner(anchor, "to");
+            var name = (string?)about?.Attribute("name") ?? "";
+            var description = (string?)about?.Attribute("descr") ?? "";
+            var button = content.Name.LocalName == "sp" && name.StartsWith(ButtonName, StringComparison.Ordinal) && name[ButtonName.Length..].Split(':')[0] is var recording && Macros.RecordingStore.IsId(recording)
+                ? new SheetButton(recording, string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim()) : null;
+            var words = macro is not null && content.Name.LocalName == "sp" ? string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim() : "";
+            var prints = (string?)anchor.Elements().FirstOrDefault(e => e.Name.LocalName == "clientData")?.Attribute("fPrintsWithSheet") is not ("0" or "false");
+            // What a slicer or something still newer is made of hangs together with other parts.
+            var simple = !isOld && (kind is DrawingKind.Picture or DrawingKind.Chart || kind == DrawingKind.Shape && content.Name.LocalName is "sp" or "cxnSp" or "grpSp");
+            if (anchor.Name.LocalName == "absoluteAnchor")
+            {
+                found.Add(new Drawing(name, kind, image, default, Pair(anchor, "pos", "x", "y"), null, default, Pair(anchor, "ext", "cx", "cy")) { IsAbsolute = true, Index = index, Description = description, ChartPart = chart, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+            }
+            else if (from is { } start)
+            {
+                found.Add(new Drawing(name, kind, image, start, fromOffset, anchor.Name.LocalName == "twoCellAnchor" ? to : null, toOffset, Pair(anchor, "ext", "cx", "cy")) { Index = index, Description = description, ChartPart = chart, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+            }
+        }
+        return found;
+    }
+
+    /// <summary>What a button of the "Developer" tab starts; null for the boxes and lists there, which would have to change something as well.</summary>
+    private static string? MacroOfOldButton(Sheet sheet, OoxmlPackage package, string? id)
+    {
+        if (id is null || sheet.Xml.Descendants().FirstOrDefault(e => e.Name.LocalName == "control" && (string?)e.Attribute("shapeId") == id) is not { } control
+            || control.Attributes().FirstOrDefault(a => a.Name.LocalName == "id" && a.Name.NamespaceName.Length > 0)?.Value is not { } link || package.Rel(sheet.Part!, link) is not { External: false, Kind: "ctrlProp" } rel
+            || (string?)package.Xml(rel.Target)?.Attribute("objectType") != "Button")
+        {
+            return null;
+        }
+        return (string?)control.Elements().FirstOrDefault(e => e.Name.LocalName == "controlPr")?.Attribute("macro");
+    }
+
+    /// <summary>The places on the sheet, each with one thing on it.</summary>
+    internal static IEnumerable<XElement> Anchors(XElement root) => Unwrap(root.Elements()).Where(e => e.Name.LocalName is "twoCellAnchor" or "oneCellAnchor" or "absoluteAnchor");
+
+    internal static XElement? Content(XElement anchor) => Unwrap(anchor.Elements()).FirstOrDefault(e => e.Name.LocalName is "pic" or "graphicFrame" or "sp" or "cxnSp" or "grpSp" or "contentPart");
+
+    private static IEnumerable<XElement> Unwrap(IEnumerable<XElement> elements) =>
+        elements.SelectMany(e => e.Name.LocalName == "AlternateContent" ? (e.Elements().FirstOrDefault(x => x.Name.LocalName == "Choice") ?? e.Elements().FirstOrDefault())?.Elements() ?? [] : [e]);
+
+    private static double Number(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 0, 1e10) : 0;
+
+    private static (double, double) Pair(XElement anchor, string name, string x, string y)
+    {
+        var e = anchor.Elements().FirstOrDefault(a => a.Name.LocalName == name);
+        return (Number((string?)e?.Attribute(x)), Number((string?)e?.Attribute(y)));
+    }
+
+    private static (CellPos?, (double, double)) Corner(XElement anchor, string name)
+    {
+        if (anchor.Elements().FirstOrDefault(a => a.Name.LocalName == name) is not { } e)
+        {
+            return (null, default);
+        }
+        double Part(string part) => Number(e.Elements().FirstOrDefault(x => x.Name.LocalName == part)?.Value.Trim());
+        return (new CellPos((int)Math.Min(Part("row"), A1.MaxRows - 1), (int)Math.Min(Part("col"), A1.MaxCols - 1)), (Part("colOff"), Part("rowOff")));
+    }
+}

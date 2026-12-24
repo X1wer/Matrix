@@ -1,0 +1,87 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<UserControl x:Class="Matrix.Shell.Forms.RecordPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Matrix.Shell.Localization"
+             xmlns:s="clr-namespace:Matrix.Shell"
+             xmlns:f="clr-namespace:Matrix.Shell.Forms">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Matrix.Shell;component/Styles.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Bar" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+        <Setter Property="MinHeight" Value="46" />
+        <Setter Property="MinWidth" Value="50" />
+        <Setter Property="Padding" Value="13,3" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+      </Style>
+      <f:MeaningConverter x:Key="Meaning" />
+      <DataTemplate x:Key="Choice">
+        <StackPanel>
+          <TextBlock Text="{Binding Mode=OneTime}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Converter={StaticResource Meaning}, Mode=OneTime}" Visibility="{Binding Converter={StaticResource Meaning}, Mode=OneTime}" FontSize="17" TextWrapping="Wrap" />
+        </StackPanel>
+      </DataTemplate>
+      <Style x:Key="ChoiceItem" TargetType="ListBoxItem" BasedOn="{StaticResource BigListItem}">
+        <Setter Property="AutomationProperties.Name" Value="{Binding Converter={StaticResource Meaning}, ConverterParameter=all, Mode=OneTime}" />
+      </Style>
+      <Style x:Key="Words" TargetType="TextBlock">
+        <Setter Property="Margin" Value="9,0,0,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid x:Name="All" Margin="22,14,22,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+    <WrapPanel x:Name="Bar">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="PreviousButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_PreviousHint}" AutomationProperties.Name="{l:T Form_Previous}">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE76B;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Form_Previous}" /></StackPanel>
+        </Button>
+        <TextBlock x:Name="Position" x:FieldModifier="public" FontSize="20" FontWeight="SemiBold" MinWidth="76" TextAlignment="Center" VerticalAlignment="Center" Margin="2,0,10,8" Foreground="{DynamicResource MxTextBrush}" s:Live.Setting="Polite" />
+        <Button x:Name="NextButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_NextHint}" AutomationProperties.Name="{l:T Form_Next}">
+          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Words}" Text="{l:T Form_Next}" Margin="0,0,9,0" /><s:Symbol Glyph="&#xE76C;" Size="18" /></StackPanel>
+        </Button>
+      </StackPanel>
+      <Button x:Name="NewButton" x:FieldModifier="public" Style="{StaticResource BigButton}" MinWidth="50" MinHeight="46" Padding="15,3" FontSize="19" Margin="0,0,8,8" ToolTip="{l:T Form_NewHint}" AutomationProperties.Name="{l:T Form_New}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE710;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Form_New}" /></StackPanel>
+      </Button>
+      <Button x:Name="SearchButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_SearchHint}" AutomationProperties.Name="{l:T Form_Search}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE721;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Form_Search}" /></StackPanel>
+      </Button>
+      <Button x:Name="DeleteButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_DeleteHint}" AutomationProperties.Name="{l:T Form_Delete}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE74D;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Form_Delete}" /></StackPanel>
+      </Button>
+      <Button x:Name="FieldsButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_FieldsHint}" AutomationProperties.Name="{l:T Form_Fields}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE713;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Form_Fields}" /></StackPanel>
+      </Button>
+      <Button x:Name="UndoButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_UndoHint}" AutomationProperties.Name="{l:T Common_Undo}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE7A7;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Common_Undo}" /></StackPanel>
+      </Button>
+      <Button x:Name="RedoButton" x:FieldModifier="public" Style="{StaticResource Bar}" ToolTip="{l:T Form_RedoHint}" AutomationProperties.Name="{l:T Common_Redo}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE7A6;" Size="18" /><TextBlock Style="{StaticResource Words}" Text="{l:T Common_Redo}" /></StackPanel>
+      </Button>
+    </WrapPanel>
+    <StackPanel x:Name="Head" Grid.Row="1" Margin="0,2,0,8">
+      <TextBlock x:Name="RecordTitle" x:FieldModifier="public" Style="{StaticResource PageTitle}" FontSize="27" Margin="0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="Remark" x:FieldModifier="public" Style="{StaticResource Subtle}" />
+    </StackPanel>
+    <ScrollViewer x:Name="Scroll" x:FieldModifier="public" Grid.Row="2" VerticalScrollBarVisibility="Auto" Focusable="False">
+      <Grid Margin="0,2,12,14">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="1100" /></Grid.ColumnDefinitions>
+        <StackPanel>
+          <StackPanel x:Name="List" />
+          <StackPanel x:Name="RelatedList" />
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+    <Popup x:Name="Choices" x:FieldModifier="public" Placement="Bottom" AllowsTransparency="True" StaysOpen="False" PopupAnimation="None">
+      <Border Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="2" CornerRadius="8" Padding="4" LayoutTransform="{DynamicResource MxPopupScale}">
+        <ListBox x:Name="ChoiceList" x:FieldModifier="public" Style="{StaticResource BigList}" ItemTemplate="{StaticResource Choice}" ItemContainerStyle="{StaticResource ChoiceItem}" FontSize="20" BorderThickness="0" AutomationProperties.Name="{l:T Form_Choices}" />
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

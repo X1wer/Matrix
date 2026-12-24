@@ -1,0 +1,74 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<UserControl x:Class="Matrix.Sheets.UI.Writing.VbaPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Matrix.Shell.Localization;assembly=Matrix.Shell"
+             xmlns:s="clr-namespace:Matrix.Shell;assembly=Matrix.Shell"
+             xmlns:w="clr-namespace:Matrix.Sheets.UI.Writing">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Matrix.Shell;component/Styles.xaml" />
+        <ResourceDictionary Source="CodeField.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+      <DataTemplate DataType="{x:Type w:VbaItem}">
+        <DockPanel Margin="{Binding Indent}" ToolTip="{Binding Hint}">
+          <s:Symbol DockPanel.Dock="Right" Glyph="&#xE7BA;" Size="20" Margin="8,0,0,0" Visibility="{Binding IsSuspicious, Converter={StaticResource VisibleWhen}}" />
+          <StackPanel>
+            <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="{Binding Weight}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding About}" FontSize="15" TextWrapping="Wrap" Visibility="{Binding About, Converter={StaticResource VisibleWhen}}" />
+          </StackPanel>
+        </DockPanel>
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid x:Name="All" Margin="14,10,14,10">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+    <Border x:Name="Verdict" BorderThickness="2" CornerRadius="6" Padding="14,8" Margin="0,0,0,10">
+      <DockPanel>
+        <s:Symbol x:Name="VerdictSign" DockPanel.Dock="Left" Size="30" Margin="0,0,14,0" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="VerdictTitle" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock x:Name="VerdictText" FontSize="17" TextWrapping="Wrap" Margin="0,2,0,0" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <WrapPanel Grid.Row="1">
+      <s:OpenButton x:Name="ListButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" Padding="12,4" FontSize="18" Margin="0,0,10,8" AutomationProperties.Name="{l:T Vba_List}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE8FD;" Size="20" /><TextBlock Text="{l:T Vba_List}" Margin="10,0,0,0" /></StackPanel>
+      </s:OpenButton>
+      <DockPanel Margin="0,0,12,8">
+        <TextBlock x:Name="SearchLabel" Style="{StaticResource Body}" Text="{l:T Vba_Search}" VerticalAlignment="Center" Margin="2,0,10,0" />
+        <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Width="230" MaxLength="200" ToolTip="{l:T Vba_SearchHint}" AutomationProperties.Name="{l:T Vba_Search}" />
+        <Button x:Name="PreviousButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" MinWidth="46" Margin="6,0,0,0" ToolTip="{l:T Vba_Previous}" AutomationProperties.Name="{l:T Vba_Previous}"><s:Symbol Glyph="&#xE70E;" Size="18" /></Button>
+        <Button x:Name="NextButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" MinWidth="46" ToolTip="{l:T Vba_Next}" AutomationProperties.Name="{l:T Vba_Next}"><s:Symbol Glyph="&#xE70D;" Size="18" /></Button>
+        <TextBlock x:Name="SearchCount" FontSize="17" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource MxTextBrush}" s:Live.Setting="Polite" />
+      </DockPanel>
+      <Button x:Name="CopyButton" Style="{StaticResource SecondaryButton}" MinHeight="46" Padding="14,4" Margin="0,0,0,8" ToolTip="{l:T Vba_CopyHint}" AutomationProperties.Name="{l:T Vba_Copy}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE8C8;" Size="20" /><TextBlock x:Name="CopyText" Text="{l:T Vba_Copy}" Margin="10,0,0,0" /></StackPanel>
+      </Button>
+    </WrapPanel>
+    <Border x:Name="RunBar" Grid.Row="2" BorderThickness="2" CornerRadius="6" Padding="10,8" Margin="0,0,0,10" Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxBorderBrush}" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="RunButton" DockPanel.Dock="Left" Style="{StaticResource BigButton}" MinHeight="46" Padding="18,4" Margin="0,0,14,0" VerticalAlignment="Center" ToolTip="{l:T Vba_RunHint}" AutomationProperties.Name="{l:T Macro_Run}">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE768;" Size="20" /><TextBlock Text="{l:T Macro_Run}" Margin="10,0,0,0" /></StackPanel>
+        </Button>
+        <s:Symbol x:Name="RunSign" DockPanel.Dock="Left" Glyph="&#xE72E;" Size="22" Margin="4,0,14,0" />
+        <Button x:Name="WhyButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Padding="14,4" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock x:Name="WhyText" Text="{l:T Macro_FailedLook}" FontSize="17" /></Button>
+        <Button x:Name="ForgetButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Padding="14,4" Margin="12,0,0,0" VerticalAlignment="Center"><TextBlock Text="{l:T Vba_Forget}" FontSize="17" /></Button>
+        <TextBlock x:Name="RunText" FontSize="17" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource MxTextBrush}" />
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="3">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <ListBox x:Name="Items" Style="{StaticResource BigList}" Width="330" Margin="0,0,12,0" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{l:T Vba_List}" />
+      <Border x:Name="Overview" Grid.Column="1" Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="2" CornerRadius="6">
+        <ScrollViewer x:Name="OverviewScroll" VerticalScrollBarVisibility="Auto" Focusable="True" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{l:T Vba_Overview}">
+          <StackPanel x:Name="OverviewList" Margin="18,12" />
+        </ScrollViewer>
+      </Border>
+      <w:CodeBox x:Name="Code" Grid.Column="1" Visibility="Collapsed" />
+    </Grid>
+  </Grid>
+</UserControl>

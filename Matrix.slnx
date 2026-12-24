@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Matrix.Common/Matrix.Common.csproj" />
+    <Project Path="src/Matrix.Sheets/Matrix.Sheets.csproj" />
+    <Project Path="src/Matrix.Shell/Matrix.Shell.csproj" />
+    <Project Path="src/Matrix.Sheets.UI/Matrix.Sheets.UI.csproj" />
+    <Project Path="src/Matrix.App/Matrix.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Matrix.Tests/Matrix.Tests.csproj" />
+  </Folder>
+</Solution>

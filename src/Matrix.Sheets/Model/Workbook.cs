@@ -1,0 +1,803 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
+using System.Xml.Linq;
+using Matrix.Common.Editing;
+using Matrix.Common.Forms;
+using Matrix.Common.Ooxml;
+using Matrix.Sheets.Formulas;
+
+namespace Matrix.Sheets.Model;
+
+/// <summary>An edit the program does not carry out, with the key of the text that tells the user why.</summary>
+public sealed class EditRefusedException(string key, params object[] args) : Exception(key)
+{
+    public string Key { get; } = key;
+
+    public object[] Args { get; } = args;
+}
+
+/// <summary>
+/// The open workbook. Everything that changes it goes through the methods below inside a <see cref="History.Run"/>,
+/// which is why any edit can be undone without knowing what it was.
+/// </summary>
+public sealed class Workbook
+{
+    private Dictionary<string, Sheet>? _sheetsByName;
+    private Dictionary<string, List<DefinedName>>? _namesByName;
+
+    public Workbook(CultureInfo culture)
+    {
+        Culture = culture;
+        Calculator = new Calculator(this);
+        Relations = new Relations(this);
+        History.Changed += _ =>
+        {
+            Settle();
+            Changed?.Invoke();
+        };
+    }
+
+    /// <summary>A new, empty workbook with one sheet.</summary>
+    public static Workbook Create(CultureInfo culture, string sheetName)
+    {
+        var book = new Workbook(culture);
+        book.Sheets.Add(new Sheet(book, sheetName) { SheetId = 1, Changed = true });
+        return book;
+    }
+
+    /// <summary>After every edit, undo and redo, with the results already worked out.</summary>
+    public event Action? Changed;
+
+    public List<Sheet> Sheets { get; } = [];
+
+    /// <summary>The sheet the file was left on.</summary>
+    public Sheet? ActiveSheet => int.TryParse((string?)Xml?.Element(Xml.Name.Namespace + "bookViews")?.Elements().FirstOrDefault()?.Attribute("activeTab") ?? "0", out var i) ? Sheets.ElementAtOrDefault(i) : null;
+
+    public StyleTable Styles { get; internal set; } = new();
+
+    public History History { get; } = new();
+
+    public Calculator Calculator { get; }
+
+    /// <summary>Notes which cells are written while steps are recorded or played.</summary>
+    internal Macros.FreshCells? Fresh { get; set; }
+
+    /// <summary>The language of numbers, dates and function results.</summary>
+    public CultureInfo Culture { get; set; }
+
+    public bool Date1904 { get; internal set; }
+
+    /// <summary>The clock (tests set their own).</summary>
+    public Func<DateTime> Now { get; set; } = () => DateTime.Now;
+
+    public IReadOnlyList<DefinedName> Names { get; internal set; } = [];
+
+    public IReadOnlyList<TableInfo> Tables { get; internal set; } = [];
+
+    /// <summary>The file as it was read, with every part this program does not interpret.</summary>
+    public OoxmlPackage? Package { get; internal set; }
+
+    /// <summary>The recorded steps kept in the file.</summary>
+    public IReadOnlyList<Macros.StoredRecording> Recordings => _recordings.In(Package);
+
+    private readonly Files.OwnData<Macros.StoredRecording> _recordings = new(Macros.RecordingStore.Read);
+
+    /// <summary>What the file says about the forms of its tables; see <see cref="FormOf"/>.</summary>
+    internal IReadOnlyList<FormLayout> Forms => _forms.In(Package);
+
+    private readonly Files.OwnData<FormLayout> _forms = new(Matrix.Sheets.Forms.FormStore.Read);
+
+    /// <summary>
+    /// How the form of a table looks; null when nobody has changed anything about it. It is found by the name of the table, or
+    /// by its number when another program has given it another name; a table that has nothing else in common with it is another one.
+    /// </summary>
+    public FormLayout? FormOf(TableInfo table)
+    {
+        var forms = Forms;
+        return forms.Count == 0 ? null : forms.FirstOrDefault(f => string.Equals(f.Table, table.Name, StringComparison.OrdinalIgnoreCase))
+            ?? forms.FirstOrDefault(f => f.Id > 0 && f.Id == table.Id && FindTable(f.Table) is null && f.Fields.Any(x => table.ColumnIndex(x.Column) >= 0));
+    }
+
+    /// <summary>How the tables hang together, and what is asked of their columns.</summary>
+    public Relations Relations { get; }
+
+    /// <summary>The workbook part's XML; its sheets and names are written anew from the model.</summary>
+    internal XElement? Xml { get; set; }
+
+    /// <summary>The common texts of the file as it was read.</summary>
+    internal Files.SharedStrings? Strings { get; set; }
+
+    /// <summary>Things the file holds that are kept, but not shown or not calculated.</summary>
+    public IReadOnlyList<string> Notices { get; internal set; } = [];
+
+    // ---- Finding ----
+
+    public Sheet? FindSheet(string name)
+    {
+        if (_sheetsByName is null)
+        {
+            _sheetsByName = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in Sheets)
+            {
+                _sheetsByName.TryAdd(s.Name, s);
+            }
+        }
+        return _sheetsByName.GetValueOrDefault(name);
+    }
+
+    /// <summary>A defined name; the sheet's own names come before the workbook's.</summary>
+    public DefinedName? FindName(string name, Sheet? home) => FindNames(name) is { Count: > 0 } found ? found.FirstOrDefault(n => n.Scope == home && home is not null) ?? found.FirstOrDefault(n => n.Scope is null) : null;
+
+    /// <summary>All that are called so, on whatever sheet.</summary>
+    internal IReadOnlyList<DefinedName> FindNames(string name)
+    {
+        if (_namesByName is null)
+        {
+            _namesByName = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var n in Names)
+            {
+                if (!_namesByName.TryGetValue(n.Name, out var list))
+                {
+                    _namesByName[n.Name] = list = [];
+                }
+                list.Add(n);
+            }
+        }
+        return _namesByName.TryGetValue(name, out var found) ? found : [];
+    }
+
+    public TableInfo? FindTable(string name) => Tables.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public TableInfo? TableAt(Sheet sheet, int row, int col) => Tables.FirstOrDefault(t => t.Sheet == sheet && t.Area.Contains(row, col));
+
+    /// <summary>The cells a table reference means for a formula at a place.</summary>
+    public RefVal? Resolve(TableNode node, Sheet home, int row, int col)
+    {
+        var table = node.Table.Length == 0 ? TableAt(home, row, col) : FindTable(node.Table);
+        if (table is null)
+        {
+            return null;
+        }
+        var first = node.FirstColumn is null ? 0 : table.ColumnIndex(node.FirstColumn);
+        var last = node.LastColumn is not null ? table.ColumnIndex(node.LastColumn) : node.FirstColumn is null ? table.Columns.Count - 1 : first;
+        if (first < 0 || last < 0)
+        {
+            return null;
+        }
+        if (first > last)
+        {
+            (first, last) = (last, first);
+        }
+        var data = table.DataArea;
+        int r1, r2;
+        if (node.Items == TableItems.ThisRow)
+        {
+            if (row < data.Row1 || row > data.Row2)
+            {
+                return null;
+            }
+            r1 = r2 = row;
+        }
+        else
+        {
+            var items = node.Items == TableItems.None ? TableItems.Data : node.Items;
+            r1 = int.MaxValue;
+            r2 = -1;
+            if (items.HasFlag(TableItems.Headers) && table.HeaderRows > 0)
+            {
+                r1 = table.Area.Row1;
+                r2 = r1;
+            }
+            if (items.HasFlag(TableItems.Data))
+            {
+                r1 = Math.Min(r1, data.Row1);
+                r2 = Math.Max(r2, data.Row2);
+            }
+            if (items.HasFlag(TableItems.Totals) && table.TotalsRows > 0)
+            {
+                r1 = Math.Min(r1, table.Area.Row2);
+                r2 = table.Area.Row2;
+            }
+            if (r2 < 0)
+            {
+                return null;
+            }
+        }
+        return new RefVal(table.Sheet, new Area(r1, table.Area.Col1 + first, r2, table.Area.Col1 + last));
+    }
+
+    // ---- Changing; only inside History.Run ----
+
+    /// <summary>Forgets what is worked out from sheets, names and tables, and has everything calculated again.</summary>
+    /// <param name="moved">Cells have gone to other places, too.</param>
+    private void Structure(bool moved = false)
+    {
+        _sheetsByName = null;
+        _namesByName = null;
+        if (moved)
+        {
+            Relations.CellsMoved();
+        }
+        Calculator.StructureChanged();
+    }
+
+    /// <summary>Has the results worked out in the middle of a step, for those who want to look at them before it is finished.</summary>
+    internal void Settle()
+    {
+        foreach (var s in Sheets)
+        {
+            s.ForgetExtent();
+        }
+        Calculator.Recalculate();
+    }
+
+    /// <summary>A list that grows to millions without ever being copied, and takes next to nothing for one entry.</summary>
+    private sealed class Blocks<T>
+    {
+        private const int Bits = 11;
+        private const int Size = 1 << Bits;
+
+        private readonly List<T[]> _blocks = [new T[1]];
+
+        public int Count { get; private set; }
+
+        public T this[int i] => _blocks[i >> Bits][i & (Size - 1)];
+
+        public void Add(T one)
+        {
+            var at = Count & (Size - 1);
+            if (at == 0 && Count > 0)
+            {
+                _blocks.Add(new T[Size]);
+            }
+            else if (at == _blocks[^1].Length)
+            {
+                var last = _blocks[^1];
+                Array.Resize(ref last, Math.Min(Size, at * 4));
+                _blocks[^1] = last;
+            }
+            _blocks[^1][at] = one;
+            Count++;
+        }
+    }
+
+    /// <summary>Rows that get other properties, one after the other: a filter hides them by the hundred thousand.</summary>
+    private sealed class RowChanges(Sheet sheet) : IChange
+    {
+        private readonly Blocks<(int Row, RowProps Old, RowProps Now)> _all = new();
+
+        public bool IsOf(Sheet other) => ReferenceEquals(other, sheet);
+
+        public void Do(int row, RowProps old, RowProps now)
+        {
+            Set(row, old, now);
+            _all.Add((row, old, now));
+        }
+
+        public void Redo()
+        {
+            for (var i = 0; i < _all.Count; i++)
+            {
+                var (row, old, now) = _all[i];
+                Set(row, old, now);
+            }
+        }
+
+        public void Undo()
+        {
+            for (var i = _all.Count - 1; i >= 0; i--)
+            {
+                var (row, old, now) = _all[i];
+                Set(row, now, old);
+            }
+        }
+
+        private void Set(int row, RowProps from, RowProps to)
+        {
+            sheet.Cells.SetProps(row, to);
+            sheet.Changed = true;
+            sheet.ForgetOutline();
+            if (from.Hidden != to.Hidden)
+            {
+                sheet.Book.Calculator.VisibilityChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Cells of a sheet that get something else, one after the other. Sorting a long list moves millions: they are kept in blocks,
+    /// not each as an object of its own.
+    /// </summary>
+    private sealed class CellChanges(Sheet sheet) : IChange
+    {
+        private readonly Blocks<(int Row, int Col, Cell? Old, Cell? Now)> _all = new();
+
+        public bool IsOf(Sheet other) => ReferenceEquals(other, sheet);
+
+        /// <summary>Makes a change and keeps it.</summary>
+        public void Do(int row, int col, Cell? old, Cell? now)
+        {
+            Put(row, col, old, now);
+            _all.Add((row, col, old, now));
+        }
+
+        public void Redo()
+        {
+            for (var i = 0; i < _all.Count; i++)
+            {
+                var (row, col, old, now) = _all[i];
+                Put(row, col, old, now);
+            }
+        }
+
+        public void Undo()
+        {
+            for (var i = _all.Count - 1; i >= 0; i--)
+            {
+                var (row, col, old, now) = _all[i];
+                Put(row, col, now, old);
+            }
+        }
+
+        private void Put(int row, int col, Cell? from, Cell? to)
+        {
+            sheet.Cells.Set(row, col, to);
+            sheet.Changed = true;
+            sheet.Book.Calculator.CellChanged(sheet, row, col, from, to);
+            sheet.Book.Relations.CellChanged(sheet, row, col, from, to);
+        }
+    }
+
+    /// <summary>Puts a cell in its place (null takes it out).</summary>
+    public void Put(Sheet sheet, int row, int col, Cell? cell)
+    {
+        // For macros: what one step of theirs does to the cells has an end as well.
+        Formulas.WorkGuard.Tick(4);
+        if (cell is { IsBlank: true, Style: 0 } && (sheet.Cells.Props(row).Style ?? sheet.ColumnAt(col)?.Style ?? 0) == 0)
+        {
+            cell = null;
+        }
+        var old = sheet.Cells.Get(row, col);
+        if (!ReferenceEquals(old, cell))
+        {
+            Fresh?.Put(old, cell);
+            if (History.Last is CellChanges last && last.IsOf(sheet))
+            {
+                last.Do(row, col, old, cell);
+                History.Added();
+                return;
+            }
+            var first = new CellChanges(sheet);
+            History.Do(first);
+            first.Do(row, col, old, cell);
+        }
+    }
+
+    public void PutRow(Sheet sheet, int row, RowProps props)
+    {
+        Formulas.WorkGuard.Tick(4);
+        var old = sheet.Cells.Props(row);
+        if (old == props)
+        {
+            return;
+        }
+        if (History.Last is RowChanges last && last.IsOf(sheet))
+        {
+            last.Do(row, old, props);
+            History.Added();
+            return;
+        }
+        var first = new RowChanges(sheet);
+        History.Do(first);
+        first.Do(row, old, props);
+    }
+
+    /// <summary>Gives a run of columns new properties; the ones around them are split off as needed.</summary>
+    public void PutColumns(Sheet sheet, int first, int last, Func<ColSpan, ColSpan> change)
+    {
+        var result = new List<ColSpan>();
+        var next = first;
+        void Gap(int to)
+        {
+            if (next <= to)
+            {
+                result.Add(change(new ColSpan(next, to)));
+                next = to + 1;
+            }
+        }
+        foreach (var c in sheet.Columns)
+        {
+            if (c.Last < first)
+            {
+                result.Add(c);
+                continue;
+            }
+            if (c.First > last)
+            {
+                Gap(last);
+                result.Add(c);
+                continue;
+            }
+            Gap(c.First - 1);
+            if (c.First < first)
+            {
+                result.Add(c with { Last = first - 1 });
+            }
+            var (a, b) = (Math.Max(c.First, first), Math.Min(c.Last, last));
+            result.Add(change(c with { First = a, Last = b }));
+            next = b + 1;
+            if (c.Last > last)
+            {
+                result.Add(c with { First = last + 1 });
+            }
+        }
+        Gap(last);
+        // Neighbours that have become the same are joined again.
+        var joined = new List<ColSpan>();
+        foreach (var c in result.Where(c => c is { Width: not null } or { Hidden: true } or { Style: not null } or { Outline: > 0 } or { Attributes: not null }))
+        {
+            if (joined.Count > 0 && joined[^1].Last + 1 == c.First && joined[^1] with { First = 0, Last = 0 } == c with { First = 0, Last = 0 })
+            {
+                joined[^1] = joined[^1] with { Last = c.Last };
+            }
+            else
+            {
+                joined.Add(c);
+            }
+        }
+        SetColumns(sheet, joined);
+    }
+
+    internal void SetColumns(Sheet sheet, IReadOnlyList<ColSpan> columns)
+    {
+        var old = sheet.Columns;
+        void Set(IReadOnlyList<ColSpan> c)
+        {
+            sheet.Columns = c;
+            sheet.Changed = true;
+            sheet.ForgetOutline();
+        }
+        History.Do(() => Set(columns), () => Set(old));
+    }
+
+    public void SetMerges(Sheet sheet, IReadOnlyList<Area> merges)
+    {
+        var old = sheet.Merges;
+        void Set(IReadOnlyList<Area> m)
+        {
+            Calculator.MergesChanged(sheet, sheet.Merges.Except(m).Concat(m.Except(sheet.Merges)));
+            sheet.Merges = m;
+            sheet.Changed = true;
+        }
+        History.Do(() => Set(merges), () => Set(old));
+    }
+
+    /// <summary>Replaces one element of the sheet's XML (null removes it).</summary>
+    public void SetXml(Sheet sheet, string name, XElement? element)
+    {
+        if (element is null && sheet.Element(name) is null)
+        {
+            return;
+        }
+        SetXml(sheet, Sheet.With(sheet.Xml, name, element));
+    }
+
+    internal void SetXml(Sheet sheet, XElement xml)
+    {
+        var old = sheet.Xml;
+        void Set(XElement x)
+        {
+            sheet.Xml = x;
+            sheet.Changed = true;
+            sheet.ForgetOutline();
+        }
+        History.Do(() => Set(xml), () => Set(old));
+    }
+
+    public void SetNames(IReadOnlyList<DefinedName> names)
+    {
+        var old = Names;
+        // A filter notes its area under a name that no formula can use: in a long list that is no reason to look through all formulas.
+        static IEnumerable<DefinedName> Used(IReadOnlyList<DefinedName> n) => n.Where(x => !x.Name.Equals("_xlnm._FilterDatabase", StringComparison.OrdinalIgnoreCase));
+        var matters = !Used(old).SequenceEqual(Used(names));
+        void Set(IReadOnlyList<DefinedName> n)
+        {
+            Names = n;
+            _namesByName = null;
+            if (matters)
+            {
+                Structure();
+            }
+        }
+        History.Do(() => Set(names), () => Set(old));
+    }
+
+    internal void SetTables(IReadOnlyList<TableInfo> tables)
+    {
+        var old = Tables;
+        void Set(IReadOnlyList<TableInfo> t)
+        {
+            Tables = t;
+            Structure();
+        }
+        History.Do(() => Set(tables), () => Set(old));
+    }
+
+    /// <summary>Puts a changed copy of the file's parts in place of the old ones.</summary>
+    internal void SetPackage(OoxmlPackage package)
+    {
+        var old = Package;
+        History.Do(() => Package = package, () => Package = old);
+    }
+
+    /// <summary>Replaces the XML of the workbook itself.</summary>
+    internal void SetBookXml(XElement xml)
+    {
+        var old = Xml;
+        History.Do(() => Xml = xml, () => Xml = old);
+    }
+
+    /// <summary>Gives a new sheet its place among the file's parts before it is saved, because something of it has to be there already.</summary>
+    internal void SetPart(Sheet sheet, string part)
+    {
+        var old = sheet.Part;
+        History.Do(
+            () =>
+            {
+                sheet.Part = part;
+                sheet.Changed = true;
+            },
+            () => sheet.Part = old);
+    }
+
+    internal void RenameSheet(Sheet sheet, string name)
+    {
+        var old = sheet.Name;
+        void Set(string n)
+        {
+            sheet.Name = n;
+            Structure();
+        }
+        History.Do(() => Set(name), () => Set(old));
+    }
+
+    internal void SetState(Sheet sheet, SheetState state)
+    {
+        var old = sheet.State;
+        History.Do(() => sheet.State = state, () => sheet.State = old);
+    }
+
+    internal void InsertSheet(int at, Sheet sheet) => History.Do(
+        () =>
+        {
+            Sheets.Insert(at, sheet);
+            Structure();
+        },
+        () =>
+        {
+            Sheets.Remove(sheet);
+            Structure();
+        });
+
+    internal void RemoveSheet(Sheet sheet)
+    {
+        var at = Sheets.IndexOf(sheet);
+        History.Do(
+            () =>
+            {
+                Sheets.Remove(sheet);
+                Structure();
+            },
+            () =>
+            {
+                Sheets.Insert(at, sheet);
+                Structure();
+            });
+    }
+
+    internal void MoveSheet(Sheet sheet, int to)
+    {
+        var from = Sheets.IndexOf(sheet);
+        void Set(int place)
+        {
+            Sheets.Remove(sheet);
+            Sheets.Insert(place, sheet);
+            Structure();
+        }
+        History.Do(() => Set(to), () => Set(from));
+    }
+
+    /// <summary>
+    /// Moves the cells of some columns down from a row on, or those of some rows to the right from a column on; with a
+    /// negative count up or to the left, over the ones that go. Everything beside them stays.
+    /// </summary>
+    internal void ShiftCells(Sheet sheet, bool rows, (int First, int Last) within, int at, int count)
+    {
+        Area Part(int first, int last) => rows ? new Area(first, within.First, last, within.Last) : new Area(within.First, first, within.Last, last);
+        List<(int Row, int Col, Cell Cell)> Take(int from) => [.. sheet.Cells.In(Part(from, (rows ? A1.MaxRows : A1.MaxCols) - 1))];
+        void Move(List<(int Row, int Col, Cell Cell)> cells, int by)
+        {
+            foreach (var (r, c, _) in cells)
+            {
+                sheet.Cells.Set(r, c, null);
+            }
+            foreach (var (r, c, cell) in cells)
+            {
+                sheet.Cells.Set(rows ? r + by : r, rows ? c : c + by, cell);
+            }
+            sheet.Changed = true;
+            Structure(true);
+        }
+        if (count > 0)
+        {
+            History.Do(() => Move(Take(at), count), () => Move(Take(at + count), -count));
+            return;
+        }
+        List<(int Row, int Col, Cell Cell)> gone = [];
+        History.Do(
+            () =>
+            {
+                gone = [.. sheet.Cells.In(Part(at, at - count - 1))];
+                gone.ForEach(g => sheet.Cells.Set(g.Row, g.Col, null));
+                Move(Take(at - count), count);
+            },
+            () =>
+            {
+                Move(Take(at), -count);
+                gone.ForEach(g => sheet.Cells.Set(g.Row, g.Col, g.Cell));
+            });
+    }
+
+    /// <summary>The same for many single rows at once, whole or only in some columns.</summary>
+    internal void ShiftEach(Editing.StructureEdit edit)
+    {
+        var sheet = edit.Sheet;
+        void After()
+        {
+            sheet.Changed = true;
+            sheet.ForgetOutline();
+            Structure(true);
+        }
+        if (edit.Within is null)
+        {
+            // Only what has gone is remembered. The rows that have moved are taken from where they are now: one that was emptied and
+            // filled again in the meantime is another object, and the old one has nothing in it.
+            List<(int Row, RowData Data)> gone = [];
+            History.Do(
+                () =>
+                {
+                    var rows = sheet.Cells.TakeRows(edit.At);
+                    gone = [.. rows.Where(r => edit.Index(r.Row) is not (>= 0 and < A1.MaxRows))];
+                    sheet.Cells.PutBack(from r in rows let to = edit.Index(r.Row) where to is >= 0 and < A1.MaxRows select (to.Value, r.Data));
+                    After();
+                },
+                () =>
+                {
+                    var rows = sheet.Cells.TakeRows(edit.At);
+                    var next = 0;
+                    var back = new List<(int Row, RowData Data)>(gone);
+                    for (var i = edit.At; next < rows.Count && i < A1.MaxRows; i++)
+                    {
+                        if (edit.Index(i) is not { } to)
+                        {
+                            continue;
+                        }
+                        // (Rows that were put in have nothing to go back to.)
+                        while (next < rows.Count && rows[next].Row < to)
+                        {
+                            next++;
+                        }
+                        if (next < rows.Count && rows[next].Row == to)
+                        {
+                            back.Add((i, rows[next++].Data));
+                        }
+                    }
+                    sheet.Cells.PutBack(back);
+                    After();
+                });
+            return;
+        }
+        List<(int Row, int Col, Cell Cell)>? cells = null;
+        List<(int Row, int Col, Cell Cell)> Take()
+        {
+            List<(int Row, int Col, Cell Cell)> all = [.. sheet.Cells.In(edit.Reach)];
+            all.ForEach(c => sheet.Cells.Set(c.Row, c.Col, null));
+            return all;
+        }
+        History.Do(
+            () =>
+            {
+                cells = Take();
+                foreach (var (r, c, cell) in cells)
+                {
+                    if (edit.Index(r) is { } to)
+                    {
+                        sheet.Cells.Set(to, c, cell);
+                    }
+                }
+                After();
+            },
+            () =>
+            {
+                Take();
+                cells!.ForEach(c => sheet.Cells.Set(c.Row, c.Col, c.Cell));
+                After();
+            });
+    }
+
+    /// <summary>Moves the cells of whole rows or columns; the references are the business of <see cref="Editing.Restructure"/>.</summary>
+    internal void Shift(Sheet sheet, bool rows, int at, int count)
+    {
+        void After()
+        {
+            sheet.Changed = true;
+            sheet.ForgetOutline();
+            Structure(true);
+        }
+        if (count > 0)
+        {
+            List<(int, RowData)> fallen = [];
+            History.Do(
+                () =>
+                {
+                    if (rows)
+                    {
+                        fallen = sheet.Cells.InsertRows(at, count);
+                    }
+                    else
+                    {
+                        sheet.Cells.InsertCols(at, count);
+                    }
+                    After();
+                },
+                () =>
+                {
+                    if (rows)
+                    {
+                        sheet.Cells.DeleteRows(at, count);
+                        sheet.Cells.PutBack(fallen);
+                    }
+                    else
+                    {
+                        sheet.Cells.DeleteCols(at, count);
+                    }
+                    After();
+                });
+            return;
+        }
+        count = -count;
+        List<(int, RowData)>? goneRows = null;
+        List<(int Row, int Col, Cell Cell)>? goneCells = null;
+        History.Do(
+            () =>
+            {
+                if (rows)
+                {
+                    goneRows = sheet.Cells.DeleteRows(at, count);
+                }
+                else
+                {
+                    goneCells = sheet.Cells.DeleteCols(at, count);
+                }
+                After();
+            },
+            () =>
+            {
+                if (rows)
+                {
+                    sheet.Cells.InsertRows(at, count);
+                    sheet.Cells.PutBack(goneRows!);
+                }
+                else
+                {
+                    sheet.Cells.InsertCols(at, count);
+                    foreach (var (r, c, cell) in goneCells!)
+                    {
+                        sheet.Cells.Set(r, c, cell);
+                    }
+                }
+                After();
+            });
+    }
+}

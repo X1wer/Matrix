@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: 2026 Mátrix contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Checks the texts of the program: both languages have the same keys and placeholders, every key used exists, none is left over."""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent / "src"
+MODULES = ["Matrix.Shell", "Matrix.Sheets.UI"]
+# Keys put together while the program runs: prefix, then the values.
+FAMILIES = {
+    "Format_": "General Number Currency Accounting Date Time Percent Fraction Scientific Text Custom",
+    "Line_": "Thin Medium Thick Double Dashed Dotted",
+    "Border_": "All Outline ThickOutline Inside Top Bottom Left Right TopAndBottom None",
+    "Color_": "White Red Orange Yellow Green Teal Blue Purple Pink Brown Gray Black",
+    "Shade_": "Pale Light Dark",
+    "Sum_": "SUM AVERAGE COUNT MAX MIN",
+    "Rule_": "equal notEqual greaterThan greaterThanOrEqual lessThan lessThanOrEqual begins ends contains lacks",
+    "When_": "Greater AtLeast Less AtMost Equal NotEqual Between NotBetween Contains NotContains BeginsWith EndsWith Blanks NotBlanks Errors NotErrors Duplicate Unique Scale Bar Icons Formula",
+    "CheckKind_": "Any Whole Number Date Time Length",
+    "CheckNeeds_": "Whole Number Date Time Length",
+    "CheckLimit_": "None Between AtLeast AtMost Greater Less Equal NotEqual NotBetween",
+    "CheckDay_": "None Between AtLeast AtMost Greater Less Equal NotEqual NotBetween",
+    "CheckLevel_": "Stop Ask Tell None",
+    "TableKind_": "Striped Pale Full Grid Lines Gray Block Dark None",
+    "Total_": "None Sum Average Count CountNumbers Max Min StdDev Var Custom",
+    "Period_": "past future today yesterday tomorrow last7Days lastWeek thisWeek nextWeek lastMonth thisMonth nextMonth",
+    "Margins_": "Normal Narrow Wide Own",
+    "ChartForm_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines",
+    "ChartUse_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines",
+    "ChartSide_": "Right Bottom Top Left",
+    "Grid_Kind_": "Picture Chart Shape Other Button",
+    "PlayWhere_": "OpenSheet FromCell SamePlace",
+    "PlayWhereLong_": "OpenSheet FromCell SamePlace",
+    "record.": "paste sameName unusual",
+    "Template_": "budget journal bills inventory addresses budget_Text journal_Text bills_Text inventory_Text addresses_Text",
+    "PivotFn_": "Sum Count Average Max Min Product CountNums StdDev StdDevp Var Varp",
+    "PivotUnit_": "Years Quarters Months",
+    "pivot.cannot.": "noData slicer setting filter colours calculated valuesPlace noRows noValues disabled outside showAll subtotals sorting groups percent items",
+    "MacroHelp_": "Values Variables If Rows Each Repeat Places Message Copy Lists Looks Lines Sheets Play Values_Text Variables_Text If_Text Rows_Text Each_Text Repeat_Text Places_Text Message_Text Copy_Text Lists_Text Looks_Text Lines_Text Sheets_Text Play_Text",
+    "VbaVerdict_": "Calm Caution Alarm Unreadable Calm_Text Caution_Text Alarm_Text Unreadable_Text",
+    "VbaAnswer_": "1 2 3 4 5 6 7",
+    "VbaKind_": "Standard Document Class Form",
+    "VbaStart_": "Opening Closing Event Click Button Ribbon",
+    "VbaAct_": "Cells Looks Sheets Lists Talks Settings Prints Books Files Data Mail Web Programs Windows Timer Macros",
+    "VbaReason_": "RunsProgram UnseenProgram Downloads Deletes Memory Keys Registry Management WritesMacros InPieces Packed OutOfSight Compiled OldSheets OutsideTemplate StartsItself RunsProgram_Text UnseenProgram_Text Downloads_Text Deletes_Text Memory_Text Keys_Text Registry_Text Management_Text WritesMacros_Text InPieces_Text Packed_Text OutOfSight_Text Compiled_Text OldSheets_Text OutsideTemplate_Text StartsItself_Text",
+    "FormList_": "Auto None Values Own",
+    "Flaw_": "Missing Twice Orphan",
+    "Open_": "OldFormat BinaryFormat Encrypted Damaged Empty TooLarge",
+}
+
+
+
+def main() -> int:
+    problems = []
+    texts = {"hu": {}, "en": {}}
+    for module in MODULES:
+        for language in texts:
+            path = ROOT / module / "Localization" / f"Strings.{language}.json"
+            pairs = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=list)
+            for key, value in pairs:
+                if key in texts[language]:
+                    problems.append(f"{key}: twice in the {language} texts")
+                texts[language][key] = value
+                if not value.strip():
+                    problems.append(f"{key}: empty ({language})")
+    hu, en = texts["hu"], texts["en"]
+    for key in sorted(hu.keys() ^ en.keys()):
+        problems.append(f"{key}: only in {'hu' if key in hu else 'en'}")
+    for key in sorted(hu.keys() & en.keys()):
+        a, b = (sorted(set(re.findall(r"\{(\d+)", t[key]))) for t in (hu, en))
+        if a != b:
+            problems.append(f"{key}: other placeholders in the two languages: {a} {b}")
+
+    used, code = set(), []
+    for path in ROOT.rglob("*"):
+        if path.suffix not in (".cs", ".xaml") or {"bin", "obj"} & set(path.parts):
+            continue
+        text = path.read_text(encoding="utf-8")
+        code.append(text)
+        if path.suffix == ".xaml":
+            used |= set(re.findall(r"\{l:T ([\w.]+)\}", text))
+        else:
+            used |= set(re.findall(r'Loc\.(?:Get|F)\(\s*"([\w.]+)"\s*[,)]', text))
+            used |= set(re.findall(r'(?:EditRefusedException|SaveConcern)\("([\w.]+)"', text))
+            used |= set(re.findall(r'Ui\.(?:Item|Text|Hint)\("([\w.]+)"', text))
+            used |= set(re.findall(r'"(undo\.\w+|refused\.\w+|macro\.[\w.]+)"', text))
+    everything = "\n".join(code)
+    for prefix, names in FAMILIES.items():
+        used |= {prefix + n for n in names.split()}
+    used = {k for k in used if not k.endswith("_")}
+    known = hu.keys() | en.keys()
+    for key in sorted(used - known):
+        problems.append(f"{key}: used, but there is no such text")
+    quoted = set(re.findall(r'"([A-Za-z]+[_.][\w.]+)"', everything))
+    for key in sorted(known - used - quoted):
+        if not key.startswith(("fn.", "FnCategory_", "Notice_")):
+            problems.append(f"{key}: not used anywhere")
+    # Keys in the form of a text key that stand in the code but are in no list (menus, buttons).
+    prefixes = {k.split("_")[0] for k in known if "_" in k}
+    for key in sorted(quoted - known):
+        if "_" in key and key.split("_")[0] in prefixes and not key.endswith("_"):
+            problems.append(f"{key}: looks like a text key, but there is no such text")
+    names = re.findall(r'F\("([A-Z0-9.]+)"', (ROOT / "Matrix.Sheets" / "Formulas" / "FunctionTable.cs").read_text(encoding="utf-8")) if (ROOT / "Matrix.Sheets" / "Formulas" / "FunctionTable.cs").exists() else []
+    for name in names:
+        if f"fn.{name}" not in known:
+            problems.append(f"fn.{name}: function without a description")
+    for p in problems:
+        print(p)
+    print(f"{len(hu)} texts, {len(problems)} problems")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,10 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The spreadsheet without its window: workbook, formulas, number formats, files, editing. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Matrix.Common\Matrix.Common.csproj" />
+    <InternalsVisibleTo Include="Matrix.Tests" />
+    <InternalsVisibleTo Include="Matrix.Sheets.UI" />
+  </ItemGroup>
+</Project>

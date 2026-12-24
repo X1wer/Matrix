@@ -1,0 +1,1053 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Matrix.Common.Editing;
+using Matrix.Common.Ooxml;
+using Matrix.Sheets.Charts;
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Files;
+using Matrix.Sheets.Formulas;
+using Matrix.Sheets.Model;
+using Matrix.Sheets.UI.Grid;
+using Matrix.Sheets.UI.Panels;
+using Drawing = Matrix.Sheets.Files.Drawing;
+using Matrix.Sheets.Vba;
+
+namespace Matrix.Sheets.UI;
+
+/// <summary>A drawing ready to be shown; without a picture or a chart that can be drawn only its place and name are.</summary>
+public sealed record PictureInfo(Drawing Drawing, ImageSource? Image, ChartInfo? Chart = null)
+{
+    /// <summary>It starts something when it is pressed: a recording of this program, or a macro of Excel.</summary>
+    public bool IsButton => Drawing.Button is not null || Drawing.Macro is not null;
+
+    /// <summary>What stands on it, when it is drawn as a button.</summary>
+    public string ButtonText => Drawing.Button is { } b ? b.Text : Drawing.MacroText.Length > 0 ? Drawing.MacroText : Name;
+
+    public string Name => Drawing.Name;
+
+    public DrawingKind Kind => Drawing.Kind;
+
+    /// <summary>What it is called in lists: a chart by its title, which says more than "Chart 3".</summary>
+    public string Label => Chart?.Name is { Length: > 0 } title ? title : IsButton && ButtonText.Length > 0 ? ButtonText : Name.Length > 0 ? Name : KindText;
+
+    /// <summary>"Picture", "chart"…</summary>
+    public string KindText => Loc.Get("Grid_Kind_" + (IsButton ? "Button" : Kind.ToString()));
+}
+
+/// <summary>A tab at the bottom of the window.</summary>
+public sealed record SheetTab(Sheet Sheet, bool IsCurrent, Brush? Color)
+{
+    public string Name => Sheet.Name;
+
+    public bool IsLocked => Sheet.IsProtected;
+}
+
+/// <summary>An open workbook: where the user is in it, and everything the buttons and keys do.</summary>
+public sealed partial class WorkbookViewModel : ObservableObject, IDocument
+{
+    private readonly Dictionary<Sheet, SheetPlace> _places = [];
+    private readonly Dictionary<Sheet, (OoxmlPackage? Package, List<PictureInfo> List)> _pictures = [];
+    private readonly DispatcherTimer _sumTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly DispatcherTimer _panelTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private WorkbookView? _view;
+    private Sheet _sheet;
+    private string? _problem;
+    private string? _notice;
+    private PanelViewModel? _panel;
+    private string _sums = "";
+
+    public WorkbookViewModel(ShellViewModel shell, SheetsModule module, Workbook book, string? path)
+    {
+        Shell = shell;
+        SheetsModule = module;
+        Book = book;
+        Editor = new Editor(book);
+        Editor.Said += (key, args) => Shell.ShowToast(Loc.F(key, args));
+        OpenedFrom = path;
+        _sheet = (book.ActiveSheet is { State: SheetState.Visible } a ? a : null) ?? book.Sheets.FirstOrDefault(s => s.State == SheetState.Visible) ?? book.Sheets[0];
+        Place = PlaceOf(_sheet);
+        MakeCommands();
+        MakeListCommands();
+        MakePivotCommands();
+        MakeMacroCommands();
+        book.Changed += OnBookChanged;
+        Loc.Instance.PropertyChanged += OnLanguage;
+        _sumTimer.Tick += (_, _) =>
+        {
+            _sumTimer.Stop();
+            Sums = SumsOfSelection();
+        };
+        _panelTimer.Tick += (_, _) =>
+        {
+            _panelTimer.Stop();
+            Panel?.ContentChanged();
+            CheckPivots();
+        };
+        _notice = path is null ? null : NoticeText();
+        RefreshTabs();
+        ReadLook();
+        CheckPivots();
+    }
+
+    public ShellViewModel Shell { get; }
+
+    public SheetsModule SheetsModule { get; }
+
+    public Workbook Book { get; }
+
+    public Editor Editor { get; }
+
+    /// <summary>The file the workbook was read from.</summary>
+    public string? OpenedFrom { get; }
+
+    /// <summary>The cells or their look are different.</summary>
+    public event Action? ContentChanged;
+
+    /// <summary>The selection is different.</summary>
+    public event Action? PlaceChanged;
+
+    public event Action? SheetSwitched;
+
+    /// <summary>The sheet has to scroll to the active cell.</summary>
+    public event Action? Reveal;
+
+    // ---- Sheets ----
+
+    public Sheet Sheet => _sheet;
+
+    public SheetPlace Place { get; private set; }
+
+    public ObservableCollection<SheetTab> Tabs { get; } = [];
+
+    /// <summary>What is selected on a sheet, also when another one is in front.</summary>
+    internal SheetPlace PlaceOf(Sheet sheet)
+    {
+        if (!_places.TryGetValue(sheet, out var place))
+        {
+            _places[sheet] = place = new SheetPlace(sheet);
+            place.Changed += () =>
+            {
+                if (place == Place)
+                {
+                    OnPlaceChanged();
+                }
+            };
+        }
+        return place;
+    }
+
+    public void Show(Sheet sheet)
+    {
+        if (sheet == _sheet || !Book.Sheets.Contains(sheet))
+        {
+            return;
+        }
+        _sheet = sheet;
+        Place = PlaceOf(sheet);
+        ChoosePicture(null);
+        RefreshTabs();
+        SheetSwitched?.Invoke();
+        OnPlaceChanged();
+        Raise(nameof(Zoom));
+        Raise(nameof(ZoomText));
+        Raise(nameof(IsWorksheet));
+        Raise(nameof(SheetChart));
+        Raise(nameof(SheetNotice));
+        Panel?.SheetChanged();
+        CheckPivots();
+    }
+
+    public bool IsWorksheet => _sheet.IsWorksheet;
+
+    /// <summary>The chart a sheet without cells consists of; null for other sheets, and for kinds of charts that cannot be drawn.</summary>
+    public ChartInfo? SheetChart => _sheet.IsWorksheet ? null : PicturesOf(_sheet).FirstOrDefault(p => p.Chart is not null)?.Chart;
+
+    /// <summary>Said in place of the cells for sheets this program cannot show.</summary>
+    public string? SheetNotice => _sheet.IsWorksheet || SheetChart is not null ? null : Loc.F("Sheet_NotShown", _sheet.Name);
+
+    public void NextSheet(int by)
+    {
+        if (!FinishTyping())
+        {
+            return;
+        }
+        var visible = Book.Sheets.Where(s => s.State == SheetState.Visible).ToList();
+        var i = visible.IndexOf(_sheet) + by;
+        if (i >= 0 && i < visible.Count)
+        {
+            Show(visible[i]);
+        }
+    }
+
+    private void RefreshTabs()
+    {
+        var now = Book.Sheets.Where(s => s.State == SheetState.Visible || s == _sheet).Select(s => new SheetTab(s, s == _sheet, Book.Styles.Colors.Read(s.TabColor) is { } c ? new SolidColorBrush(CellPainter.ToColor(c)) : null)).ToList();
+        if (Tabs.Count == now.Count && Tabs.Zip(now).All(x => x.First.Sheet == x.Second.Sheet && x.First.IsCurrent == x.Second.IsCurrent && _tabNames.GetValueOrDefault(x.First.Sheet) == x.Second.Name && x.First.Color?.ToString() == x.Second.Color?.ToString()))
+        {
+            return;
+        }
+        Tabs.Clear();
+        _tabNames.Clear();
+        foreach (var t in now)
+        {
+            Tabs.Add(t);
+            _tabNames[t.Sheet] = t.Name;
+        }
+        TabsChanged?.Invoke();
+    }
+
+    private readonly Dictionary<Sheet, string> _tabNames = [];
+
+    public event Action? TabsChanged;
+
+    // ---- When something changes ----
+
+    private void OnBookChanged()
+    {
+        if (_isPlaying)
+        {
+            _changedMeanwhile = true;
+            return;
+        }
+        ShowChanges();
+    }
+
+    private void ShowChanges()
+    {
+        if (!Book.Sheets.Contains(_sheet) || _sheet.State != SheetState.Visible)
+        {
+            var i = Math.Clamp(_lastIndex, 0, Book.Sheets.Count - 1);
+            Show(Book.Sheets.Skip(i).Concat(Book.Sheets.Take(i).Reverse()).FirstOrDefault(s => s.State == SheetState.Visible) ?? Book.Sheets[0]);
+        }
+        _lastIndex = Book.Sheets.IndexOf(_sheet);
+        if (_copied is { } clip && (clip.Sheet.Book != Book || !Book.Sheets.Contains(clip.Sheet) || !_keepCopy))
+        {
+            ForgetCopy();
+        }
+        if (_chosen is not null && ChosenPicture is null)
+        {
+            ChoosePicture(null, gone: true);
+        }
+        if (_trial is not null && !IsTrial)
+        {
+            ForgetTrial();
+        }
+        ForgetText();
+        RefreshTabs();
+        ContentChanged?.Invoke();
+        Place.Refresh();
+        _panelTimer.Stop();
+        _panelTimer.Start();
+    }
+
+    private int _lastIndex;
+
+    private void OnPlaceChanged()
+    {
+        // Whoever goes on to other cells has done with the picture: keys such as Delete are for the cells again.
+        if (_chosen is not null && Place.Area != _chosenAt)
+        {
+            ChoosePicture(null);
+        }
+        ReadLook();
+        PlaceChanged?.Invoke();
+        Raise(nameof(PlaceName));
+        Raise(nameof(BarText));
+        _sumTimer.Stop();
+        _sumTimer.Start();
+        Panel?.PlaceChanged();
+    }
+
+    private void OnLanguage(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != "Item[]")
+        {
+            return;
+        }
+        Book.Culture = Loc.Instance.Texts.Culture;
+        _notice = _notice is null ? null : NoticeText();
+        ContentChanged?.Invoke();
+        OnPlaceChanged();
+        RaiseAll();
+        Panel?.LanguageChanged();
+    }
+
+    // ---- Zoom ----
+
+    public double Zoom
+    {
+        get => Place.Zoom;
+        set
+        {
+            var v = double.IsFinite(value) ? Math.Clamp(value, 0.3, 4) : 1;
+            if (Math.Abs(v - Place.Zoom) > 0.001)
+            {
+                Place.Zoom = v;
+                Raise();
+                Raise(nameof(ZoomText));
+                ContentChanged?.Invoke();
+                Reveal?.Invoke();
+            }
+        }
+    }
+
+    public string ZoomText => Loc.F("Settings_TextSizeValue", Math.Round(Zoom * 100));
+
+    // ---- Where the user is, in words ----
+
+    /// <summary>The address (or name) of the selection.</summary>
+    public string PlaceName
+    {
+        get
+        {
+            if (!IsWorksheet)
+            {
+                return "";
+            }
+            var a = Place.Area;
+            var text = Printer.SheetPrefix(new SheetSpec(_sheet.Name)) + A1.AbsRange(a);
+            return Book.Names.FirstOrDefault(n => !n.IsBuiltIn && !n.IsHidden && n.Text == text)?.Name ?? (_sheet.MergeAt(Place.Active.Row, Place.Active.Col) == a ? Place.Active.ToString() : A1.Range(a));
+        }
+    }
+
+    /// <summary>What the bar shows for the active cell.</summary>
+    public string BarText => IsWorksheet ? Editor.EditText(_sheet, Place.Active.Row, Place.Active.Col) : "";
+
+    /// <summary>For screen readers.</summary>
+    public string SpokenPlace
+    {
+        get
+        {
+            if (!IsWorksheet)
+            {
+                return _sheet.Name;
+            }
+            var (row, col) = (Place.Active.Row, Place.Active.Col);
+            var text = SpokenCell(row, col);
+            return IsAreaSelected ? $"{text}, {Loc.F("Cell_Selected", PlaceName)}" : text;
+        }
+    }
+
+    /// <summary>More than one cell is selected; those merged into one count as one.</summary>
+    public bool IsAreaSelected => IsWorksheet && Place.Area.Count > 1 && Place.Area != _sheet.MergeAt(Place.Active.Row, Place.Active.Col);
+
+    /// <summary>What a cell shows, as text.</summary>
+    public string ShownIn(int row, int col) => CellPainter.TextOf(_sheet, row, col, _sheet.LookAt(row, col), 255).Text;
+
+    /// <summary>A cell in words: where it is, what it shows, and what else there is to know about it.</summary>
+    public string SpokenCell(int row, int col)
+    {
+        var shown = ShownIn(row, col);
+        var text = $"{A1.Cell(row, col)}: {(shown.Length > 0 ? shown : Loc.Get("Cell_Empty"))}";
+        if (_sheet.Cells.Get(row, col)?.Formula is not null)
+        {
+            text += ", " + Loc.F("Cell_Formula", Editor.EditText(_sheet, row, col));
+        }
+        if (Matrix.Sheets.Editing.Editor.FilterAt(_sheet, row, col) is not null)
+        {
+            text += ", " + Loc.Get("Cell_Filter");
+        }
+        if (_sheet.Checks.At(row, col) is { } check)
+        {
+            text += string.Concat(((string[])[check.HasArrow ? Loc.Get("Cell_Choices") : "", check.PromptTitle, check.Prompt]).Where(t => t.Length > 0).Select(t => ", " + t));
+        }
+        if (_sheet.Notes.At(row, col) is { } note)
+        {
+            text += ", " + Loc.F("Cell_Note", note.AllText);
+        }
+        if (Editor.LinkAt(_sheet, new CellPos(row, col)) is { } link)
+        {
+            text += ", " + Loc.F("Cell_Link", LinkTarget.Readable(link.Target, 200));
+        }
+        return text;
+    }
+
+    /// <summary>Goes to an address or name typed by the user; a new word names the selection.</summary>
+    public void GoTo(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0 || !FinishTyping())
+        {
+            return;
+        }
+        var sheet = _sheet;
+        var rest = text;
+        if (text.LastIndexOf('!') is > 0 and var mark)
+        {
+            var name = text[..mark].Trim('\'').Replace("''", "'");
+            if (Book.FindSheet(name) is not { IsWorksheet: true } other)
+            {
+                Shell.ShowToast(Loc.F("Go_NoSheet", name));
+                return;
+            }
+            sheet = other;
+            rest = text[(mark + 1)..];
+        }
+        if (A1.TryRange(rest.ToUpperInvariant(), out var area))
+        {
+            GoTo(sheet, area);
+            return;
+        }
+        // A name that is there is never given to other cells from here, whatever it stands for and wherever it applies.
+        if ((Book.FindName(rest, sheet) ?? Book.Names.FirstOrDefault(n => !n.IsBuiltIn && string.Equals(n.Name, text, StringComparison.OrdinalIgnoreCase))) is { } known)
+        {
+            GoTo(known);
+            return;
+        }
+        if (Book.FindTable(text) is { } table)
+        {
+            GoTo(table.Sheet, table.DataArea);
+            return;
+        }
+        if (!Editor.IsValidName(text))
+        {
+            Shell.ShowToast(Loc.F("Go_Unknown", text));
+            return;
+        }
+        Do(() =>
+        {
+            Editor.DefineName(text, _sheet, Place.Area);
+            Shell.ShowToast(Loc.F("Go_Named", text));
+        });
+    }
+
+    /// <summary>Goes to the cells a name stands for; it may also stand for a number or a formula.</summary>
+    public void GoTo(DefinedName name)
+    {
+        if (!FinishTyping())
+        {
+            return;
+        }
+        if (name.Tree is AreaNode a && a.At(0, 0) is { } area && (a.Sheet is null ? name.Scope ?? _sheet : Book.FindSheet(a.Sheet.Name)) is { } sheet)
+        {
+            GoTo(sheet, area);
+        }
+        else
+        {
+            Shell.ShowToast(Loc.F("Go_NoCells", name.Name));
+        }
+    }
+
+    public void GoTo(Sheet sheet, Area area)
+    {
+        if (sheet.State != SheetState.Visible)
+        {
+            Shell.ShowToast(Loc.F("Go_Hidden", sheet.Name));
+            return;
+        }
+        Show(sheet);
+        if (sheet.IsWorksheet)
+        {
+            Place.Select(area);
+            Reveal?.Invoke();
+        }
+    }
+
+    // ---- Sum of the selection ----
+
+    public string Sums
+    {
+        get => _sums;
+        private set => Set(ref _sums, value);
+    }
+
+    private string SumsOfSelection()
+    {
+        if (!IsWorksheet || Place.Areas.Count == 1 && Place.Area.IsSingle)
+        {
+            return "";
+        }
+        double sum = 0;
+        long numbers = 0, filled = 0;
+        var seen = Place.Areas.Count > 1 ? new HashSet<long>() : null;
+        string? format = null;
+        foreach (var a in Place.Areas)
+        {
+            var hiddenRow = -1;
+            var hidden = false;
+            foreach (var (row, col, v) in Book.Calculator.ValuesIn(_sheet, a))
+            {
+                if (row != hiddenRow)
+                {
+                    hiddenRow = row;
+                    hidden = _sheet.Cells.Props(row).Hidden;
+                }
+                if (hidden || v.IsEmpty || seen?.Add(((long)row << 14) | (uint)col) == false)
+                {
+                    continue;
+                }
+                filled++;
+                if (v.IsNumber)
+                {
+                    sum += v.Number;
+                    numbers++;
+                    format ??= Book.Styles[_sheet.StyleAt(row, col)].Format;
+                }
+            }
+        }
+        if (filled == 0)
+        {
+            return "";
+        }
+        string Text(double x)
+        {
+            var f = Formats.NumberFormat.For(format ?? "General");
+            // Fifteen digits hide the crumbs that adding binary fractions leaves.
+            var y = Math.Round(x, 12) is var r && Math.Abs(x) < 1e9 ? r : x;
+            return f.IsDate || f.IsText || f.IsGeneral ? y.ToString("#,##0.##########", Book.Culture) : f.Format(y, Book.Culture).Text.Trim();
+        }
+        return numbers == 0 ? Loc.F("Status_Count", filled) : Loc.F("Status_Sums", Text(sum), Text(sum / numbers), filled);
+    }
+
+    // ---- Messages ----
+
+    /// <summary>What is wrong with the formula being typed.</summary>
+    public string? Problem
+    {
+        get => _problem;
+        set => Set(ref _problem, value);
+    }
+
+    /// <summary>What the user should know about the file that has just been opened.</summary>
+    public string? Notice
+    {
+        get => _notice;
+        private set
+        {
+            if (Set(ref _notice, value))
+            {
+                Raise(nameof(HasVbaNotice));
+                Raise(nameof(IsAlarm));
+            }
+        }
+    }
+
+    public ICommand CloseNoticeCommand { get; private set; } = null!;
+
+    private string? NoticeText()
+    {
+        if (_text is { IsNew: false } && CanReadAgain)
+        {
+            return Loc.Get("Import_Opened");
+        }
+        // Excel leaves an empty project behind where there were macros once.
+        var kept = Book.Notices.Where(n => n is not ("strict" or "signature") && (n != "macros" || HasVba)).Select(n => Loc.Get("Notice_" + n)).Distinct().ToList();
+        var parts = new List<string>();
+        if (Vba?.Verdict == VbaVerdict.Alarm)
+        {
+            parts.Add(Loc.Get("Vba_NoticeAlarm"));
+        }
+        if (kept.Count > 0)
+        {
+            parts.Add(Loc.F("Notice_Kept", string.Join(", ", kept)));
+        }
+        if (Book.Notices.Contains("strict"))
+        {
+            parts.Add(Loc.Get("Notice_strict"));
+        }
+        if (Book.Notices.Contains("signature"))
+        {
+            parts.Add(Loc.Get("Notice_signature"));
+        }
+        if (Book.Calculator.CountOfUncalculated is > 0 and var n)
+        {
+            parts.Add(Loc.F("Notice_Uncalculated", n));
+        }
+        return parts.Count == 0 ? null : string.Join(" ", parts);
+    }
+
+    internal void Refuse(EditRefusedException e) => Shell.ShowToast(Loc.F(e.Key, e.Args));
+
+    /// <summary>Carries out an edit: what is being typed is entered first, and a refusal is explained.</summary>
+    public bool Do(Action action)
+    {
+        if (!FinishTyping())
+        {
+            return false;
+        }
+        var before = Mouse.OverrideCursor;
+        Mouse.OverrideCursor = Cursors.Wait;
+        try
+        {
+            var position = Book.History.Position;
+            action();
+            if (Book.History.Position != position)
+            {
+                GrowColumns(Place.Areas);
+            }
+            return true;
+        }
+        catch (EditRefusedException e)
+        {
+            Refuse(e);
+            return false;
+        }
+        finally
+        {
+            Mouse.OverrideCursor = before;
+        }
+    }
+
+    /// <summary>The same for an edit of the table the active cell is in: all its columns become wide enough.</summary>
+    internal bool DoInTable(Action action)
+    {
+        var position = Book.History.Position;
+        if (!Do(action))
+        {
+            return false;
+        }
+        if (Book.History.Position != position && CurrentTable is { } t)
+        {
+            // The totals first: they are the longest numbers.
+            GrowColumns([t.Area with { Row1 = t.Area.Row2 }, t.Area], t);
+        }
+        return true;
+    }
+
+    /// <summary>The cells whose numbers may have become longer when something was typed into one.</summary>
+    private IReadOnlyList<Area> Touched(int row, int col)
+    {
+        if (Book.TableAt(_sheet, row, col) is not { } t)
+        {
+            return [Area.Of(row, col)];
+        }
+        // Its own formulas follow, and so do the totals; a formula has filled the whole column.
+        var areas = new List<Area> { t.Area with { Row1 = row, Row2 = row }, t.Area with { Row1 = t.Area.Row2 } };
+        if (_sheet.Cells.Get(row, col)?.Formula is not null)
+        {
+            areas.Add(t.Area with { Col1 = col, Col2 = col });
+        }
+        return areas;
+    }
+
+    /// <summary>
+    /// A number that has just come into these cells and does not fit makes its column wider, as part of the same step.
+    /// Columns whose width the user has set stay as they are.
+    /// </summary>
+    /// <param name="areas">The cells that are looked at.</param>
+    /// <param name="header">The names in the header of a table have to fit, too, beside their buttons.</param>
+    private void GrowColumns(IReadOnlyList<Area> areas, TableInfo? header = null)
+    {
+        if (_view is null || !_sheet.IsWorksheet || !Book.History.CanUndo)
+        {
+            return;
+        }
+        var metrics = _view.Grid.Metrics;
+        var wider = new Dictionary<int, double>();
+        var most = 2000;
+        bool MayGrow(int c) => _sheet.ColumnAt(c) is not ({ CustomWidth: true } or { Hidden: true });
+        if (header is { HeaderRows: > 0, Filter: not null })
+        {
+            for (var c = header.Area.Col1; c <= Math.Min(header.Area.Col2, header.Area.Col1 + 300); c++)
+            {
+                if (MayGrow(c) && metrics.WidthForHeader(header.Area.Row1, c) is { } w)
+                {
+                    wider[c] = w;
+                }
+            }
+        }
+        foreach (var a in areas)
+        {
+            if (a.Intersect(_sheet.UsedArea) is not { } used)
+            {
+                continue;
+            }
+            for (var c = used.Col1; c <= used.Col2 && most > 0; c++)
+            {
+                if (MayGrow(c) && metrics.WidthForNumbers(c, used.Row1, used.Row2, ref most) is { } w)
+                {
+                    wider[c] = Math.Max(w, wider.GetValueOrDefault(c));
+                }
+            }
+        }
+        if (wider.Count > 0)
+        {
+            Book.History.Extend(() =>
+            {
+                foreach (var (c, w) in wider)
+                {
+                    Editor.SetWidth(_sheet, c, c, w, custom: false);
+                }
+            });
+        }
+    }
+
+    // ---- Typing ----
+
+    public bool FinishTyping()
+    {
+        if (_view?.Grid.Editor.Finish() == false)
+        {
+            return false;
+        }
+        Panel?.Commit();
+        _macroPage?.Keep();
+        return FinishForm();
+    }
+
+    /// <summary>Whether something can be typed into the active cell; says why when not.</summary>
+    public bool MayType()
+    {
+        if (Editor.Refusal(_sheet, Area.Of(Place.Active.Row, Place.Active.Col)) is not { Key: not "refused.array" } e)
+        {
+            return true;
+        }
+        Refuse(e);
+        return false;
+    }
+
+    /// <summary>Takes what was typed. When it is a wrong formula, tells what is wrong and where.</summary>
+    /// <param name="s">The typing that ends.</param>
+    /// <param name="text">What was typed.</param>
+    /// <param name="everywhere">It is for all selected cells.</param>
+    /// <param name="accept">The checks of the cells do not matter.</param>
+    /// <param name="wrongAt">Where the text is wrong; -1 for all of it.</param>
+    public bool Enter(EditSession s, string text, bool everywhere, bool accept, out int? wrongAt)
+    {
+        // What was in the cell before may stay there.
+        accept |= !everywhere && text == s.Before;
+        wrongAt = null;
+        FormulaException? wrong = null;
+        // A closing bracket forgotten at the end is put there, as everybody expects.
+        foreach (var candidate in (string[])[text, text + ")", text + "))", text + ")))"])
+        {
+            if (wrong is not null && !Editor.IsFormula(text))
+            {
+                break;
+            }
+            try
+            {
+                // Cells may have been pointed at on another sheet, which is in front then: the selection is that of the cell's own.
+                if (everywhere)
+                {
+                    Editor.SetInputs(s.Sheet, PlaceOf(s.Sheet).Areas, new CellPos(s.Row, s.Col), candidate, accept);
+                }
+                else
+                {
+                    Editor.SetInput(s.Sheet, s.Row, s.Col, candidate, accept);
+                }
+                Problem = null;
+                if (s.Sheet == _sheet)
+                {
+                    GrowColumns(everywhere ? Place.Areas : Touched(s.Row, s.Col), !everywhere && Book.TableAt(_sheet, s.Row, s.Col) is { } t && t.Area.Row1 == s.Row ? t : null);
+                }
+                return true;
+            }
+            catch (FormulaException e)
+            {
+                wrong ??= e;
+            }
+            catch (EditRefusedException e)
+            {
+                Problem = Loc.F(e.Key, e.Args) + " " + Loc.Get("Typing_Escape");
+                return false;
+            }
+            catch (CheckFailedException e)
+            {
+                return Unsuitable(e, s, candidate, everywhere, out wrongAt);
+            }
+        }
+        Problem = Explain(wrong!) + " " + Loc.Get("Typing_Escape");
+        wrongAt = wrong!.Function is null ? wrong.Position + 1 : null;
+        return false;
+    }
+
+    /// <summary>What was typed does not suit the check of its cell: it is refused, asked about, or accepted with a word.</summary>
+    private bool Unsuitable(CheckFailedException e, EditSession s, string text, bool everywhere, out int? wrongAt)
+    {
+        wrongAt = -1;
+        var where = e.At == new CellPos(s.Row, s.Col) ? "" : e.At + ": ";
+        var said = where + CheckText.Problem(Editor, s.Sheet, e.Check, e.At, titled: e.Check.Level == CheckLevel.Ask);
+        switch (e.Check.Level)
+        {
+            case CheckLevel.Tell:
+                if (!Enter(s, text, everywhere, true, out wrongAt))
+                {
+                    return false;
+                }
+                Shell.ShowToast(said);
+                return true;
+            case CheckLevel.Ask:
+                Problem = null;
+                ShellHost.Watch(AskAboutAsync(s, e.Check.ProblemTitle, said));
+                return false;
+            default:
+                Problem = said + " " + Loc.Get("Typing_Escape");
+                return false;
+        }
+    }
+
+    /// <summary>Typing goes on, or ends with what was typed, as the user answers.</summary>
+    private async Task AskAboutAsync(EditSession s, string title, string text)
+    {
+        if (_view is not { Grid.Editor: var editor } || Shell.HasDialog)
+        {
+            return;
+        }
+        var keep = await Shell.AskAsync(title.Length > 0 ? title : Loc.Get("Check_AskTitle"), text, [Loc.Get("Check_Keep")], Loc.Get("Check_Correct")) == 0;
+        if (editor.Session == s)
+        {
+            editor.GoOn(keep);
+        }
+    }
+
+    /// <summary>Puts one of the choices of a cell into it.</summary>
+    public bool Choose(EditSession s, Choice choice) => Do(() => Editor.Choose(s.Sheet, s.Row, s.Col, choice));
+
+    /// <summary>The active cell has a list that can be opened.</summary>
+    public bool HasChoices => IsWorksheet && _sheet.Checks.At(Place.Active.Row, Place.Active.Col) is { HasArrow: true };
+
+    /// <summary>What is wrong with a formula, in words.</summary>
+    internal string Explain(FormulaException wrong) => wrong.Function is { } f
+        ? Loc.F(f.Min == f.Max ? "Typing_ArgumentsExactly" : f.Max > 200 ? "Typing_ArgumentsAtLeast" : "Typing_ArgumentsBetween", FunctionHelp.NameOf(f, Editor.Syntax.Hungarian), f.Min, f.Max)
+        : Loc.Get("Typing_Wrong");
+
+    /// <summary>Typing has ended: back to the cell it began in (clicking may have led to another sheet).</summary>
+    public void ReturnTo(EditSession s)
+    {
+        Problem = null;
+        if (Book.Sheets.Contains(s.Sheet) && s.Sheet != _sheet)
+        {
+            Show(s.Sheet);
+            Reveal?.Invoke();
+        }
+        Raise(nameof(BarText));
+    }
+
+    // ---- Pictures ----
+
+    public IReadOnlyList<PictureInfo> PicturesOf(Sheet sheet)
+    {
+        if (!_pictures.TryGetValue(sheet, out var known) || known.Package != Book.Package)
+        {
+            var old = known.List?.Where(p => p.Image is not null).DistinctBy(p => p.Drawing.Image).ToDictionary(p => p.Drawing.Image!, p => p.Image);
+            var list = Drawing.Of(sheet).Select(d => new PictureInfo(d, d.Image is null ? null : old?.GetValueOrDefault(d.Image) ?? Decode(d.Image), Chart.Of(sheet, d) is { } chart ? new ChartInfo(chart, sheet) : null)).ToList();
+            _pictures[sheet] = known = (Book.Package, list);
+        }
+        return known.List!;
+    }
+
+    private static ImageSource? Decode(byte[] bytes)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or IOException or ArgumentException or System.Runtime.InteropServices.COMException or OverflowException or InvalidOperationException)
+        {
+            // Drawings of the old Windows kinds (WMF, EMF) among others: only their place is shown.
+            return null;
+        }
+    }
+
+    // ---- Panel at the side ----
+
+    /// <summary>The open panel (find, sort, format…); null when there is none.</summary>
+    public PanelViewModel? Panel
+    {
+        get => _panel;
+        private set => Set(ref _panel, value);
+    }
+
+    public void Open(PanelViewModel panel)
+    {
+        if (!FinishTyping())
+        {
+            // It has begun to listen already.
+            panel.Closed();
+            return;
+        }
+        Panel?.Closed();
+        Panel = panel;
+        PlaceChanged?.Invoke();
+    }
+
+    /// <summary>The keyboard goes back to the sheet, unless the panel covers it.</summary>
+    internal void BackToSheet() => _view?.BackToSheet();
+
+    public void ClosePanel()
+    {
+        Panel?.Closed();
+        Panel = null;
+        ForgetText();
+        PlaceChanged?.Invoke();
+        _view?.FocusSheet();
+    }
+
+    public IEnumerable<(int Row, int Col)> Matches(Sheet sheet) => Panel switch { FindPanel find => find.MatchesOn(sheet), RepeatsPanel repeats => repeats.MarkedOn(sheet), ChecksPanel checks => checks.MarkedOn(sheet), RelationsPanel relations => relations.MarkedOn(sheet), _ => [] };
+
+    // ---- What the common window asks ----
+
+    IDocumentModule IDocument.Module => SheetsModule;
+
+    public FrameworkElement View => _view ??= new WorkbookView(this);
+
+    public WorkbookView SheetView => (WorkbookView)View;
+
+    public History History => Book.History;
+
+    public bool IsBlank => OpenedFrom is null && !Book.History.IsDirty && !Book.History.CanRedo && !(_view?.Grid.Editor.Session is not null);
+
+    public string SuggestedName => OpenedFrom is { } p ? Path.GetFileNameWithoutExtension(p) : Name ?? Loc.Get("Doc_New");
+
+    /// <summary>What a workbook made of a template is called until it is saved.</summary>
+    internal string? Name { get; init; }
+
+    public bool EndEditing() => FinishTyping();
+
+    public SaveConcern? ConcernAbout(string path, bool isOwnFile)
+    {
+        var name = Path.GetFileName(path);
+        if (SheetsModule.IsText(path))
+        {
+            return LosesInText() ? new SaveConcern(Loc.Get("Concern_CsvTitle"), Loc.F("Concern_CsvText", name, _sheet.Name), Loc.Get("Concern_CsvGo"), Loc.Get("Concern_AsXlsx"), ".xlsx") : null;
+        }
+        if (XlsxWriter.HasMacros(Book) && XlsxWriter.KindOf(path) is XlsxKind.Workbook or XlsxKind.Template)
+        {
+            return new SaveConcern(Loc.Get("Concern_MacroTitle"), Loc.F("Concern_MacroText", name), Loc.Get("Concern_MacroGo"), Loc.Get("Concern_AsXlsm"), ".xlsm");
+        }
+        if (isOwnFile && Book.Notices.Contains("signature"))
+        {
+            return new SaveConcern(Loc.Get("Concern_SignTitle"), Loc.F("Concern_SignText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
+        }
+        if (isOwnFile && Book.Notices.Contains("strict"))
+        {
+            return new SaveConcern(Loc.Get("Concern_StrictTitle"), Loc.F("Concern_StrictText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
+        }
+        return null;
+    }
+
+    /// <summary>A text file holds the values of one sheet and nothing else.</summary>
+    private bool LosesInText()
+    {
+        if (Book.Sheets.Count > 1 || _sheet.Merges.Count > 0 || Book.Tables.Count > 0 || Book.Package is not null || !_sheet.Links.IsEmpty)
+        {
+            return true;
+        }
+        var plain = Book.Styles[0];
+        var fine = new Dictionary<int, bool>();
+        foreach (var (_, _, cell) in _sheet.Cells.In(Area.Whole))
+        {
+            if (cell.Formula is not null)
+            {
+                return true;
+            }
+            if (!fine.TryGetValue(cell.Style, out var ok))
+            {
+                var s = Book.Styles[cell.Style];
+                fine[cell.Style] = ok = s with { Format = plain.Format, FormatId = plain.FormatId } == plain;
+            }
+            if (!ok)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public byte[] Write(string path)
+    {
+        if (SheetsModule.IsText(path))
+        {
+            return Csv.Write(Book, _sheet, path.EndsWith(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : Editor.Syntax.Argument);
+        }
+        RememberViews();
+        return XlsxWriter.Write(Book, XlsxWriter.KindOf(path), _sheet);
+    }
+
+    private void RememberViews()
+    {
+        foreach (var (sheet, place) in _places)
+        {
+            sheet.LastView = new SheetView(place.Active, place.Area, new CellPos(place.Top, place.Left), place.Zoom);
+        }
+    }
+
+    public void Verify(string path, byte[] written)
+    {
+        if (!SheetsModule.IsText(path))
+        {
+            XlsxWriter.Verify(Book, written);
+        }
+    }
+
+    public void Saved(string path)
+    {
+    }
+
+    public (string Extension, Func<byte[]> Content) RecoveryCopy(CancellationToken stop)
+    {
+        RememberViews();
+        var macros = XlsxWriter.HasMacros(Book);
+        return (macros ? ".xlsm" : ".xlsx", XlsxWriter.Prepare(Book, macros ? XlsxKind.MacroWorkbook : XlsxKind.Workbook, _sheet, stop));
+    }
+
+    /// <summary>The menu of the right button; "atCell": opened with the keyboard.</summary>
+    public void ShowCellMenu(SheetGrid grid, bool atCell = false)
+    {
+        var menu = Ribbon.CellMenu(this);
+        if (atCell && grid.RectOf(Place.Active.Row, Place.Active.Col) is { } r)
+        {
+            menu.PlacementRectangle = r;
+            WorkbookView.Open(menu, grid, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+            return;
+        }
+        WorkbookView.Open(menu, grid, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+    }
+
+    public void ShowPrintPage()
+    {
+        if (SheetNotice is { } notice)
+        {
+            Shell.ShowToast(notice);
+            return;
+        }
+        Shell.Show(new Printing.PrintPage(this));
+    }
+
+    public void ShowPlace(Step step)
+    {
+        if (step.Before is not Editor.Place where || !Book.Sheets.Contains(where.Sheet) || where.Sheet.State != SheetState.Visible)
+        {
+            return;
+        }
+        Show(where.Sheet);
+        if (IsWorksheet && where.Drawing is { } d && PicturesOf(_sheet).FirstOrDefault(p => (p.Drawing.Index, p.Drawing.Name) == d) is { } drawing)
+        {
+            // The step was about a picture: that is what one goes on with, and not the cell below it.
+            ChoosePicture(drawing);
+            RevealPicture();
+        }
+        else if (IsWorksheet && where.Area is { } a && (a != Area.Of(0, 0) || step.Name == "undo.type"))
+        {
+            Place.Select(a);
+            Reveal?.Invoke();
+        }
+    }
+
+    public void Activate() => _view?.FocusSheet();
+
+    public void Closed()
+    {
+        EndRecording();
+        Loc.Instance.PropertyChanged -= OnLanguage;
+        Book.Changed -= OnBookChanged;
+        _sumTimer.Stop();
+        _panelTimer.Stop();
+        Panel?.Closed();
+        _view?.Grid.Detach();
+    }
+}

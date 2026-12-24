@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Model;
+
+namespace Matrix.Sheets.Vba.Run;
+
+/// <summary>What "For Each" and "Count" go by.</summary>
+internal enum VbaBy { Cells, Rows, Columns }
+
+/// <summary>Cells of one sheet. They stay the same ones when rows or columns are put in or taken out before them.</summary>
+internal sealed class VbaRange(VbaRunner runner, Sheet sheet, IReadOnlyList<Area> areas, VbaBy by = VbaBy.Cells) : VbaObject
+{
+    /// <summary>Pieces one of them can have: whatever is done with it is done for each.</summary>
+    public const int MostAreas = 20_000;
+
+    private IReadOnlyList<Area> _areas = areas.Count <= MostAreas ? areas : throw new EditRefusedException("refused.tooMany");
+    private int _edits = runner.Edits;
+
+    public override VbaClass Class => VbaClasses.Range;
+
+    public Sheet Sheet => runner.Alive(sheet);
+
+    public VbaBy By { get; } = by;
+
+    public IReadOnlyList<Area> Areas => _edits == runner.Edits ? _areas : _areas = runner.Moved(Sheet, _areas, ref _edits);
+
+    public Area Area => Areas[0];
+
+    public long Count
+    {
+        get
+        {
+            long n = 0;
+            foreach (var a in Areas)
+            {
+                n += By switch { VbaBy.Rows => a.Rows, VbaBy.Columns => a.Cols, _ => a.Count };
+            }
+            return n;
+        }
+    }
+
+    public VbaRange With(IReadOnlyList<Area> areas, VbaBy by = VbaBy.Cells) => new(runner, Sheet, areas, by);
+
+    public VbaRange With(Area area, VbaBy by = VbaBy.Cells) => new(runner, Sheet, [area], by);
+
+    public override IEnumerator<object?> Each(VbaRunner r) => All().GetEnumerator();
+
+    private IEnumerable<object?> All()
+    {
+        // As it was when the loop began: rows that are deleted inside of it are a well-known trap in Excel, too.
+        foreach (var a in Areas.ToList())
+        {
+            if (By == VbaBy.Rows)
+            {
+                for (var row = a.Row1; row <= a.Row2; row++)
+                {
+                    yield return With(a with { Row1 = row, Row2 = row }, VbaBy.Rows);
+                }
+            }
+            else if (By == VbaBy.Columns)
+            {
+                for (var col = a.Col1; col <= a.Col2; col++)
+                {
+                    yield return With(a with { Col1 = col, Col2 = col }, VbaBy.Columns);
+                }
+            }
+            else
+            {
+                for (var row = a.Row1; row <= a.Row2; row++)
+                {
+                    for (var col = a.Col1; col <= a.Col2; col++)
+                    {
+                        yield return With(Area.Of(row, col));
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal sealed class VbaSheet(Sheet sheet) : VbaObject
+{
+    private readonly Sheet _sheet = sheet;
+
+    public override VbaClass Class => VbaClasses.Worksheet;
+
+    /// <summary>It is an error to use one that was deleted.</summary>
+    public Sheet Sheet => _sheet.Book.Sheets.Contains(_sheet) ? _sheet : throw new VbaError(424);
+
+    public override bool IsSame(VbaObject other) => other is VbaSheet s && s._sheet == _sheet;
+}
+
+/// <summary>Something there is only one of, or that has nothing of its own to remember: the workbook, the application, a window.</summary>
+internal sealed class VbaPlain(VbaClass of) : VbaObject
+{
+    public override VbaClass Class => of;
+
+    public override bool IsSame(VbaObject other) => other.Class == Class;
+
+    public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Sheets ? runner.Book.Sheets.Where(s => s.IsWorksheet).ToList().Select(s => (object?)new VbaSheet(s)).GetEnumerator()
+        : Class == VbaClasses.Names ? runner.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList().Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
+}
+
+/// <summary>A part of something else: the font of cells, the tab of a sheet, one side of a border.</summary>
+internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaObject
+{
+    public override VbaClass Class => of;
+
+    public VbaRange Range => (VbaRange)owner;
+
+    public Sheet Sheet => ((VbaSheet)owner).Sheet;
+
+    public string Name => (string)owner;
+
+    public VbaSorting Sorting => (VbaSorting)owner;
+
+    /// <summary>Which side.</summary>
+    public int Number { get; } = number;
+
+    public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Areas ? Range.Areas.ToList().Select(a => (object?)Range.With(a)).GetEnumerator() : null;
+}
+
+/// <summary>What a sheet is going to be sorted by, in the way Excel records it.</summary>
+internal sealed class VbaSorting(Sheet sheet) : VbaObject
+{
+    public override VbaClass Class => VbaClasses.Sort;
+
+    public Sheet Sheet { get; } = sheet;
+
+    public List<(VbaRange Key, bool Descending)> Keys { get; } = [];
+
+    public VbaRange? Range { get; set; }
+
+    public int Header { get; set; } = 2;
+
+    public bool MatchCase { get; set; }
+}
+
+/// <summary>"New Collection": things in a row, some of them with a name.</summary>
+internal sealed class VbaCollection : VbaObject
+{
+    private readonly List<(object? Value, string? Key)> _items = [];
+    private readonly Dictionary<string, object> _keys = new(StringComparer.OrdinalIgnoreCase);
+
+    public override VbaClass Class => VbaClasses.Collection;
+
+    public int Count => _items.Count;
+
+    public void Add(object? value, string? key, int at)
+    {
+        if (key is not null && !_keys.TryAdd(key, key))
+        {
+            throw new VbaError(457);
+        }
+        Formulas.WorkGuard.Tick(4 + (_items.Count - at) / 64);
+        _items.Insert(at, (value, key));
+    }
+
+    /// <summary>Where it is, by its number from 1 or its name.</summary>
+    public int Find(VbaRunner r, object? index)
+    {
+        if (index is string key)
+        {
+            Formulas.WorkGuard.Tick(_items.Count / 16);
+            return _keys.ContainsKey(key) ? _items.FindIndex(i => string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase)) : throw new VbaError(5);
+        }
+        return r.Int(index) is var n && n >= 1 && n <= _items.Count ? n - 1 : throw new VbaError(9);
+    }
+
+    public object? this[int at] => _items[at].Value;
+
+    public void Remove(int at)
+    {
+        if (_items[at].Key is { } key)
+        {
+            _keys.Remove(key);
+        }
+        _items.RemoveAt(at);
+    }
+
+    public override IEnumerator<object?> Each(VbaRunner runner) => _items.Select(i => i.Value).ToList().GetEnumerator();
+}
+
+/// <summary>The last error the macro has caught.</summary>
+internal sealed class VbaErr : VbaObject
+{
+    public override VbaClass Class => VbaClasses.Err;
+
+    public int Number { get; set; }
+
+    public string Description { get; set; } = "";
+
+    public string Source { get; set; } = "";
+
+    public void Set(int number, string text, string from) => (Number, Description, Source) = (number, text, from);
+
+    public void Clear() => Set(0, "", "");
+}

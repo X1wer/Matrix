@@ -1,0 +1,56 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The program itself: puts the modules into the common window. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Matrix</AssemblyName>
+    <RootNamespace>Matrix.App</RootNamespace>
+    <AssemblyTitle>Mátrix</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Matrix.ico</ApplicationIcon>
+    <!-- The Fluent theme (ThemeMode) is still marked experimental in WPF. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- One program file with everything in it: nothing else to install. -->
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- The .NET inside the program. Raise it before every release: https://dotnet.microsoft.com/download/dotnet/10.0 -->
+    <NewestRuntime>10.0.16</NewestRuntime>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Matrix.Shell\Matrix.Shell.csproj" />
+    <ProjectReference Include="..\Matrix.Sheets.UI\Matrix.Sheets.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\THIRD_PARTY_NOTICES.md" LogicalName="Matrix.THIRD_PARTY_NOTICES.md" />
+    <EmbeddedResource Include="..\..\LICENSE" LogicalName="Matrix.LICENSE" />
+    <EmbeddedResource Include="..\..\docs\MANUAL.hu.md" WithCulture="false" LogicalName="Matrix.Help.MANUAL.hu.md" />
+    <EmbeddedResource Include="..\..\docs\MANUAL.md" WithCulture="false" LogicalName="Matrix.Help.MANUAL.md" />
+    <EmbeddedResource Include="..\..\docs\PRIVACY.hu.md" WithCulture="false" LogicalName="Matrix.Help.PRIVACY.hu.md" />
+    <EmbeddedResource Include="..\..\docs\PRIVACY.md" WithCulture="false" LogicalName="Matrix.Help.PRIVACY.md" />
+    <EmbeddedResource Include="..\..\docs\DISCLAIMER.hu.md" WithCulture="false" LogicalName="Matrix.Help.DISCLAIMER.hu.md" />
+    <EmbeddedResource Include="..\..\docs\DISCLAIMER.md" WithCulture="false" LogicalName="Matrix.Help.DISCLAIMER.md" />
+    <Resource Include="Assets\Matrix.png" />
+    <Page Remove="Assets\IconDrawing.xaml" />
+    <None Include="Assets\IconDrawing.xaml" />
+    <None Remove="Assets\Matrix.ico" />
+    <Resource Include="Assets\Matrix.ico" />
+  </ItemGroup>
+  <!-- The SDK puts the .NET of its own day into the program; this one takes a newer one with its security fixes. -->
+  <Target Name="TakeNewestRuntime" BeforeTargets="ProcessFrameworkReferences"
+          Condition="'$(NewestRuntime)' != '' and $([MSBuild]::VersionGreaterThan('$(NewestRuntime)', '$(BundledNETCoreAppPackageVersion)'))">
+    <ItemGroup>
+      <KnownFrameworkReference Condition="'%(KnownFrameworkReference.LatestRuntimeFrameworkVersion)' == '$(BundledNETCoreAppPackageVersion)'">
+        <LatestRuntimeFrameworkVersion>$(NewestRuntime)</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+      <KnownAppHostPack Condition="'%(KnownAppHostPack.AppHostPackVersion)' == '$(BundledNETCoreAppPackageVersion)'">
+        <AppHostPackVersion>$(NewestRuntime)</AppHostPackVersion>
+      </KnownAppHostPack>
+    </ItemGroup>
+  </Target>
+</Project>

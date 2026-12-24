@@ -1,0 +1,32 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Adatkezelési tájékoztató
+
+[English version](PRIVACY.md)
+
+A Mátrix nem gyűjt adatot, és semmit nem küld sehová. Nincs benne internetkapcsolat, fiók, reklám, követés és statisztika. A program készítői nem látják, hogy használod-e, és azt sem, mi van a fájljaidban.
+
+### Mi marad a gépeden?
+
+A `%LOCALAPPDATA%\Matrix` mappában, csak a te Windows-fiókodban:
+
+- **a beállításaid:** betűméret, színek, nyelv, a legutóbbi fájlok neve és helye;
+- **félretett példányok:** mielőtt a program először felülír egy fájlt, elteszi az eredetit. A 40 legutóbbit őrzi meg. A Beállításokban kikapcsolható;
+- **a nem mentett munkád másolata,** arra az esetre, ha a gép leállna. Mentés vagy bezárás után törlődik;
+- **az engedélyeid:** mely makrók és felvételek futtatását engedted meg, és melyek készültek ezen a gépen. A szövegük helyett csak egy ujjlenyomat (egy hosszú szám) van itt;
+- **hibanapló,** ha a programban váratlan hiba történt. Fájlnév szerepelhet benne; a program nem küldi el senkinek.
+
+Ezek a másolatok a táblázataid tartalmát is tartalmazzák, titkosítás nélkül. Ha a számítógépet más is használja a te fiókoddal, ő is meg tudja nyitni őket.
+
+### Mi van a mentett fájlban?
+
+Az, amit beleírtál. A megnyitott Excel-fájlban lévő egyéb adatokat (például a készítő nevét) a program változatlanul benne hagyja. Ha elküldöd a fájlt valakinek, ő ezeket is láthatja, a rejtett sorokat és munkalapokat is.
+
+### Mikor kerül ki valami a gépből?
+
+Csak ha te kéred: ha rákattintasz egy hivatkozásra, és a kérdésre igennel válaszolsz, a böngésződ vagy a leveleződ nyitja meg. Onnantól annak az oldalnak a saját szabályai érvényesek. Ha a fájlt felhőbe szinkronizált mappába mented (például OneDrive), azt az a szolgáltatás tölti fel, nem a Mátrix.
+
+### Törlés
+
+Töröld a program mappáját és a `%LOCALAPPDATA%\Matrix` mappát. A táblázataid ott maradnak, ahová mentetted őket.

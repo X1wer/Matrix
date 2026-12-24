@@ -1,0 +1,8 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- What every module shares and that has no window: settings, folders, languages, safe saving, recovery, undo, Office packages. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Matrix.Tests" />
+  </ItemGroup>
+</Project>

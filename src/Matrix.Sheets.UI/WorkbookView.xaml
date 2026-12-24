@@ -1,0 +1,186 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<UserControl x:Class="Matrix.Sheets.UI.WorkbookView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Matrix.Shell.Localization;assembly=Matrix.Shell"
+             xmlns:s="clr-namespace:Matrix.Shell;assembly=Matrix.Shell"
+             xmlns:g="clr-namespace:Matrix.Sheets.UI.Grid"
+             xmlns:c="clr-namespace:Matrix.Sheets.UI.Charts">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Matrix.Sheets.UI;component/Panels/PanelTemplates.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <ContentControl x:Name="RibbonHost" Focusable="False" />
+
+    <StackPanel x:Name="Bars" Grid.Row="1">
+    <!-- What the user should know about this file -->
+    <Border x:Name="NoticeBar" BorderThickness="0,1" Padding="14,6" Visibility="{Binding Notice, Converter={StaticResource VisibleWhen}}">
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="Background" Value="{DynamicResource MxCautionBackBrush}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource MxCautionBrush}" />
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding IsAlarm}" Value="True">
+              <Setter Property="Background" Value="{DynamicResource MxCriticalBackBrush}" />
+              <Setter Property="BorderBrush" Value="{DynamicResource MxCriticalBrush}" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" Command="{Binding CloseNoticeCommand}" ToolTip="{l:T Panel_Close}" AutomationProperties.Name="{l:T Panel_Close}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
+        <Button x:Name="ImportButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Margin="12,0,6,0" FontSize="16" VerticalAlignment="Center" Command="{Binding ImportSettingsCommand}" Visibility="{Binding HasImportSettings, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Import_Settings}" /></Button>
+        <Button x:Name="VbaButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Margin="12,0,6,0" FontSize="16" VerticalAlignment="Center" Command="{Binding VbaCommand}" Visibility="{Binding HasVbaNotice, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Vba_Look}" /></Button>
+        <s:Symbol DockPanel.Dock="Left" Glyph="&#xE7BA;" Size="24" Margin="0,0,12,0" Foreground="{DynamicResource MxCriticalBrush}" Visibility="{Binding IsAlarm, Converter={StaticResource VisibleWhen}}" />
+        <ScrollViewer x:Name="NoticeScroll" MaxHeight="86" VerticalScrollBarVisibility="Auto" Focusable="False" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Notice}" FontSize="16" TextWrapping="Wrap" VerticalAlignment="Center" s:Live.Setting="Polite" />
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- Everything that is done is being recorded -->
+    <Border x:Name="RecordBar" Background="{DynamicResource MxCautionBackBrush}" BorderBrush="{DynamicResource MxCriticalBrush}" BorderThickness="0,2" Padding="14,6" Visibility="Collapsed">
+      <DockPanel>
+        <Button x:Name="DropRecording" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="46" Margin="6,0,0,0" FontSize="17" VerticalAlignment="Center" Command="{Binding DropRecordingCommand}"><TextBlock Text="{l:T Record_Drop}" /></Button>
+        <Button x:Name="StopRecording" DockPanel.Dock="Right" Style="{StaticResource BigButton}" MinWidth="0" MinHeight="46" FontSize="18" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding StopRecordingCommand}">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE71A;" Size="18" /><TextBlock Text="{l:T Record_Stop}" Margin="8,0,0,0" /></StackPanel>
+        </Button>
+        <Ellipse Width="20" Height="20" Fill="#E03A3A" Stroke="{DynamicResource MxTextBrush}" StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding RecordText}" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" s:Live.Setting="Polite" />
+          <TextBlock Text="{Binding RecordLast}" FontSize="16" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- What a macro has done on trial -->
+    <Border x:Name="TrialBar" Background="{DynamicResource MxCautionBackBrush}" BorderBrush="{DynamicResource MxAccentBrush}" BorderThickness="0,2" Padding="14,6" Visibility="{Binding IsTrial, Converter={StaticResource VisibleWhen}}">
+      <WrapPanel>
+        <TextBlock x:Name="TrialText" Text="{Binding TrialText}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,16,4" s:Live.Setting="Polite" />
+        <Button x:Name="EndTrial" Style="{StaticResource BigButton}" MinWidth="0" MinHeight="46" Padding="16,4" FontSize="18" Margin="0,2,10,2" Command="{Binding EndTrialCommand}">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE7A7;" Size="18" /><TextBlock Text="{l:T Macro_TrialBack}" Margin="8,0,0,0" /></StackPanel>
+        </Button>
+        <Button x:Name="KeepTrial" Style="{StaticResource SecondaryButton}" MinHeight="46" Padding="16,4" FontSize="17" Margin="0,2,0,2" Command="{Binding KeepTrialCommand}"><TextBlock Text="{l:T Macro_TrialKeep}" /></Button>
+      </WrapPanel>
+    </Border>
+
+    <!-- A pivot table on the sheet shows what the list was like before -->
+    <Border x:Name="OldPivotBar" Background="{DynamicResource MxCautionBackBrush}" BorderBrush="{DynamicResource MxCautionBrush}" BorderThickness="0,1" Padding="14,6" Visibility="{Binding OldPivotText, Converter={StaticResource VisibleWhen}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" Command="{Binding LeaveOldCommand}" ToolTip="{l:T Panel_Close}" AutomationProperties.Name="{l:T Panel_Close}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
+        <Button x:Name="RefreshOldButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Margin="12,0,6,0" FontSize="17" VerticalAlignment="Center" Command="{Binding RefreshOldCommand}"><TextBlock Text="{l:T Pivot_Refresh}" /></Button>
+        <TextBlock Text="{Binding OldPivotText}" FontSize="16" TextWrapping="Wrap" VerticalAlignment="Center" s:Live.Setting="Polite" />
+      </DockPanel>
+    </Border>
+    </StackPanel>
+
+    <!-- Address and content of the active cell -->
+    <Border x:Name="BarRow" Grid.Row="2" Background="{DynamicResource MxWindowBrush}" Padding="8,5" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="0,0,0,1">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <!-- In place of the bar while recording, where that would leave no room for the sheet -->
+        <Button x:Name="StopSmall" Grid.Column="3" Style="{StaticResource BigButton}" MinWidth="0" MinHeight="42" Padding="12,4" FontSize="18" Margin="6,0,0,0" VerticalAlignment="Top" Visibility="Collapsed" Command="{Binding StopRecordingCommand}" ToolTip="{Binding RecordText}" AutomationProperties.Name="{l:T Tool_StopHint}">
+          <StackPanel Orientation="Horizontal"><Ellipse Width="16" Height="16" Fill="#E03A3A" Stroke="White" StrokeThickness="2" VerticalAlignment="Center" /><TextBlock Text="{l:T Record_Stop}" Margin="8,0,0,0" /></StackPanel>
+        </Button>
+        <TextBox x:Name="PlaceBox" Style="{StaticResource Field}" Width="128" MinHeight="42" Margin="0" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" Text="{Binding PlaceName, Mode=OneWay}" ToolTip="{l:T Bar_PlaceHint}" AutomationProperties.Name="{l:T Bar_Place}" VerticalAlignment="Top" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Top">
+          <Button x:Name="FunctionButton" Style="{StaticResource Tool}" Command="{Binding FunctionsCommand}" ToolTip="{l:T Tool_Functions}" AutomationProperties.Name="{l:T Tool_Functions}"><s:Symbol Letters="fx" /></Button>
+          <Button x:Name="CancelButton" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTip="{l:T Bar_Cancel}" AutomationProperties.Name="{l:T Bar_Cancel}"><s:Symbol Glyph="&#xE711;" Foreground="{DynamicResource MxCriticalBrush}" /></Button>
+          <Button x:Name="AcceptButton" Style="{StaticResource Tool}" Visibility="Collapsed" ToolTip="{l:T Bar_Accept}" AutomationProperties.Name="{l:T Bar_Accept}"><s:Symbol Glyph="&#xE73E;" Foreground="{DynamicResource MxGoodBrush}" /></Button>
+        </StackPanel>
+        <TextBox x:Name="Bar" Grid.Column="2" Style="{StaticResource Field}" MinHeight="42" MaxHeight="104" Margin="0" FontSize="18" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{l:T Bar_Content}" />
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Style="{StaticResource ErrorText}" FontSize="17" Margin="4,4,0,2" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Assertive" />
+      </Grid>
+    </Border>
+
+    <!-- In place of a panel that would cover the sheet, while cells are to be selected for it -->
+    <Border x:Name="PickBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource MxWindowBrush}" BorderBrush="{DynamicResource MxAccentBrush}" BorderThickness="0,0,0,2" Padding="10,6">
+      <DockPanel>
+        <Button x:Name="PickDone" DockPanel.Dock="Right" Style="{StaticResource BigButton}" MinWidth="0" MinHeight="46" FontSize="18" Margin="10,0,0,0" VerticalAlignment="Center" Command="{Binding PickCommand}"><TextBlock Text="{Binding PickText}" /></Button>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding PickHint}" FontSize="16" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Picked}" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" s:Live.Setting="Polite" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- The sheet with its scroll bars, and the panel beside it -->
+    <Grid x:Name="Middle" Grid.Row="3">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <Grid x:Name="SheetArea" Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <g:SheetGrid x:Name="SheetGrid" />
+        <ScrollBar x:Name="Down" Grid.Column="1" Orientation="Vertical" Focusable="False" AutomationProperties.Name="{l:T Bar_ScrollRows}" />
+        <ScrollBar x:Name="Across" Grid.Row="1" Orientation="Horizontal" Focusable="False" AutomationProperties.Name="{l:T Bar_ScrollCols}" />
+      </Grid>
+      <c:ChartView x:Name="SheetChart" Margin="14" Visibility="{Binding SheetChart, Converter={StaticResource VisibleWhen}}" />
+      <TextBlock Style="{StaticResource Body}" Text="{Binding SheetNotice}" Visibility="{Binding SheetNotice, Converter={StaticResource VisibleWhen}}" Margin="40" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontSize="20" />
+      <Border x:Name="Side" Grid.Column="1" Width="400" Background="{DynamicResource MxWindowBrush}" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="2,0,0,0" Visibility="Collapsed">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="16,8,8,4">
+            <Button DockPanel.Dock="Right" x:Name="CloseSide" Style="{StaticResource Tool}" Focusable="True" Command="{Binding ClosePanelCommand}" ToolTip="{l:T Panel_Close}" AutomationProperties.Name="{l:T Panel_Close}"><s:Symbol Glyph="&#xE711;" Size="20" /></Button>
+            <TextBlock Style="{StaticResource Heading}" Text="{Binding Panel.Title}" Margin="0" VerticalAlignment="Center" />
+          </DockPanel>
+          <ScrollViewer x:Name="SideScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <ContentControl x:Name="PanelHost" Content="{Binding Panel}" Focusable="False" Margin="16,4,16,20" />
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- Sheets, sums, zoom -->
+    <Border x:Name="BottomRow" Grid.Row="4" Background="{DynamicResource MxWindowBrush}" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="0,1,0,0" Padding="6,3">
+      <DockPanel LastChildFill="True">
+        <StackPanel x:Name="ZoomRow" DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button Style="{StaticResource Tool}" x:Name="ZoomOut" Command="{Binding ZoomCommand}" ToolTip="{l:T Tool_ZoomOut}" AutomationProperties.Name="{l:T Tool_ZoomOut}"><s:Symbol Glyph="&#xE738;" Size="16" /></Button>
+          <Button Style="{StaticResource Tool}" x:Name="ZoomNormal" Command="{Binding ZoomCommand}" ToolTip="{l:T Tool_ZoomNormal}" MinWidth="62"><TextBlock Text="{Binding ZoomText}" FontSize="16" /></Button>
+          <Button Style="{StaticResource Tool}" x:Name="ZoomIn" Command="{Binding ZoomCommand}" ToolTip="{l:T Tool_ZoomIn}" AutomationProperties.Name="{l:T Tool_ZoomIn}"><s:Symbol Glyph="&#xE710;" Size="16" /></Button>
+        </StackPanel>
+        <TextBlock x:Name="SumsText" DockPanel.Dock="Right" Text="{Binding Sums}" FontSize="17" FontWeight="{DynamicResource MxHeadingWeight}" VerticalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis" s:Live.Setting="Polite" />
+        <Button x:Name="TabsLeft" DockPanel.Dock="Left" Style="{StaticResource Tool}" ToolTip="{l:T Tabs_Left}" AutomationProperties.Name="{l:T Tabs_Left}"><s:Symbol Glyph="&#xE76B;" Size="15" /></Button>
+        <Button x:Name="TabsRight" DockPanel.Dock="Left" Style="{StaticResource Tool}" ToolTip="{l:T Tabs_Right}" AutomationProperties.Name="{l:T Tabs_Right}"><s:Symbol Glyph="&#xE76C;" Size="15" /></Button>
+        <DockPanel LastChildFill="False">
+          <ScrollViewer x:Name="TabScroll" DockPanel.Dock="Left" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Orientation="Horizontal">
+              <ItemsControl x:Name="TabList" ItemsSource="{Binding Tabs}" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <s:StateButton Style="{StaticResource Tool}" IsChecked="{Binding IsCurrent, Mode=OneWay}" Padding="14,2" MaxWidth="280" AutomationProperties.Name="{Binding Name}" ToolTip="{l:T Tabs_Hint}">
+                      <Grid>
+                        <StackPanel Orientation="Horizontal">
+                          <s:Symbol Glyph="&#xE72E;" Size="14" Margin="0,0,7,0" Visibility="{Binding IsLocked, Converter={StaticResource VisibleWhen}}" />
+                          <TextBlock Text="{Binding Name}" FontSize="17" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Border Height="4" CornerRadius="2" VerticalAlignment="Bottom" Margin="0,0,0,-6" Background="{Binding Color}" />
+                      </Grid>
+                    </s:StateButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Style="{StaticResource Tool}" Command="{Binding AddSheetCommand}" ToolTip="{l:T Menu_AddSheet}" AutomationProperties.Name="{l:T Menu_AddSheet}"><s:Symbol Glyph="&#xE710;" Size="17" /></Button>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- The list of a cell may need more room than the sheet has: with very large letters it reaches over the buttons. -->
+    <Canvas x:Name="Over" Grid.RowSpan="5" />
+  </Grid>
+</UserControl>

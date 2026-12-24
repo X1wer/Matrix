@@ -1,0 +1,255 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:l="clr-namespace:Matrix.Shell.Localization"
+                    xmlns:s="clr-namespace:Matrix.Shell">
+
+  <!-- A large tile: a symbol and a text beside it. -->
+  <Style x:Key="Tile" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+    <Setter Property="MinHeight" Value="76" />
+    <Setter Property="MinWidth" Value="260" />
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="Padding" Value="20,8" />
+    <Setter Property="Margin" Value="0,0,12,12" />
+  </Style>
+
+  <!-- ===== Start page and menu ===== -->
+
+  <DataTemplate DataType="{x:Type s:MenuViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="28,22,28,32" MaxWidth="1100">
+
+        <!-- Work left over from a crash comes first. -->
+        <Border Style="{StaticResource Card}" Background="{DynamicResource MxCautionBackBrush}" Visibility="{Binding Recovered, Converter={StaticResource VisibleWhen}}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Recovery_Title}" Margin="0,0,0,6" />
+            <TextBlock Style="{StaticResource Body}" Text="{l:T Recovery_Text}" Margin="0,0,0,12" />
+            <ItemsControl ItemsSource="{Binding Recovered}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,0,0,8">
+                    <!-- Opening comes first: it gets the keyboard, so Enter never throws work away. -->
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" CommandParameter="{Binding}"
+                              Command="{Binding DataContext.RecoverCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                        <TextBlock Text="{l:T Recovery_Open}" FontWeight="Bold" />
+                      </Button>
+                      <Button Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" CommandParameter="{Binding}"
+                              Command="{Binding DataContext.DiscardCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                        <TextBlock Text="{l:T Recovery_Discard}" />
+                      </Button>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Text}" VerticalAlignment="Center" />
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <WrapPanel>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.SaveCommand}" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xE74E;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{l:T Common_Save}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.SaveAsCommand}" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xE792;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{l:T Menu_SaveAs}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.PrintCommand}" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xE749;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{l:T Menu_Print}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+        <WrapPanel>
+          <ItemsControl ItemsSource="{Binding NewTiles}" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource Tile}" CommandParameter="{Binding Module}" Command="{Binding DataContext.Shell.NewCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                  <StackPanel Orientation="Horizontal">
+                    <s:Symbol Glyph="{Binding Glyph}" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.OpenCommand}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xE8E5;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{l:T Menu_Open}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </WrapPanel>
+
+        <TextBlock Style="{StaticResource Heading}" Text="{l:T Menu_Templates}" Visibility="{Binding Templates, Converter={StaticResource VisibleWhen}}" />
+        <ItemsControl ItemsSource="{Binding Templates}" Focusable="False">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource Tile}" Width="354" MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" HorizontalContentAlignment="Stretch" CommandParameter="{Binding}" Command="{Binding DataContext.Shell.NewFromCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                      AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Text}">
+                <DockPanel>
+                  <s:Symbol DockPanel.Dock="Left" Glyph="{Binding Glyph}" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Text}" FontSize="16" FontWeight="{DynamicResource MxBodyWeight}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                  </StackPanel>
+                </DockPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Style="{StaticResource Heading}" Text="{l:T Menu_Recent}" Visibility="{Binding Recent, Converter={StaticResource VisibleWhen}}" />
+        <ItemsControl ItemsSource="{Binding Recent}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource SecondaryButton}" CommandParameter="{Binding Path}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Padding="16,8"
+                      Command="{Binding DataContext.Shell.OpenPathCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{Binding Path}">
+                <Button.Template>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="Back" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="2" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" FontSize="19" FontWeight="{DynamicResource MxHeadingWeight}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Folder}" FontSize="15" Foreground="{DynamicResource MxSubtleTextBrush}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource MxAccentBrush}" />
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource MxSelectedBrush}" />
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource MxTextBrush}" /></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <WrapPanel Margin="0,16,0,0">
+          <Button x:Name="HelpButton" Style="{StaticResource SecondaryButton}" Command="{Binding Shell.HelpCommand}">
+            <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE897;" Margin="0,0,10,0" /><TextBlock Text="{l:T Help_FirstSteps}" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding Shell.SettingsCommand}">
+            <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE713;" Margin="0,0,10,0" /><TextBlock Text="{l:T Common_Settings}" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding Shell.AboutCommand}">
+            <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE946;" Margin="0,0,10,0" /><TextBlock Text="{l:T Common_About}" VerticalAlignment="Center" /></StackPanel>
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- ===== Settings ===== -->
+
+  <DataTemplate DataType="{x:Type s:SettingsViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="28,16,28,32" MaxWidth="1000">
+        <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_TextSize}" Margin="0,4,0,10" />
+        <WrapPanel>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding SmallerCommand}" MinWidth="150">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="A" FontSize="15" FontWeight="Bold" Margin="0,0,10,0" VerticalAlignment="Bottom" />
+              <TextBlock Text="{l:T Settings_TextSmaller}" />
+            </StackPanel>
+          </Button>
+          <Border Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="2" CornerRadius="10" MinWidth="110" MinHeight="52" Margin="0,0,10,10">
+            <TextBlock Text="{Binding TextPercentText}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding LargerCommand}" MinWidth="150">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="A" FontSize="24" FontWeight="Bold" Margin="0,0,10,0" />
+              <TextBlock Text="{l:T Settings_TextLarger}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding ResetTextCommand}"><TextBlock Text="{l:T Settings_TextReset}" /></Button>
+        </WrapPanel>
+
+        <WrapPanel ItemWidth="320">
+          <StackPanel Margin="0,0,18,6">
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_Theme}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Theme, Converter={StaticResource EqualsConv}, ConverterParameter=System}" Content="{l:T Theme_System}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Theme, Converter={StaticResource EqualsConv}, ConverterParameter=Light}" Content="{l:T Theme_Light}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Theme, Converter={StaticResource EqualsConv}, ConverterParameter=Dark}" Content="{l:T Theme_Dark}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Theme, Converter={StaticResource EqualsConv}, ConverterParameter=Neon}" Content="{l:T Theme_Neon}" />
+          </StackPanel>
+          <StackPanel Margin="0,0,18,6">
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_IconSize}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding IconSize, Converter={StaticResource EqualsConv}, ConverterParameter=Small}" Content="{l:T Icon_Small}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding IconSize, Converter={StaticResource EqualsConv}, ConverterParameter=Medium}" Content="{l:T Icon_Medium}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding IconSize, Converter={StaticResource EqualsConv}, ConverterParameter=Large}" Content="{l:T Icon_Large}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding IconSize, Converter={StaticResource EqualsConv}, ConverterParameter=ExtraLarge}" Content="{l:T Icon_ExtraLarge}" />
+          </StackPanel>
+          <StackPanel Margin="0,0,18,6">
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_Weight}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Weight, Converter={StaticResource EqualsConv}, ConverterParameter=Normal}" Content="{l:T Weight_Normal}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Weight, Converter={StaticResource EqualsConv}, ConverterParameter=SemiBold}" Content="{l:T Weight_SemiBold}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Weight, Converter={StaticResource EqualsConv}, ConverterParameter=Bold}" Content="{l:T Weight_Bold}" />
+          </StackPanel>
+          <StackPanel Margin="0,0,18,6">
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_Language}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Language, Converter={StaticResource EqualsConv}, ConverterParameter=system}" Content="{l:T Language_System}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Language, Converter={StaticResource EqualsConv}, ConverterParameter=hu}" Content="{l:T Language_Hu}" />
+            <RadioButton Style="{StaticResource ChoiceRadio}" IsChecked="{Binding Language, Converter={StaticResource EqualsConv}, ConverterParameter=en}" Content="{l:T Language_En}" />
+          </StackPanel>
+        </WrapPanel>
+
+        <ItemsControl ItemsSource="{Binding ModuleViews}" Focusable="False" />
+
+        <TextBlock Style="{StaticResource Heading}" Text="{l:T Settings_Saving}" />
+        <CheckBox Style="{StaticResource ChoiceCheck}" IsChecked="{Binding KeepOriginals}">
+          <StackPanel>
+            <TextBlock Text="{l:T Settings_KeepOriginals}" TextWrapping="Wrap" />
+            <TextBlock Text="{l:T Settings_KeepOriginalsHint}" Style="{StaticResource Subtle}" />
+          </StackPanel>
+        </CheckBox>
+        <WrapPanel Margin="0,8,0,0">
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding ShowBackupsCommand}"><TextBlock Text="{l:T Settings_ShowBackups}" /></Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding Shell.AboutCommand}">
+            <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE946;" Margin="0,0,10,0" /><TextBlock Text="{l:T Common_About}" /></StackPanel>
+          </Button>
+        </WrapPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- ===== About ===== -->
+
+  <DataTemplate DataType="{x:Type s:AboutViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="28,20,28,32" MaxWidth="1000">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+          <Image Source="pack://application:,,,/Assets/Matrix.png" Width="72" Height="72" Margin="0,0,18,0" />
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Style="{StaticResource PageTitle}" Text="{l:T App_Name}" Margin="0" />
+            <TextBlock Style="{StaticResource Subtle}" Text="{Binding Version}" />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Body}" Text="{l:T About_Text}" Margin="0,0,0,12" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T About_Safety}" Margin="0,0,0,12" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T About_Privacy}" Margin="0,0,0,12" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T About_License}" Margin="0,0,0,8" />
+        <WrapPanel>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding Shell.HelpCommand}" CommandParameter="PRIVACY"><TextBlock Text="{l:T About_ShowPrivacy}" /></Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding Shell.HelpCommand}" CommandParameter="DISCLAIMER"><TextBlock Text="{l:T About_ShowDisclaimer}" /></Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding ShowLicensesCommand}"><TextBlock Text="{l:T About_ShowLicenses}" /></Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding ShowGplCommand}"><TextBlock Text="{l:T About_ShowGpl}" /></Button>
+        </WrapPanel>
+        <TextBox Text="{Binding ShownText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="15" Style="{StaticResource Field}"
+                 MaxHeight="520" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Padding="10" Visibility="{Binding ShownText, Converter={StaticResource VisibleWhen}}" />
+      </StackPanel>
+    </ScrollViewer>
+  </DataTemplate>
+</ResourceDictionary>

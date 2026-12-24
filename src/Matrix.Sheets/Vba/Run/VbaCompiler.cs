@@ -1,0 +1,356 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Model;
+
+namespace Matrix.Sheets.Vba.Run;
+
+/// <summary>
+/// Turns a macro, and all the procedures it can come to, into <see cref="VbaCode"/>. Every name in them has to be known: a variable, a
+/// constant, one of their own procedures, or something in the lists of <see cref="VbaClasses"/>. Everything else is a problem.
+/// </summary>
+internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
+{
+    /// <summary>Procedures one macro can use.</summary>
+    private const int MostRoutines = 2_000;
+
+    /// <summary>A module, with what stands above its procedures.</summary>
+    private sealed class Source(VbaModule module, VbaHead head)
+    {
+        public VbaModule Module { get; } = module;
+
+        public VbaHead Head { get; } = head;
+
+        public ILookup<string, VbaProcedure> Procedures { get; } = module.Procedures.ToLookup(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A file may have more than a hundred thousand of them, and as many places where they are used.</summary>
+        public ILookup<string, (VbaVariable Variable, bool IsPublic)> VariablesByName { get; } = head.Variables.ToLookup(v => v.Variable.Name, StringComparer.OrdinalIgnoreCase);
+
+        public ILookup<string, (VbaVariable As, VbaExpr Value, bool IsPublic)> ConstantsByName { get; } = head.Constants.ToLookup(c => c.As.Name, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The numbers of its variables among those of the program, as far as they are used.</summary>
+        public Dictionary<string, Shared> Variables { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, Constant?> Constants { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // ---- What a name can mean ----
+
+    private abstract record Meaning;
+
+    private sealed record Local(int Number, VbaSlot Slot) : Meaning;
+
+    private sealed record Shared(int Number, VbaSlot Slot, string Name, VbaSpot At, string Module) : Meaning
+    {
+        public (string Module, VbaSpot At)? ReadAt { get; set; }
+
+        public bool IsWritten { get; set; }
+    }
+
+    private sealed record Constant(object? Value) : Meaning;
+
+    private sealed record Own(Source Source, VbaProcedure Procedure) : Meaning;
+
+    private sealed record SheetModule(string Name) : Meaning;
+
+    private sealed record ModuleName(Source Source) : Meaning;
+
+    private sealed record BuiltIn(VbaMember Member) : Meaning;
+
+    private sealed record Refused(string Key, string What) : Meaning;
+
+    private readonly List<VbaProblem> _problems = [];
+    private readonly HashSet<(string, int, int, string)> _said = [];
+    private readonly Dictionary<string, Source> _sources = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(VbaModule, string), int> _numbers = [];
+    private readonly Queue<(Source Source, VbaProcedure Procedure, int Number)> _open = new();
+    private readonly Dictionary<int, VbaRoutine?> _read = [];
+    private readonly Dictionary<string, List<Source>> _public = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _enums = new(StringComparer.OrdinalIgnoreCase);
+    private VbaProgram _program = null!;
+
+    public VbaProgram Compile(VbaModule module, VbaProcedure procedure)
+    {
+        _program = new VbaProgram(module, procedure, VbaProgram.DigestOf(project, module, procedure));
+        var start = new VbaSpot(procedure.Line, 0, 0);
+        try
+        {
+            if (!project.IsWhole)
+            {
+                // What is missing may be what matters.
+                Problem(module, start, "macro.vba.notWhole");
+            }
+            if (!VbaProgram.IsMacro(module, procedure))
+            {
+                Problem(module, start, "macro.vba.notMacro", procedure.Name);
+            }
+            foreach (var m in project.Modules)
+            {
+                if (_sources.ContainsKey(m.Name))
+                {
+                    Problem(module, start, "macro.vba.twice", m.Name);
+                    continue;
+                }
+                var source = _sources[m.Name] = new Source(m, m.Kind is VbaModuleKind.Standard or VbaModuleKind.Document ? HeadOf(m) : new VbaHead());
+                _enums.UnionWith(source.Head.Enums);
+                if (m.Kind != VbaModuleKind.Standard)
+                {
+                    continue;
+                }
+                foreach (var name in m.Procedures.Where(p => !p.IsPrivate).Select(p => p.Name).Concat(source.Head.Variables.Where(v => v.IsPublic).Select(v => v.Variable.Name)).Concat(source.Head.Constants.Where(c => c.IsPublic).Select(c => c.As.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    (_public.TryGetValue(name, out var list) ? list : _public[name] = []).Add(source);
+                }
+            }
+            if (_problems.Count == 0)
+            {
+                NumberOf(_sources[module.Name], procedure, start);
+                while (_open.TryDequeue(out var next) && _problems.Count < VbaProgram.MostProblems)
+                {
+                    new Routine(this, next.Source, _program.Routines[next.Number]).Make(_read[next.Number]!);
+                }
+                foreach (var shared in _sources.Values.SelectMany(s => s.Variables.Values).Where(v => v.ReadAt is not null && !v.IsWritten))
+                {
+                    // Excel remembers it from another macro that ran before; here every run begins with nothing.
+                    Problem(_sources[shared.ReadAt!.Value.Module].Module, shared.ReadAt.Value.At, "macro.vba.kept", shared.Name);
+                }
+            }
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            Problem(module, start, "macro.stop.deep");
+        }
+        _program.Problems = _problems;
+        return _program;
+    }
+
+    private static VbaHead HeadOf(VbaModule module)
+    {
+        try
+        {
+            return new VbaParser(module, 0).Head();
+        }
+        catch (VbaSyntaxException e)
+        {
+            // A single statement of twenty thousand words: nothing of this module can be used.
+            return new VbaHead { Problem = new VbaRefused(e.At, e.Key, e.Args) };
+        }
+    }
+
+    private void Problem(VbaModule module, VbaSpot at, string key, params object[] args)
+    {
+        if (_problems.Count < VbaProgram.MostProblems && _said.Add((module.Name, at.Line, at.Start, key)))
+        {
+            _problems.Add(new VbaProblem(module.Name, at.Line, at.Start, at.Length, key, args));
+        }
+    }
+
+    /// <summary>The number of a procedure; it is read when it is asked for the first time.</summary>
+    private int? NumberOf(Source source, VbaProcedure procedure, VbaSpot from, VbaModule? asked = null)
+    {
+        if (_numbers.TryGetValue((source.Module, procedure.Name.ToUpperInvariant()), out var number))
+        {
+            return number;
+        }
+        asked ??= source.Module;
+        if (source.Procedures[procedure.Name].Count() > 1)
+        {
+            Problem(asked, from, "macro.vba.twice", procedure.Name);
+            return null;
+        }
+        if (_program.Routines.Count >= MostRoutines)
+        {
+            Problem(asked, from, "macro.vba.tooMany");
+            return null;
+        }
+        if (source.Head.Problem is { } p)
+        {
+            Problem(source.Module, p.At, p.Key, p.Args);
+            return null;
+        }
+        VbaRoutine read;
+        try
+        {
+            read = new VbaParser(source.Module, procedure.Line).Routine();
+        }
+        catch (VbaSyntaxException e)
+        {
+            Problem(source.Module, e.At, e.Key, e.Args);
+            return null;
+        }
+        number = _program.Routines.Count;
+        _program.Routines.Add(new VbaRoutineCode { Name = procedure.Name, Module = source.Module, ComparesText = source.Head.ComparesText, Base = source.Head.Base, SheetModule = source.Module is { Kind: VbaModuleKind.Document, IsOfBook: false } ? source.Module.Name : null });
+        _numbers[(source.Module, procedure.Name.ToUpperInvariant())] = number;
+        _read[number] = read;
+        _open.Enqueue((source, procedure, number));
+        return number;
+    }
+
+    /// <summary>The words for something this program does not have.</summary>
+    private static Refused Missing(string name, bool isMember)
+    {
+        var known = isMember ? VbaWords.Member.TryGetValue(name, out var m) || VbaWords.Free.TryGetValue(name, out m) : VbaWords.Free.TryGetValue(name, out m);
+        var isOutside = known && m.Weight >= VbaWeight.Mild || VbaWords.IsCall(name) || name.Equals("Workbooks", StringComparison.OrdinalIgnoreCase);
+        return new Refused(isOutside ? "macro.vba.outside" : known || (isMember ? VbaWords.KnowsMember(name) : VbaWords.Knows(name)) ? "macro.vba.unsupported" : "macro.vba.unknown", name);
+    }
+
+    // ---- Names that belong to the modules ----
+
+    /// <summary>A name in the way a module knows it: its own things first, then the public ones of the others.</summary>
+    private Meaning? InModules(Source home, string name)
+    {
+        if (OfModule(home, name, own: true) is { } mine)
+        {
+            return mine;
+        }
+        if (_public.TryGetValue(name, out var others))
+        {
+            var from = others.Where(s => s != home).ToList();
+            return from.Count switch
+            {
+                0 => null,
+                1 => OfModule(from[0], name, own: false),
+                _ => new Refused("macro.vba.twice", name),
+            };
+        }
+        if (_sources.TryGetValue(name, out var module))
+        {
+            return module.Module.Kind switch
+            {
+                VbaModuleKind.Standard => new ModuleName(module),
+                VbaModuleKind.Document => new SheetModule(module.Module.IsOfBook ? "" : module.Module.Name),
+                _ => new Refused("macro.vba.unsupported", name),
+            };
+        }
+        return null;
+    }
+
+    private Meaning? OfModule(Source source, string name, bool own)
+    {
+        if (source.Variables.TryGetValue(name, out var known))
+        {
+            return own || source.VariablesByName[name].Any(v => v.IsPublic) ? known : null;
+        }
+        if (source.Head.Refused.TryGetValue(name, out var refused))
+        {
+            return new Refused(refused.Key, refused.What);
+        }
+        if (source.VariablesByName[name].FirstOrDefault(v => own || v.IsPublic) is { Variable: { } variable })
+        {
+            var number = _program.Shared.Count;
+            var slot = SlotOf(source, variable);
+            _program.Shared.Add(slot);
+            return source.Variables[name] = new Shared(number, slot, variable.Name, variable.At, source.Module.Name);
+        }
+        if (source.ConstantsByName[name].Any(c => own || c.IsPublic))
+        {
+            return ConstantOf(source, name);
+        }
+        return source.Procedures[name].FirstOrDefault(p => own || !p.IsPrivate) is { } procedure ? new Own(source, procedure) : null;
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private Meaning ConstantOf(Source source, string name)
+    {
+        if (source.Constants.TryGetValue(name, out var known))
+        {
+            // One that is made of itself.
+            return known ?? (Meaning)new Refused("macro.vba.unsupported", name);
+        }
+        source.Constants[name] = null;
+        var (variable, value, _) = source.ConstantsByName[name].First();
+        try
+        {
+            return source.Constants[name] = new Constant(Convert(Worked(value, n => InModules(source, n)), variable));
+        }
+        catch (Exception e) when (e is VbaError or VbaSyntaxException)
+        {
+            return new Refused("macro.vba.unsupported", name);
+        }
+    }
+
+    private object? Convert(object? value, VbaVariable variable) => variable.Type == VbaType.Object ? _enums.Contains(variable.Unknown ?? "") ? Numbers.To(value, VbaType.Long) : throw new VbaError(13) : Numbers.To(value, variable.Type);
+
+    private VbaConvert Numbers { get; } = new(book.Culture);
+
+    /// <summary>Letters all the constants of a macro may be made of: they are put together before anybody has allowed anything.</summary>
+    private const long MostLetters = 4_000_000;
+
+    private long _letters, _places;
+
+    /// <summary>Whether what was worked out is still small enough.</summary>
+    private object? Counted(object? value) => value is string s && (_letters += s.Length) > MostLetters ? throw new VbaError(7) : value;
+
+    /// <summary>What a constant is, worked out before anything runs.</summary>
+    private object? Worked(VbaExpr x, Func<string, Meaning?> names)
+    {
+        System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
+        return x switch
+        {
+            VbaLiteral l => l.Value,
+            VbaParen p => Worked(p.Of, names),
+            VbaName n => names(n.Name) is Constant c ? c.Value : VbaConstants.TryGet(n.Name, out var known) ? known : throw new VbaError(13),
+            VbaDot { Of: VbaName, Name: var name } => names(name) is Constant c ? c.Value : VbaConstants.TryGet(name, out var known) ? known : throw new VbaError(13),
+            VbaUnary u => u.IsNot ? Numbers.Not(Worked(u.Of, names)) : Numbers.Negate(Worked(u.Of, names), true),
+            VbaBinary { Op: VbaOperator.And or VbaOperator.Or or VbaOperator.Xor } b => Numbers.Logic(b.Op, Worked(b.Left, names), Worked(b.Right, names)),
+            VbaBinary { Op: <= VbaOperator.Concat } b => Counted(Numbers.Calculate(b.Op, Worked(b.Left, names), Worked(b.Right, names), true)),
+            VbaApply { Of: VbaName { Name: var f }, Args: [{ Name: null, Value: { } value }] } when f.ToUpperInvariant() is "CHR" or "CHRW" => f.Length == 3 ? Numbers.Letter((int)Numbers.ToWhole(Worked(value, names), 0, 255)).ToString() : ((char)Numbers.ToWhole(Worked(value, names), 0, 0xFFFF)).ToString(),
+            VbaApply { Of: VbaName { Name: var f }, Args: [{ Name: null, Value: { } r }, { Name: null, Value: { } g }, { Name: null, Value: { } b }] } when Same(f, "RGB") =>
+                (int)(Numbers.ToWhole(Worked(r, names), 0, 255) | Numbers.ToWhole(Worked(g, names), 0, 255) << 8 | Numbers.ToWhole(Worked(b, names), 0, 255) << 16),
+            _ => throw new VbaError(13),
+        };
+    }
+
+    /// <summary>A variable with its type and its size, which have to be known beforehand.</summary>
+    private VbaSlot SlotOf(Source source, VbaVariable v, Func<string, Meaning?>? names = null)
+    {
+        var type = v.Type;
+        if (v.Unknown is { } unknown)
+        {
+            if (_enums.Contains(unknown[(unknown.LastIndexOf('.') + 1)..]) || unknown.StartsWith("Xl", StringComparison.OrdinalIgnoreCase) || unknown.StartsWith("Vb", StringComparison.OrdinalIgnoreCase))
+            {
+                type = VbaType.Long;
+            }
+            else
+            {
+                var missing = _sources.Values.Select(s => s.Head.Refused.TryGetValue(unknown, out var r) ? new Refused(r.Key, r.What) : null).FirstOrDefault(r => r is not null) ?? Missing(unknown[(unknown.LastIndexOf('.') + 1)..], false);
+                Problem(source.Module, v.At, missing.Key == "macro.vba.unknown" ? "macro.vba.unsupported" : missing.Key, unknown);
+            }
+        }
+        if (v.IsNew && v.ClassName != "Collection")
+        {
+            Problem(source.Module, v.At, "macro.vba.unsupported", "New " + (v.ClassName ?? v.Unknown));
+        }
+        if (v.Bounds is null)
+        {
+            return new VbaSlot(type, v.ClassName, null, v.IsNew);
+        }
+        var bounds = new (int, int)[v.Bounds.Count];
+        try
+        {
+            long count = 1;
+            for (var i = 0; i < bounds.Length; i++)
+            {
+                var (low, high) = v.Bounds[i];
+                Func<string, Meaning?> known = names ?? (n => InModules(source, n));
+                bounds[i] = (low is null ? source.Head.Base : Numbers.ToInt(Worked(low, known)), Numbers.ToInt(Worked(high, known)));
+                count *= Math.Max(1, (long)bounds[i].Item2 - bounds[i].Item1 + 1);
+                if (bounds[i].Item2 < bounds[i].Item1 || count > VbaArray.Most)
+                {
+                    throw new VbaError(9);
+                }
+            }
+            // Not one of them alone, but all of them together have to fit into the memory.
+            if ((_places += count) > VbaArray.Most)
+            {
+                throw new VbaError(7);
+            }
+        }
+        catch (VbaError)
+        {
+            Problem(source.Module, v.At, "macro.vba.size", v.Name);
+            return new VbaSlot(type, v.ClassName, []);
+        }
+        return new VbaSlot(type, v.ClassName, bounds);
+    }
+}

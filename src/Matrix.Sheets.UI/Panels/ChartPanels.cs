@@ -1,0 +1,1030 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Matrix.Sheets.Charts;
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Formats;
+using Matrix.Sheets.Model;
+using Matrix.Sheets.UI.Grid;
+
+namespace Matrix.Sheets.UI.Panels;
+
+/// <summary>A panel for which cells are selected in the sheet. Where it covers the sheet, a bar takes its place meanwhile.</summary>
+public interface IPicksCells
+{
+    bool IsPicking { get; }
+
+    /// <summary>What is to be selected.</summary>
+    string PickHint { get; }
+
+    /// <summary>What the button says: begin, or done.</summary>
+    string PickText { get; }
+
+    /// <summary>What is selected at the moment.</summary>
+    string Picked { get; }
+
+    /// <summary>Begins to pick, and says that it is done.</summary>
+    ICommand PickCommand { get; }
+
+    /// <summary>Goes back to the panel, with what is selected now or with what there was before.</summary>
+    void EndPicking(bool keep);
+}
+
+/// <summary>A kind of chart to choose, with a small picture of the user's own numbers in it.</summary>
+public sealed class FormChoice(ChartForm form) : ObservableObject
+{
+    private ChartInfo? _sample;
+
+    public ChartForm Form { get; } = form;
+
+    public string Text => Loc.Get("ChartForm_" + Form.Key);
+
+    public ChartInfo? Sample { get => _sample; set => Set(ref _sample, value); }
+
+    public void Rename() => Raise(nameof(Text));
+
+    public override string ToString() => Text;
+}
+
+/// <summary>A column (or row) that can be drawn as a series.</summary>
+public sealed class LineChoice(ChartDataPanel panel, int line, string text) : ObservableObject
+{
+    private bool _on;
+    private bool _free = true;
+
+    public int Line { get; } = line;
+
+    public string Text { get; } = text;
+
+    public bool IsOn
+    {
+        get => _on;
+        set
+        {
+            if (Set(ref _on, value))
+            {
+                panel.Tick();
+            }
+        }
+    }
+
+    /// <summary>The last one that is drawn cannot be taken away.</summary>
+    public bool IsFree { get => _free; private set => Set(ref _free, value); }
+
+    /// <summary>Takes over what is so, without this being a wish of the user.</summary>
+    internal void Read(bool on, bool free)
+    {
+        IsFree = free;
+        if (_on != on)
+        {
+            _on = on;
+            Raise(nameof(IsOn));
+        }
+    }
+
+    public override string ToString() => Text;
+}
+
+/// <summary>What making a chart and changing one have in common: the kinds, and the cells that are drawn.</summary>
+public abstract class ChartDataPanel : PanelViewModel, IPicksCells
+{
+    private const int MostLines = 60;
+    private bool _reading;
+
+    protected ChartDataPanel(WorkbookViewModel book, string titleKey)
+        : base(book, titleKey)
+    {
+        PickCommand = new RelayCommand(Pick);
+        SwapCommand = new RelayCommand(Swap, () => Source is { } s && s.Points.Count <= ChartSource.MaxSeries);
+    }
+
+    public ICommand PickCommand { get; }
+
+    /// <summary>The series go in the other direction.</summary>
+    public ICommand SwapCommand { get; }
+
+    public override bool StartsAtTop => true;
+
+    // ---- The kind ----
+
+    public IReadOnlyList<FormChoice> Forms { get; } = [.. ChartForm.Offered.Select(f => new FormChoice(f))];
+
+    /// <summary>The form it has; null for one that is not among those offered.</summary>
+    protected abstract ChartForm? Current { get; }
+
+    protected abstract void Choose(ChartForm form);
+
+    public FormChoice? Form
+    {
+        get => Forms.FirstOrDefault(f => f.Form == Current);
+        set
+        {
+            if (value is not null && value.Form != Current)
+            {
+                Choose(value.Form);
+            }
+        }
+    }
+
+    /// <summary>What the chosen kind is good for.</summary>
+    public string Use => Form is { } f ? Loc.Get("ChartUse_" + f.Form.Key) : Loc.Get("Chart_Mixed");
+
+    // ---- The cells ----
+
+    /// <summary>What is drawn; null when it is not a plain block of cells.</summary>
+    protected ChartSource? Source { get; set; }
+
+    /// <summary>The same with the series that could be drawn as well.</summary>
+    protected ChartSource? Everything { get; set; }
+
+    /// <summary>The user wants other series or another direction.</summary>
+    protected abstract void Take(ChartSource source);
+
+    protected abstract void Pick();
+
+    public abstract bool IsPicking { get; }
+
+    public string Picked => SourceText;
+
+    public abstract void EndPicking(bool keep);
+
+    public string PickHint => Loc.Get("Chart_Picking");
+
+    public string PickText => Loc.Get(IsPicking ? "Check_PickDone" : "Chart_Pick");
+
+    public abstract string SourceText { get; }
+
+    protected string AddressOf(ChartSource s) => (s.Sheet == Book.Sheet ? "" : s.Sheet.Name + ": ") + s.Address;
+
+    public ObservableCollection<LineChoice> Lines { get; } = [];
+
+    /// <summary>A pie shows one series only: it is chosen from a list, not ticked.</summary>
+    public bool IsSingle => Current?.Kind == ChartKind.Pie && Lines.Count > 1;
+
+    public bool HasTicks => Lines.Count > 1 && !IsSingle;
+
+    public bool CanSwap => Source is not null;
+
+    public string LinesText => Loc.Get(Source is { InRows: true } ? "Chart_Rows" : "Chart_Cols");
+
+    public string? LinesMore => Everything is { } e && e.Lines.Count > MostLines ? Loc.F("Chart_LinesMore", e.Lines.Count, MostLines) : null;
+
+    public LineChoice? Single
+    {
+        get => Lines.FirstOrDefault(l => l.IsOn);
+        set
+        {
+            if (!_reading && value is not null && value != Single && Everything is { } all)
+            {
+                Take(all.Only([value.Line]));
+            }
+        }
+    }
+
+    internal void Tick()
+    {
+        if (!_reading && Everything is { } all && Source is { } now)
+        {
+            // Those there is no room for in the list stay as they are.
+            var listed = Lines.Select(l => l.Line).ToHashSet();
+            var on = Lines.Where(l => l.IsOn).Select(l => l.Line).ToHashSet();
+            Take(all.Only(all.Lines.Where(l => listed.Contains(l) ? on.Contains(l) : now.Lines.Contains(l))));
+        }
+    }
+
+    private void Swap()
+    {
+        if (Source is { } s)
+        {
+            Take(s.Turned);
+        }
+    }
+
+    /// <summary>The list of series as it is now. Where it has the same lines, the choices stay the same objects, so the keyboard stays where it is.</summary>
+    protected void ReadLines()
+    {
+        _reading = true;
+        var lines = Everything?.Lines.Take(MostLines).ToList() ?? [];
+        string TextOf(int line) => Everything!.TitleOf(line) is { } name ? name : Loc.F(Everything.InRows ? "Chart_RowNamed" : "Chart_ColNamed", Everything.PlaceOf(line));
+        var texts = lines.Select(TextOf).ToList();
+        if (!Lines.Select(l => (l.Line, l.Text)).SequenceEqual(lines.Zip(texts)))
+        {
+            Lines.Clear();
+            foreach (var (line, text) in lines.Zip(texts))
+            {
+                Lines.Add(new LineChoice(this, line, text));
+            }
+        }
+        var drawn = Source?.Lines.ToHashSet() ?? [];
+        var single = Current?.Kind == ChartKind.Pie;
+        foreach (var l in Lines)
+        {
+            var on = single ? Source!.Lines[0] == l.Line : drawn.Contains(l.Line);
+            l.Read(on, !on || drawn.Count > 1);
+        }
+        _reading = false;
+    }
+
+    public override void LanguageChanged()
+    {
+        foreach (var f in Forms)
+        {
+            f.Rename();
+        }
+        base.LanguageChanged();
+    }
+}
+
+/// <summary>A new chart in three steps: which cells, which kind, what it is called.</summary>
+public sealed class NewChartPanel : ChartDataPanel
+{
+    private ChartForm _form = ChartForm.Offered[0];
+    private string? _title;
+    private string? _problem;
+    private bool _picking;
+    private (Sheet Sheet, IReadOnlyList<Area> Areas)? _for;
+
+    public NewChartPanel(WorkbookViewModel book)
+        : base(book, "Chart_NewTitle")
+    {
+        MakeCommand = new RelayCommand(Make, () => Source is not null);
+        Read();
+    }
+
+    public ICommand MakeCommand { get; }
+
+    public override ICommand? DefaultCommand => MakeCommand;
+
+    // ---- 1. The cells ----
+
+    public string? Problem { get => _problem; private set => Set(ref _problem, value); }
+
+    public bool HasSource => Source is not null;
+
+    public override string SourceText => Source is { } s ? AddressOf(s) : Problem ?? "";
+
+    public override bool IsPicking => _picking;
+
+    /// <summary>The panel has followed the selection already.</summary>
+    public override void EndPicking(bool keep)
+    {
+        if (_picking)
+        {
+            Pick();
+        }
+    }
+
+    /// <summary>The panel follows the selection anyway; this only brings the sheet to the front where the panel covers it.</summary>
+    protected override void Pick()
+    {
+        if (!Book.FinishTyping() || !Book.IsWorksheet)
+        {
+            return;
+        }
+        _picking = !_picking;
+        RaiseAll();
+        Book.SheetView.Arrange();
+        if (_picking)
+        {
+            // The arrow keys are for the cells now, not for a picture on the sheet.
+            Book.ChoosePicture(null);
+            // With large letters only a few cells fit: those selected now are among them.
+            Book.SheetView.UpdateLayout();
+            Book.SheetView.Grid.BringIntoView(Book.Place.Areas[0].Row1, Book.Place.Areas[0].Col1);
+            Book.SheetView.FocusSheet();
+        }
+    }
+
+    private void Read()
+    {
+        try
+        {
+            _for = (Book.Sheet, [.. Book.Place.Areas]);
+            Source = Everything = Editor.ChartSourceFor(Book.Sheet, Book.Place.Areas);
+            Problem = null;
+        }
+        catch (EditRefusedException e)
+        {
+            Source = Everything = null;
+            Problem = Loc.F(e.Key, e.Args);
+        }
+        Show();
+    }
+
+    protected override void Take(ChartSource source)
+    {
+        if (source.InRows != Everything!.InRows)
+        {
+            source = Everything = Everything.Turned;
+        }
+        Source = source;
+        Show();
+    }
+
+    private void Show()
+    {
+        ReadLines();
+        foreach (var f in Forms)
+        {
+            f.Sample = Source is { } s ? new ChartInfo(Editor.SketchChart(s.Sheet, f.Form, s.Small(4, 8), "", bare: true), s.Sheet) : null;
+        }
+        RaiseAll();
+    }
+
+    public override void PlaceChanged()
+    {
+        if (_for is not { } f || f.Sheet != Book.Sheet || !f.Areas.SequenceEqual(Book.Place.Areas))
+        {
+            Read();
+        }
+    }
+
+    public override void ContentChanged()
+    {
+        var (before, all) = (Source, Everything);
+        Read();
+        // What has been chosen here stays when the cells are the same.
+        if (before is not null && all is not null && Everything is { } now && now.Address == all.Address && (now.Top, now.Left) == (all.Top, all.Left))
+        {
+            Everything = now.InRows == before.InRows ? now : now.Turned;
+            Source = Everything.Only(before.Lines);
+            Show();
+        }
+    }
+
+    public override void LanguageChanged()
+    {
+        // Columns without a name, and the reason why nothing can be drawn, are told in the other language.
+        ContentChanged();
+        base.LanguageChanged();
+    }
+
+    // ---- 2. The kind ----
+
+    protected override ChartForm? Current => _form;
+
+    protected override void Choose(ChartForm form)
+    {
+        _form = form;
+        ReadLines();
+        RaiseAll();
+    }
+
+    // ---- 3. What it is called ----
+
+    /// <summary>What it would be called by itself: the text above the list, or the name of the only series.</summary>
+    private string Suggested => Source is not { } s ? "" : s.Caption.Length > 0 ? s.Caption : s.Lines.Count == 1 || _form.Kind == ChartKind.Pie ? s.TitleOf(s.Lines[0]) ?? "" : "";
+
+    public string TitleText
+    {
+        get => _title ?? Suggested;
+        set
+        {
+            _title = value == Suggested ? null : value;
+            Raise();
+        }
+    }
+
+    // ---- Done ----
+
+    private void Make()
+    {
+        if (Source is not { } s || s.Sheet != Book.Sheet)
+        {
+            return;
+        }
+        s = _form.Kind == ChartKind.Pie ? s.Only([s.Lines[0]]) : s;
+        // A name nobody has written stays that of the series, and follows it.
+        var title = _title is null && s.Caption.Length == 0 && s.Lines.Count == 1 ? null : TitleText.Trim();
+        _picking = false;
+        Book.AddChart(_form, s, title);
+    }
+}
+
+/// <summary>A series, slice or point that can be coloured, with the colour it has.</summary>
+public sealed record PaintChoice(int Series, int? Point, string Text, Brush? Now)
+{
+    public override string ToString() => Text;
+}
+
+/// <summary>An axis of the chart: its words, and where its numbers begin and end.</summary>
+public sealed class AxisItem(string id, string heading, bool hasLimits) : ObservableObject
+{
+    private string _title = "";
+    private string _min = "";
+    private string _max = "";
+
+    public string Id { get; } = id;
+
+    public string Heading { get; } = heading;
+
+    public bool HasLimits { get; } = hasLimits;
+
+    public string TitleText { get => _title; set => Set(ref _title, value); }
+
+    public string Min { get => _min; set => Set(ref _min, value); }
+
+    public string Max { get => _max; set => Set(ref _max, value); }
+
+    /// <summary>What the chart has; anything else has been typed.</summary>
+    internal (string Title, string Min, string Max) Kept { get; private set; } = ("", "", "");
+
+    internal void Read(string title, string min, string max)
+    {
+        // What is being typed stays.
+        TitleText = TitleText == Kept.Title ? title : TitleText;
+        if ((Min, Max) == (Kept.Min, Kept.Max))
+        {
+            (Min, Max) = (min, max);
+        }
+        Kept = (title, min, max);
+    }
+}
+
+/// <summary>
+/// The chosen chart: its kind, words, colours, axes and cells. There is no button to be pressed at the end: every change
+/// is seen at once, and can be undone.
+/// </summary>
+public sealed class ChartPanel : ChartDataPanel
+{
+    private const int MostPaints = 60;
+
+    private readonly Action _changed;
+    private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private (Sheet Sheet, int Index, string Name)? _of;
+    private PictureInfo? _info;
+    private string _title = "";
+    private string _keptTitle = "";
+    private bool _busy;
+    private bool _more;
+    private string? _problem;
+    private long _tried = -1;
+    private long _titled = -1;
+    private (int Series, int? Point) _paint;
+    private (ChartInfo Info, ChartData Data)? _sampled;
+
+    /// <summary>Where the user came from, and what was selected first, while other cells are picked.</summary>
+    private (Sheet Home, Sheet Sheet, IReadOnlyList<Area> Areas)? _picking;
+    private ChartSource? _picked;
+
+    public ChartPanel(WorkbookViewModel book)
+        : base(book, "Chart_Title")
+    {
+        PaintCommand = new RelayCommand(c => Paint((int)c!), _ => HasChart);
+        MoreCommand = new RelayCommand(() => HasMore = !HasMore);
+        CancelPickCommand = new RelayCommand(() => StopPicking(false), () => IsPicking);
+        _changed = Read;
+        _typing.Tick += (_, _) =>
+        {
+            _typing.Stop();
+            CommitTitle();
+        };
+        book.ContentChanged += _changed;
+        book.PictureChosen += Follow;
+        Follow();
+    }
+
+    public ICommand PaintCommand { get; }
+
+    public ICommand MoreCommand { get; }
+
+    public ICommand CancelPickCommand { get; }
+
+    public ICommand NewCommand => Book.NewChartCommand;
+
+    public ICommand EnlargeCommand => Book.EnlargeCommand;
+
+    public ICommand SaveCommand => Book.SaveChartCommand;
+
+    public ICommand PicturesCommand => Book.PicturesCommand;
+
+    public ICommand DeleteCommand => Book.DeletePictureCommand;
+
+    public override ICommand? DefaultCommand => field ??= new RelayCommand(Commit);
+
+    public override void Closed()
+    {
+        StopPicking(false, closing: true);
+        Commit();
+        _typing.Stop();
+        Book.ContentChanged -= _changed;
+        Book.PictureChosen -= Follow;
+    }
+
+    // ---- Which chart ----
+
+    public bool HasChart => _info is not null;
+
+    public bool IsEditing => HasChart && !IsPicking;
+
+    public bool IsLost => !HasChart && !IsPicking;
+
+    /// <summary>A chart that is a sheet of its own is deleted with the sheet, and has no place to be moved to.</summary>
+    public bool IsOnSheet => _of?.Sheet.IsWorksheet == true;
+
+    public bool CanMake => Book.IsWorksheet;
+
+    private Chart? Chart => _info?.Chart?.Chart;
+
+    private void Follow()
+    {
+        if (_busy || IsPicking)
+        {
+            return;
+        }
+        var now = Book.CurrentChart;
+        var of = now is null ? ((Sheet, int, string)?)null : (Book.Sheet, now.Drawing.Index, now.Name);
+        if (of != _of)
+        {
+            (_of, _paint, _tried, _titled) = (of, (0, null), -1, -1);
+            Axes.Clear();
+            _title = _keptTitle;
+            Problem = null;
+        }
+        Read();
+    }
+
+    private void Read()
+    {
+        if (_busy)
+        {
+            return;
+        }
+        _info = _of is { } o && Book.Book.Sheets.Contains(o.Sheet) ? Book.PicturesOf(o.Sheet).FirstOrDefault(p => p.Chart is not null && p.Drawing.Index == o.Index && p.Name == o.Name) : null;
+        if (IsPicking)
+        {
+            if (_info is null)
+            {
+                StopPicking(false);
+            }
+            return;
+        }
+        Source = Everything = null;
+        if (_info is { Chart: { } info })
+        {
+            Source = ChartSource.Of(info.Chart, _of!.Value.Sheet);
+            Everything = Source is null ? null : Editor.ChartChoices(Source);
+            var title = info.Data.Title;
+            // A space typed last is not in the chart, but stays in the field: a word may follow.
+            if (_title == _keptTitle && _title.Trim() != title.Trim())
+            {
+                _title = title;
+            }
+            _keptTitle = _title.Trim() == title.Trim() ? _title : title;
+            ReadAxes(info);
+            ReadPaints(info);
+        }
+        ReadLines();
+        RaiseAll();
+        Book.SheetView.Dispatcher.BeginInvoke(ReadSamples, DispatcherPriority.Background);
+    }
+
+    /// <summary>The small pictures show this chart in the other kinds. They are made when there is nothing else to do.</summary>
+    private void ReadSamples()
+    {
+        if (_info is not { Chart: { } info } || _of is not { } o || _sampled is { } s && s.Info == info && ReferenceEquals(s.Data, info.Data))
+        {
+            return;
+        }
+        _sampled = (info, info.Data);
+        var isLarge = info.Data.Series.Sum(x => x.Values.Count) > 1500;
+        foreach (var f in Forms)
+        {
+            var chart = isLarge && Source is { } source ? Editor.SketchChart(o.Sheet, f.Form, source.Small(4, 40), "", bare: true) : Editor.SketchChart(o.Sheet, _info.Drawing, f.Form, bare: true);
+            f.Sample = chart is null ? null : new ChartInfo(chart, o.Sheet);
+        }
+    }
+
+    public override void SheetChanged() => Follow();
+
+    // ---- Changing it ----
+
+    /// <summary>Carries out a change of the chart; a refusal is told in the panel where it can be, otherwise below the sheet.</summary>
+    private bool Change(Action<Sheet, Files.Drawing> edit)
+    {
+        if (_busy || _of is not { } o || _info is not { } info)
+        {
+            return false;
+        }
+        _busy = true;
+        try
+        {
+            return Book.Do(() => edit(o.Sheet, info.Drawing));
+        }
+        finally
+        {
+            _busy = false;
+            Read();
+        }
+    }
+
+    protected override ChartForm? Current => Chart is { } c ? ChartForm.Of(c) : null;
+
+    /// <summary>
+    /// Going along the pictures with the arrow keys tries one kind after the other. Each of them starts from the chart as
+    /// it was before, so nothing is lost on the way (a pie has no axes), and undoing takes back all of it at once.
+    /// </summary>
+    protected override void Choose(ChartForm form)
+    {
+        var history = Book.Book.History;
+        if (_busy || !Book.FinishTyping())
+        {
+            return;
+        }
+        if (_tried == history.Position && history.UndoName == "undo.chartForm")
+        {
+            _busy = true;
+            history.Undo();
+            _busy = false;
+            Read();
+        }
+        _tried = -1;
+        if (Current != form && Change((s, d) => Editor.SetChartForm(s, d, form)))
+        {
+            _tried = history.Position;
+        }
+        RaiseAll();
+    }
+
+    protected override void Take(ChartSource source) => Change((s, d) => Editor.SetChartSource(s, d, source));
+
+    // ---- Words ----
+
+    public string TitleText
+    {
+        get => _title;
+        set
+        {
+            if (Set(ref _title, value))
+            {
+                _typing.Stop();
+                _typing.Start();
+            }
+        }
+    }
+
+    private void CommitTitle()
+    {
+        if (_title.Trim() == _keptTitle.Trim() || _busy || _of is not { } o || _info is not { } info)
+        {
+            return;
+        }
+        var history = Book.Book.History;
+        void Write() => Editor.SetChartTitle(o.Sheet, info.Drawing, _title);
+        _busy = true;
+        try
+        {
+            // Going on typing after a pause is still the same step.
+            if (_titled == history.Position && history is { UndoName: "undo.chartTitle", CanRedo: false, IsDirty: true })
+            {
+                history.Extend(Write);
+            }
+            else
+            {
+                Write();
+            }
+            _titled = history.Position;
+            _keptTitle = _title;
+        }
+        catch (EditRefusedException e)
+        {
+            _title = _keptTitle;
+            Book.Refuse(e);
+        }
+        finally
+        {
+            _busy = false;
+        }
+        Read();
+    }
+
+    /// <summary>What has been typed counts when one goes on to something else.</summary>
+    public override void Commit()
+    {
+        if (_busy)
+        {
+            return;
+        }
+        _typing.Stop();
+        CommitTitle();
+        CommitAxes();
+    }
+
+    public override void FieldLeft() => Commit();
+
+    public IReadOnlyList<Option<string>> Legends => [new("", Loc.Get("Chart_LegendNone")), .. ((Side[])[Side.Right, Side.Bottom, Side.Top, Side.Left]).Select(s => new Option<string>(s.ToString(), Loc.Get("ChartSide_" + s)))];
+
+    public Option<string>? Legend
+    {
+        get => Legends.First(l => l.Value == (Chart?.Legend?.Side.ToString() ?? ""));
+        set
+        {
+            if (value is not null && Chart is { } c && value.Value != (c.Legend?.Side.ToString() ?? ""))
+            {
+                Change((s, d) => Editor.SetChartLegend(s, d, value.Value.Length == 0 ? null : Enum.Parse<Side>(value.Value)));
+            }
+        }
+    }
+
+    /// <summary>Numbers beside the marks; in round charts the parts of the whole.</summary>
+    public bool Values
+    {
+        get => Chart is { } c && c.Groups.Any(g => g.Series.Any(s => s.Labels is { } l && (l.Value || l.Percent || l.Category)));
+        set
+        {
+            if (value != Values)
+            {
+                Change((s, d) => Editor.SetChartLabels(s, d, value));
+            }
+        }
+    }
+
+    public string ValuesText => Loc.Get(Chart?.Groups[0].IsRound == true ? "Chart_Percents" : "Chart_Values");
+
+    // ---- Colours ----
+
+    public IReadOnlyList<PaintChoice> Paints { get; private set; } = [];
+
+    public PaintChoice? PaintOf
+    {
+        get => Paints.FirstOrDefault(p => (p.Series, p.Point) == _paint) ?? Paints.FirstOrDefault();
+        set
+        {
+            if (value is not null)
+            {
+                _paint = (value.Series, value.Point);
+                Raise();
+            }
+        }
+    }
+
+    public string PaintText => Loc.Get(Paints is [{ Point: not null }, ..] ? "Chart_PaintPoint" : "Chart_PaintSeries");
+
+    private void ReadPaints(ChartInfo info)
+    {
+        var (chart, data) = (info.Chart, info.Data);
+        static Brush? BrushOf(Rgb? c)
+        {
+            if (c is not { } rgb)
+            {
+                return null;
+            }
+            var brush = new SolidColorBrush(CellPainter.ToColor(rgb));
+            brush.Freeze();
+            return brush;
+        }
+        // Of a pie only the first series is drawn.
+        if (data.Series is [var first, ..] && chart.Varies(first.Group))
+        {
+            Paints = [.. Enumerable.Range(0, Math.Min(MostPaints, first.Values.Count)).Where(i => first.Values[i] is not null)
+                .Select(i => new PaintChoice(first.Series.Index, i, info.NameOfPoint(0, i) is { Length: > 0 } name ? name : Loc.F("Chart_Point", i + 1), BrushOf(chart.ColorOf(first.Group, first.Series, i))))];
+        }
+        else
+        {
+            Paints = [.. data.Series.Take(MostPaints).Select(s => new PaintChoice(s.Series.Index, null, s.Name, BrushOf(chart.ColorOf(s.Group, s.Series))))];
+        }
+    }
+
+    private void Paint(int color)
+    {
+        if (PaintOf is { } p)
+        {
+            Change((s, d) => Editor.SetChartColor(s, d, p.Series, p.Point, color < 0 ? null : new Rgb(color)));
+        }
+    }
+
+    // ---- Axes ----
+
+    public bool HasMore
+    {
+        get => _more;
+        set
+        {
+            _more = value;
+            Raise();
+            Raise(nameof(MoreText));
+        }
+    }
+
+    public string MoreText => Loc.Get(_more ? "Check_Less" : "Chart_More");
+
+    public bool HasAxes => Axes.Count > 0;
+
+    public ObservableCollection<AxisItem> Axes { get; } = [];
+
+    public string? Problem { get => _problem; private set => Set(ref _problem, value); }
+
+    private void ReadAxes(ChartInfo info)
+    {
+        var chart = info.Chart;
+        var seen = chart.Axes.Where(a => !a.IsHidden && chart.Groups.Any(g => g.AxisIds.Contains(a.Id))).ToList();
+        var flat = chart.Groups[0].Kind == ChartKind.Bar;
+        var scatter = chart.Groups[0].Kind == ChartKind.Scatter;
+        bool Across(ChartAxis a) => scatter ? chart.Groups.Any(g => g.AxisIds.Count > 0 && g.AxisIds[0] == a.Id) : a.Kind == AxisKind.Value == flat;
+        var (across, upright) = (0, 0);
+        var items = seen.Select(a => (Axis: a, Heading: Loc.Get(Across(a) ? across++ == 0 ? "Chart_AxisAcross" : "Chart_AxisAcross2" : upright++ == 0 ? "Chart_AxisUp" : "Chart_AxisUp2"))).ToList();
+        if (!Axes.Select(a => (a.Id, a.Heading, a.HasLimits)).SequenceEqual(items.Select(i => (i.Axis.Id, i.Heading, i.Axis.Kind == AxisKind.Value))))
+        {
+            Axes.Clear();
+            foreach (var (a, heading) in items)
+            {
+                Axes.Add(new AxisItem(a.Id, heading, a.Kind == AxisKind.Value));
+            }
+        }
+        string Written(double? v) => v?.ToString("G12", Book.Book.Culture) ?? "";
+        foreach (var (item, (a, _)) in Axes.Zip(items))
+        {
+            item.Read(info.TitleOf(a), Written(a.Min), Written(a.Max));
+        }
+    }
+
+    private void CommitAxes()
+    {
+        if (_of is not { } o || _info is null)
+        {
+            return;
+        }
+        double? Limit(string text)
+        {
+            if (text.Trim().Length == 0)
+            {
+                return null;
+            }
+            return InputParser.TryNumber(text, Book.Book.Culture, Book.Book.Date1904, out var n) ? n : throw new EditRefusedException("refused.chartNumber", text.Trim());
+        }
+        string? problem = null;
+        var changed = false;
+        _busy = true;
+        foreach (var a in Axes)
+        {
+            try
+            {
+                if (a.TitleText.Trim() != a.Kept.Title.Trim())
+                {
+                    Editor.SetChartAxisTitle(o.Sheet, _info.Drawing, a.Id, a.TitleText);
+                    a.Read(a.TitleText, a.Kept.Min, a.Kept.Max);
+                    changed = true;
+                }
+                if ((a.Min.Trim(), a.Max.Trim()) != (a.Kept.Min, a.Kept.Max))
+                {
+                    Editor.SetChartLimits(o.Sheet, _info.Drawing, a.Id, Limit(a.Min), Limit(a.Max));
+                    a.Read(a.Kept.Title, a.Min, a.Max);
+                    changed = true;
+                }
+            }
+            catch (EditRefusedException e)
+            {
+                // What was typed stays in the field, to be put right.
+                problem = Loc.F(e.Key, e.Args);
+            }
+        }
+        _busy = false;
+        Problem = problem;
+        if (changed)
+        {
+            Read();
+        }
+    }
+
+    // ---- Other cells ----
+
+    public override bool IsPicking => _picking is not null;
+
+    public override void EndPicking(bool keep) => StopPicking(keep);
+
+    public override string SourceText => IsPicking ? _picked is { } p ? AddressOf(p) : Problem ?? "" : Source is { } s ? AddressOf(s) : Loc.Get("Chart_ManyPlaces");
+
+    protected override void Pick()
+    {
+        if (IsPicking)
+        {
+            StopPicking(true);
+            return;
+        }
+        if (!Book.FinishTyping() || _of is not { } o)
+        {
+            return;
+        }
+        var from = Source?.Sheet ?? (o.Sheet.IsWorksheet ? o.Sheet : Book.Book.Sheets.FirstOrDefault(s => s is { IsWorksheet: true, State: SheetState.Visible }));
+        if (from is null)
+        {
+            return;
+        }
+        // From here on clicking cells does not take the chart away from the panel.
+        _picking = (o.Sheet, from, []);
+        Book.Show(from);
+        Book.ChoosePicture(null);
+        if (Source is { } source)
+        {
+            RulesPanel.Select(Book, source.AllAreas);
+        }
+        _picking = (o.Sheet, from, [.. Book.Place.Areas]);
+        _picked = Source;
+        RaiseAll();
+        Book.SheetView.Arrange();
+        Book.SheetView.FocusSheet();
+    }
+
+    private void StopPicking(bool take, bool closing = false)
+    {
+        if (_picking is not { } p)
+        {
+            return;
+        }
+        var picked = _picked;
+        if (take && picked is null)
+        {
+            // Nothing that could be drawn is selected; the reason stands beside the button.
+            return;
+        }
+        (_picking, _picked) = (null, null);
+        Problem = null;
+        if (Book.Book.Sheets.Contains(p.Home))
+        {
+            Book.Show(p.Home);
+            if (_info is not null && p.Home.IsWorksheet)
+            {
+                Book.ChoosePicture(_info);
+            }
+        }
+        if (closing)
+        {
+            return;
+        }
+        if (take && picked != Source)
+        {
+            Take(picked!);
+        }
+        else
+        {
+            Follow();
+        }
+        Book.SheetView.Arrange();
+        Book.RevealPicture();
+    }
+
+    public override void PlaceChanged()
+    {
+        if (_picking is not { } p || !Book.IsWorksheet || p.Areas.Count == 0)
+        {
+            return;
+        }
+        if (Book.Sheet == p.Sheet && Book.Place.Areas.SequenceEqual(p.Areas))
+        {
+            (_picked, Problem) = (Source, null);
+        }
+        else
+        {
+            try
+            {
+                (_picked, Problem) = (Editor.ChartSourceFor(Book.Sheet, Book.Place.Areas), null);
+            }
+            catch (EditRefusedException e)
+            {
+                (_picked, Problem) = (null, Loc.F(e.Key, e.Args));
+            }
+        }
+        Raise(nameof(SourceText));
+    }
+
+    public override void LanguageChanged()
+    {
+        Axes.Clear();
+        Read();
+        base.LanguageChanged();
+    }
+}
+
+/// <summary>A small picture of a chart.</summary>
+public sealed class ChartSample : FrameworkElement
+{
+    public static readonly DependencyProperty SampleProperty = DependencyProperty.Register(nameof(Sample), typeof(ChartInfo), typeof(ChartSample), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public ChartSample()
+    {
+        (Width, Height) = (104, 66);
+        SnapsToDevicePixels = true;
+        Loaded += (_, _) => Appearance.Changed += InvalidateVisual;
+        Unloaded += (_, _) => Appearance.Changed -= InvalidateVisual;
+    }
+
+    public ChartInfo? Sample { get => (ChartInfo?)GetValue(SampleProperty); set => SetValue(SampleProperty, value); }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var all = new Rect(0, 0, ActualWidth, ActualHeight);
+        dc.DrawRectangle(Appearance.Brush("MxSheetBrush"), null, all);
+        if (Sample is { } sample && all is { Width: > 12, Height: > 12 })
+        {
+            var painter = new ChartPainter(new TextMaker(dpi.PixelsPerDip, FontWeights.Normal), Appearance.ColorOf("MxSheetBrush"), Appearance.ColorOf("MxSheetTextBrush"), Appearance.IsDark);
+            painter.Draw(dc, sample, Rect.Inflate(all, -4, -4), 0.55, 1 / dpi.DpiScaleX);
+        }
+        dc.DrawRectangle(null, new Pen(Appearance.Brush("MxBorderBrush"), 1), new Rect(0.5, 0.5, Math.Max(0, ActualWidth - 1), Math.Max(0, ActualHeight - 1)));
+    }
+}

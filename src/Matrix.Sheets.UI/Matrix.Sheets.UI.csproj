@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The spreadsheet's part of the window: grid, toolbar, formula bar, panels, printing. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Matrix" />
+    <ProjectReference Include="..\Matrix.Shell\Matrix.Shell.csproj" />
+    <ProjectReference Include="..\Matrix.Sheets\Matrix.Sheets.csproj" />
+    <EmbeddedResource Include="Localization\Strings.hu.json" WithCulture="false" LogicalName="Matrix.Sheets.UI.Strings.hu.json" />
+    <EmbeddedResource Include="Localization\Strings.en.json" WithCulture="false" LogicalName="Matrix.Sheets.UI.Strings.en.json" />
+  </ItemGroup>
+</Project>

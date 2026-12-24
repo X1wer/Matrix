@@ -1,0 +1,391 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Formulas;
+using Matrix.Sheets.Model;
+
+namespace Matrix.Sheets.Vba.Run;
+
+/// <summary>The program, the workbook and its sheets, as macros see them.</summary>
+internal static partial class VbaClasses
+{
+    // ---- What there is without a name before it ----
+
+    private static VbaObject One(ref VbaPlain? there, VbaClass of) => there ??= new VbaPlain(of);
+
+    private static VbaPlain? s_app, s_book, s_sheets, s_window, s_functions, s_names, s_debug;
+
+    private static VbaRange OfActive(VbaRunner r, VbaBy by) => r.Cells(r.Active, Area.Whole, by);
+
+    /// <summary>Members the application has, and that can stand alone as well.</summary>
+    private static VbaMember[] Everywhere() =>
+    [
+        Get("ActiveSheet", (r, _) => new VbaSheet(r.Active), gives: "Worksheet"),
+        Get("ActiveCell", (r, _) => r.SelectionOn(r.Active).Active, gives: "Range"),
+        Get("Selection", (r, _) => r.SelectionOn(r.Active).Cells, gives: "Range"),
+        Get("ActiveWorkbook", (_, _) => One(ref s_book, Workbook!), gives: "Workbook"),
+        Get("ThisWorkbook", (_, _) => One(ref s_book, Workbook!), gives: "Workbook"),
+        Get("ActiveWindow", (_, _) => One(ref s_window, Window!), gives: "Window"),
+        Get("Application", (_, _) => One(ref s_app, Application!), gives: "Application"),
+        Get("WorksheetFunction", (_, _) => One(ref s_functions, WorksheetFunction!), gives: "WorksheetFunction"),
+        Get("Worksheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
+        Get("Sheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
+        Get("Names", (_, _) => One(ref s_names, Names!), gives: "Names"),
+        Call("Range Cell1 Cell2?", (r, _, a) => r.RangeOf(a[0], a[1], r.Active), gives: "Range"),
+        Get("Cells", (r, _) => OfActive(r, VbaBy.Cells), gives: "Range"),
+        Get("Rows", (r, _) => OfActive(r, VbaBy.Rows), gives: "Range"),
+        Get("Columns", (r, _) => OfActive(r, VbaBy.Columns), gives: "Range"),
+        Call("Intersect a b c? d? e? f? g? h?", (_, _, a) => VbaRunner.Common([.. Ranges(a)]), gives: "Range"),
+        Call("Union a b c? d? e? f? g? h?", (r, _, a) => r.Together(Ranges(a)), gives: "Range"),
+        Do("Calculate", (r, _, _) => r.Refresh()),
+    ];
+
+    private static IEnumerable<VbaRange> Ranges(object?[] all) => all.Where(x => !IsLeft(x)).Select(x => VbaRunner.Thing(x) as VbaRange ?? throw new VbaError(VbaRunner.Thing(x).IsNothing ? 5 : 13));
+
+    public static readonly VbaClass Global = new VbaClass("Global").With([
+        .. Everywhere(),
+        Get("Err", (r, _) => r.Err, gives: "Err"),
+        Get("Debug", (_, _) => One(ref s_debug, Debug!), gives: "Debug"),
+    ]);
+
+    // ---- The application ----
+
+    /// <summary>What only changes how Excel itself works: remembered, but it means nothing here.</summary>
+    private static VbaMember Setting(string name, object usual) => Property(name, (r, _) => r.Settings.GetValueOrDefault(name, usual), (r, _, v) => r.Settings[name] = v);
+
+    // Excel does not have these for macros, or they mean something only in a cell.
+    private static readonly HashSet<string> OnlyInCells = new([
+        "INDIRECT", "CELL", "INFO", "LAMBDA", "LET", "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY", "ISOMITTED", "IF", "IFS", "SWITCH", "CHOOSE", "HYPERLINK", "WEBSERVICE", "IMAGE", "FILTERXML", "ENCODEURL", "RTD", "GETPIVOTDATA", "FORMULATEXT", "SHEET", "SHEETS",
+        "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET", "ADDRESS", "AREAS", "TYPE", "N", "T", "NA", "TRUE", "FALSE", "NOT", "VALUE", "CODE", "CHAR", "LEN", "LEFT", "RIGHT", "MID", "UPPER", "LOWER", "NOW", "TODAY", "RAND", "ABS", "INT", "SIGN", "MOD", "EXACT", "YEAR", "MONTH",
+        "DAY", "HOUR", "MINUTE", "SECOND", "DATE", "TIME", "DATEVALUE", "TIMEVALUE", "DATEDIF",
+    ], StringComparer.OrdinalIgnoreCase);
+
+    public static readonly VbaClass Application = MakeApplication();
+
+    private static VbaClass MakeApplication()
+    {
+        var app = new VbaClass("Application").With([
+            .. Everywhere(),
+            Setting("ScreenUpdating", true), Setting("EnableEvents", true), Setting("DisplayAlerts", true), Setting("Calculation", VbaConstants.Automatic), Setting("StatusBar", false), Setting("DisplayStatusBar", true), Setting("Cursor", -4143), Setting("Interactive", true),
+            Property("CutCopyMode", (r, _) => r.HasClip ? 1 : 0, (r, _, v) =>
+            {
+                if (r.Convert.ToInt(v) == 0)
+                {
+                    r.ForgetClip();
+                }
+            }),
+            Do("CalculateFull", (r, _, _) => r.Refresh()),
+            Do("Volatile Volatile?", (_, _, _) => { }),
+            // Waiting would only make the user wait.
+            Call("Wait Time", (_, _, _) => true, VbaType.Boolean),
+            Get("Parent", (_, _) => One(ref s_app, Application!), gives: "Application"),
+            Do("Goto Reference? Scroll?", (r, _, a) =>
+            {
+                var to = a[0] as VbaRange ?? r.RangeOf(r.Text(a[0]), r.Active);
+                r.Active = to.Sheet;
+                r.Select(to);
+            }),
+            Call("InputBox Prompt Title? Default? Left? Top? HelpFile? HelpContextID? Type?", (r, _, a) =>
+            {
+                var type = Or(r, a[7], 2);
+                return type is not (1 or 2 or 3 or 4) ? throw VbaRunner.Unsupported("Application.InputBox Type")
+                    : r.Ask(new VbaQuestion(Shortened(r.Text(a[0])), IsLeft(a[1]) ? "" : Shortened(r.Text(a[1]), 200), [], 0, 0, IsLeft(a[2]) ? "" : Shortened(r.Text(a[2]), 1024)) { WantsNumber = type == 1, WantsBool = type == 4, GivesFalse = true });
+            }),
+        ]);
+        foreach (var f in ForMacros())
+        {
+            // Asked for in this way they give an error as a value, and do not stop the macro.
+            if (app.Find(NameOf(f)) is null)
+            {
+                app.With(OfFunction(f, raises: false));
+            }
+        }
+        return app;
+    }
+
+    // ---- The functions of the cells ----
+
+    private static string NameOf(FunctionInfo f) => f.Name.Replace('.', '_');
+
+    internal static IEnumerable<FunctionInfo> ForMacros() => FunctionTable.All.Where(f => f.Body is not null && !OnlyInCells.Contains(f.Name) && NameOf(f).All(c => char.IsAsciiLetterOrDigit(c) || c == '_'));
+
+    private static VbaMember OfFunction(FunctionInfo f, bool raises) => Call(NameOf(f) + " values*", (r, _, a) => r.Calculate(f, a, raises));
+
+    public static readonly VbaClass WorksheetFunction = new VbaClass("WorksheetFunction").With(ForMacros().Select(f => OfFunction(f, raises: true)));
+
+    // ---- The workbook ----
+
+    public static readonly VbaClass Workbook = new VbaClass("Workbook").With(
+        Get("Worksheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
+        Get("Sheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
+        Get("ActiveSheet", (r, _) => new VbaSheet(r.Active), gives: "Worksheet"),
+        Get("Names", (_, _) => One(ref s_names, Names!), gives: "Names"),
+        Get("Application", (_, _) => One(ref s_app, Application), gives: "Application"),
+        Do("Activate", (_, _, _) => { }));
+
+    public static readonly VbaClass Names = new VbaClass("Names").With(
+        Get("Count", (r, _) => r.Book.Names.Count(n => !n.IsBuiltIn && !n.IsHidden), VbaType.Long),
+        Call("Item Index", (r, _, a) =>
+        {
+            var all = r.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList();
+            var found = r.Plain(a[0]) is string s ? all.Find(n => n.Name.Equals(s, StringComparison.OrdinalIgnoreCase)) : r.Int(a[0]) is >= 1 and var i && i <= all.Count ? all[i - 1] : null;
+            return new VbaPart(Name!, found?.Name ?? throw new VbaError(1004));
+        }, gives: "Name"),
+        Call("Add Name RefersTo?", (r, _, a) =>
+        {
+            var name = r.Text(a[0]);
+            r.DefineName(name, a[1] as VbaRange ?? (r.Text(a[1]) is ['=', _, ..] text ? r.RangeOf(text[1..], r.Active) : throw new VbaError(1004)));
+            return new VbaPart(Name!, name);
+        }, gives: "Name"));
+
+    private static DefinedName Defined(VbaRunner r, VbaObject o) => r.Book.Names.FirstOrDefault(n => n.Name.Equals(((VbaPart)o).Name, StringComparison.OrdinalIgnoreCase)) ?? throw new VbaError(1004);
+
+    public static readonly VbaClass Name = new VbaClass("Name").With(
+        Get("Name", (r, o) => Defined(r, o).Name, VbaType.String),
+        Get("RefersTo", (r, o) => "=" + (Defined(r, o).Tree is { } tree ? Printer.Print(tree, FormulaSyntax.English, 0, 0) : throw new VbaError(1004)), VbaType.String),
+        Get("RefersToRange", (r, o) => r.RangeOf(((VbaPart)o).Name, r.Active), gives: "Range"),
+        Do("Delete", (r, o, _) =>
+        {
+            r.Editor.DeleteName(Defined(r, o), r.Active);
+            r.Touch(r.Active, Area.Of(0, 0));
+        })).Stands("RefersTo");
+
+    // ---- Sheets ----
+
+    /// <summary>Before or behind which sheet; null when it was not said.</summary>
+    private static int? PlaceOf(VbaRunner r, object? before, object? after) => !IsLeft(before) && VbaRunner.Thing(before) is VbaSheet b ? r.Book.Sheets.IndexOf(b.Sheet) : !IsLeft(after) && VbaRunner.Thing(after) is VbaSheet a ? r.Book.Sheets.IndexOf(a.Sheet) + 1
+        : IsLeft(before) && IsLeft(after) ? null : throw new VbaError(1004);
+
+    public static readonly VbaClass Sheets = new VbaClass("Sheets").With(
+        Get("Count", (r, _) => r.Book.Sheets.Count(s => s.IsWorksheet), VbaType.Long),
+        Call("Item Index", (r, _, a) =>
+        {
+            if (r.Plain(a[0]) is VbaArray)
+            {
+                throw VbaRunner.Unsupported("Sheets(Array(…))");
+            }
+            var sheet = r.Plain(a[0]) is string name ? r.Book.FindSheet(name) : r.Book.Sheets.Where(s => s.IsWorksheet).ElementAtOrDefault(r.Int(a[0]) is >= 1 and var i ? i - 1 : int.MaxValue);
+            return new VbaSheet(sheet is { IsWorksheet: true } ? sheet : throw new VbaError(9));
+        }, gives: "Worksheet"),
+        Call("Add Before? After? Count? Type?", (r, _, a) =>
+        {
+            if (!IsLeft(a[3]) && r.Int(a[3]) != -4167)
+            {
+                throw VbaRunner.Unsupported("Sheets.Add Type");
+            }
+            var at = PlaceOf(r, a[0], a[1]) ?? r.Book.Sheets.IndexOf(r.Active);
+            Sheet? made = null;
+            for (var i = 0; i < (Or(r, a[2], 1) is >= 1 and <= 255 and var n ? n : throw new VbaError(1004)); i++)
+            {
+                made = r.Editor.AddSheet(at);
+            }
+            r.Active = made!;
+            r.Touch(made!, Area.Of(0, 0));
+            return new VbaSheet(made!);
+        }, gives: "Worksheet"));
+
+    private static Sheet On(VbaObject o) => ((VbaSheet)o).Sheet;
+
+    private static VbaObject Beside(VbaRunner r, Sheet s, int step) => r.Book.Sheets.Where(x => x.IsWorksheet).ToList() is var all && all.ElementAtOrDefault(all.IndexOf(s) + step) is { } other && all.IndexOf(s) + step >= 0 ? new VbaSheet(other) : VbaObject.Nothing;
+
+    public static readonly VbaClass Worksheet = new VbaClass("Worksheet").With(
+        Property("Name", (_, o) => On(o).Name, (r, o, v) =>
+        {
+            var name = r.Convert.ToText(v);
+            if (Editor.SheetNameProblem(r.Book, name, On(o)) is not null)
+            {
+                throw new VbaError(1004);
+            }
+            r.Editor.RenameSheet(On(o), name);
+            r.Touch(On(o), Area.Of(0, 0));
+        }),
+        Get("Index", (r, o) => r.Book.Sheets.Where(s => s.IsWorksheet).ToList().IndexOf(On(o)) + 1, VbaType.Long),
+        Get("CodeName", (_, o) => (string?)On(o).Element("sheetPr")?.Attribute("codeName") ?? "", VbaType.String),
+        Get("Type", (_, _) => -4167, VbaType.Long),
+        Get("Parent", (_, _) => One(ref s_book, Workbook), gives: "Workbook"),
+        Get("Application", (_, _) => One(ref s_app, Application), gives: "Application"),
+        Call("Range Cell1 Cell2?", (r, o, a) => r.RangeOf(a[0], a[1], On(o)), gives: "Range"),
+        Get("Cells", (r, o) => r.Cells(On(o), Area.Whole), gives: "Range"),
+        Get("Rows", (r, o) => r.Cells(On(o), Area.Whole, VbaBy.Rows), gives: "Range"),
+        Get("Columns", (r, o) => r.Cells(On(o), Area.Whole, VbaBy.Columns), gives: "Range"),
+        Get("UsedRange", (r, o) => r.Cells(On(o), r.FilledArea(On(o))), gives: "Range"),
+        Do("Activate", (r, o, _) => r.Active = On(o)),
+        Do("Select Replace?", (r, o, _) => r.Active = On(o)),
+        Do("Calculate", (r, _, _) => r.Refresh()),
+        Do("Delete", (r, o, _) => r.DeleteSheet(On(o))),
+        Do("Copy Before? After?", (r, o, a) =>
+        {
+            var to = PlaceOf(r, a[0], a[1]) ?? throw VbaRunner.Unsupported("Worksheet.Copy");
+            r.Refresh();
+            var (copy, incomplete) = r.Editor.DuplicateSheet(On(o));
+            if (incomplete)
+            {
+                throw VbaRunner.Unsupported("Worksheet.Copy");
+            }
+            var from = r.Book.Sheets.IndexOf(copy);
+            r.Editor.MoveSheet(copy, to > from ? to - 1 : to);
+            r.Active = copy;
+            r.Touch(copy, Area.Of(0, 0));
+        }),
+        Do("Move Before? After?", (r, o, a) =>
+        {
+            var to = PlaceOf(r, a[0], a[1]) ?? throw VbaRunner.Unsupported("Worksheet.Move");
+            r.Editor.MoveSheet(On(o), to > r.Book.Sheets.IndexOf(On(o)) ? to - 1 : to);
+            r.Touch(On(o), Area.Of(0, 0));
+        }),
+        Property("Visible", (_, o) => On(o).State switch { SheetState.Visible => -1, SheetState.Hidden => 0, _ => 2 }, (r, o, v) =>
+        {
+            var how = v is bool b ? b ? -1 : 0 : r.Convert.ToInt(v);
+            var sheet = On(o);
+            if (how == 2)
+            {
+                throw VbaRunner.Unsupported("xlSheetVeryHidden");
+            }
+            if (how == 0 && r.Book.Sheets.Count(s => s.State == SheetState.Visible && s != sheet) == 0)
+            {
+                throw new VbaError(1004);
+            }
+            r.Editor.SetSheetHidden(sheet, how == 0);
+            if (how == 0 && r.Active == sheet)
+            {
+                r.Active = r.Book.Sheets.First(s => s.IsWorksheet && s.State == SheetState.Visible);
+            }
+            r.Touch(sheet, Area.Of(0, 0));
+        }),
+        Property("AutoFilterMode", (_, o) => On(o).FilterArea is not null, (r, o, v) =>
+        {
+            if (r.Convert.ToBool(v))
+            {
+                throw new VbaError(1004);
+            }
+            if (On(o).FilterArea is { } area)
+            {
+                r.Editor.ToggleFilter(On(o), area);
+                r.Touch(On(o), area);
+            }
+        }),
+        Get("FilterMode", (_, o) => On(o).Filters.Any(f => f.Filter.Elements().Any(e => e.Name.LocalName == "filterColumn")), VbaType.Boolean),
+        Get("AutoFilter", (_, o) => On(o).FilterArea is null ? VbaObject.Nothing : new VbaPart(AutoFilter!, o), gives: "AutoFilter"),
+        Do("ShowAllData", (r, o, _) =>
+        {
+            if (!On(o).Filters.Any(f => f.Filter.Elements().Any(e => e.Name.LocalName == "filterColumn")))
+            {
+                throw new VbaError(1004);
+            }
+            r.Editor.ShowAll(On(o));
+            r.Touch(On(o), Area.Of(0, 0));
+        }),
+        Get("ProtectContents", (_, o) => On(o).IsProtected, VbaType.Boolean),
+        Get("Tab", (_, o) => new VbaPart(Tab!, o), gives: "Tab"),
+        Get("Next", (r, o) => Beside(r, On(o), 1), gives: "Worksheet"),
+        Get("Previous", (r, o) => Beside(r, On(o), -1), gives: "Worksheet"),
+        Do("Paste Destination? Link?", (r, o, a) =>
+        {
+            if (OrNo(r, a[1]))
+            {
+                throw VbaRunner.Unsupported("Paste Link");
+            }
+            r.PasteOn(On(o), a[0]);
+        }),
+        Get("Sort", (r, o) => r.SortingOf(On(o)), gives: "Sort"));
+
+    public static readonly VbaClass AutoFilter = new VbaClass("AutoFilter").With(
+        Get("Range", (r, o) => r.Cells(((VbaPart)o).Sheet, ((VbaPart)o).Sheet.FilterArea ?? throw new VbaError(424)), gives: "Range"),
+        Get("FilterMode", (_, o) => ((VbaPart)o).Sheet.Filters.Any(f => f.Filter.Elements().Any(e => e.Name.LocalName == "filterColumn")), VbaType.Boolean),
+        Do("ShowAllData", (r, o, _) => r.Editor.ShowAll(((VbaPart)o).Sheet)));
+
+    private static Rgb? Tabbed(VbaRunner r, VbaObject o) => r.Book.Styles.Colors.Read(((VbaPart)o).Sheet.TabColor);
+
+    public static readonly VbaClass Tab = new VbaClass("Tab").With(
+        Property("Color", (r, o) => Tabbed(r, o) is { } c ? VbaRunner.FromColor(c) : false, (r, o, v) => r.Editor.SetTabColor(((VbaPart)o).Sheet, v is false ? null : VbaRunner.ToColor(r.Convert.ToInt(v)))),
+        Property("ColorIndex", (r, o) => Tabbed(r, o) is { } c ? r.NumberOf(c) : VbaConstants.None, (r, o, v) => r.Editor.SetTabColor(((VbaPart)o).Sheet, r.Convert.ToInt(v) is VbaConstants.None or VbaConstants.Automatic ? null : r.Numbered(r.Convert.ToInt(v)))),
+        Make("ThemeColor", null, (r, o, _, v) => r.Editor.SetTabColor(((VbaPart)o).Sheet, r.Themed(r.Convert.ToInt(v))), VbaType.Variant, null),
+        Usual("TintAndShade", 0, (r, v) => r.Convert.ToDouble(v) == 0));
+
+    // ---- Sorting, as Excel records it ----
+
+    private static VbaObject AddKey(VbaRunner r, VbaObject o, object?[] a)
+    {
+        if (Or(r, a[1], 0) != 0 || !IsLeft(a[3]))
+        {
+            throw VbaRunner.Unsupported("SortFields.Add");
+        }
+        ((VbaPart)o).Sorting.Keys.Add((a[0] as VbaRange ?? throw new VbaError(1004), Or(r, a[2], 1) == 2));
+        return o;
+    }
+
+    public static readonly VbaClass Sort = new VbaClass("Sort").With(
+        Get("SortFields", (_, o) => new VbaPart(SortFields!, o), gives: "SortFields"),
+        Do("SetRange Rng", (_, o, a) => ((VbaSorting)o).Range = a[0] as VbaRange ?? throw new VbaError(1004)),
+        Property("Header", (_, o) => ((VbaSorting)o).Header, (r, o, v) => ((VbaSorting)o).Header = r.Convert.ToInt(v)),
+        Usual("MatchCase", false, IsNo),
+        Usual("Orientation", 1, (r, v) => r.Convert.ToInt(v) == 1),
+        Usual("SortMethod", 1, (_, _) => true),
+        Do("Apply", (r, o, _) =>
+        {
+            var s = (VbaSorting)o;
+            r.Sort(s.Sheet, s.Range?.Area ?? throw new VbaError(1004), s.Keys.Count > 0 ? s.Keys : throw new VbaError(1004), s.Header);
+        }));
+
+    public static readonly VbaClass SortFields = new VbaClass("SortFields").With(
+        Get("Count", (_, o) => ((VbaPart)o).Sorting.Keys.Count, VbaType.Long),
+        Do("Clear", (_, o, _) => ((VbaPart)o).Sorting.Keys.Clear()),
+        Call("Add Key SortOn? Order? CustomOrder? DataOption?", AddKey),
+        Call("Add2 Key SortOn? Order? CustomOrder? DataOption? SubField?", AddKey));
+
+    // ---- The window ----
+
+    /// <summary>Where the user looks is left to them.</summary>
+    private static VbaMember View(string name, object usual) => Property(name, (_, _) => usual, (_, _, _) => { });
+
+    public static readonly VbaClass Window = new VbaClass("Window").With(
+        Property("FreezePanes", (r, _) => r.Active is { FrozenRows: 0, FrozenCols: 0 } ? false : true, (r, _, v) =>
+        {
+            var at = r.SelectionOn(r.Active).Active.Area;
+            var (rows, cols) = !r.Convert.ToBool(v) ? (0, 0) : r.Splits is { } s && s != (0, 0) ? s : (at.Row1, at.Col1);
+            r.Editor.Freeze(r.Active, rows, cols);
+            r.Splits = null;
+            r.Touch(r.Active, Area.Of(0, 0));
+        }),
+        Property("SplitRow", (r, _) => r.Active.FrozenRows, (r, _, v) => r.Splits = (Lines(r, v), r.Splits?.Cols ?? 0)),
+        Property("SplitColumn", (r, _) => r.Active.FrozenCols, (r, _, v) => r.Splits = (r.Splits?.Rows ?? 0, Lines(r, v))),
+        Property("DisplayGridlines", (r, _) => r.Active.ShowGridLines, (r, _, v) => r.Editor.ShowGridLines(r.Active, r.Convert.ToBool(v))),
+        View("ScrollRow", 1), View("ScrollColumn", 1), View("Zoom", 100),
+        Do("SmallScroll Down? Up? ToRight? ToLeft?", (_, _, _) => { }),
+        Do("LargeScroll Down? Up? ToRight? ToLeft?", (_, _, _) => { }),
+        Do("Activate", (_, _, _) => { }));
+
+    private static int Lines(VbaRunner r, object? v) => r.Convert.ToInt(v) is >= 0 and < 1000 and var n ? n : throw new VbaError(1004);
+
+    // ---- What belongs to the language ----
+
+    public static readonly VbaClass Collection = new VbaClass("Collection").With(
+        Do("Add Item Key? Before? After?", (r, o, a) =>
+        {
+            var c = (VbaCollection)o;
+            var at = !IsLeft(a[2]) ? c.Find(r, r.Plain(a[2])) : !IsLeft(a[3]) ? c.Find(r, r.Plain(a[3])) + 1 : c.Count;
+            c.Add(a[0] is VbaArray list ? list.Clone() : a[0], IsLeft(a[1]) ? null : r.Text(a[1]), at);
+        }),
+        Get("Count", (_, o) => ((VbaCollection)o).Count, VbaType.Long),
+        Call("Item Index", (r, o, a) => ((VbaCollection)o)[((VbaCollection)o).Find(r, r.Plain(a[0]))]),
+        Do("Remove Index", (r, o, a) => ((VbaCollection)o).Remove(((VbaCollection)o).Find(r, r.Plain(a[0])))));
+
+    public static readonly VbaClass Err = new VbaClass("Err").With(
+        Property("Number", (_, o) => ((VbaErr)o).Number, (r, o, v) => ((VbaErr)o).Number = r.Convert.ToInt(v), VbaType.Long),
+        Property("Description", (_, o) => ((VbaErr)o).Description, (r, o, v) => ((VbaErr)o).Description = r.Convert.ToText(v), VbaType.String),
+        Property("Source", (_, o) => ((VbaErr)o).Source, (r, o, v) => ((VbaErr)o).Source = r.Convert.ToText(v), VbaType.String),
+        Do("Clear", (_, o, _) => ((VbaErr)o).Clear()),
+        Do("Raise Number Source? Description? HelpFile? HelpContext?", (r, _, a) => throw new VbaError(r.Int(a[0]) is not 0 and var n ? n : 5, IsLeft(a[2]) ? null : Shortened(r.Text(a[2]))) { From = IsLeft(a[1]) ? null : Shortened(r.Text(a[1]), 200) })).Stands("Number");
+
+    public static readonly VbaClass Debug = new VbaClass("Debug").With(
+        Make("Print values*", (r, _, a) =>
+        {
+            // Its author reads it in a window that is not there; it is worked out all the same, for a mistake in it counts.
+            foreach (var x in a)
+            {
+                r.Plain(x);
+            }
+            return null;
+        }, null, VbaType.Variant, null),
+        Do("Assert values*", (_, _, _) => { }));
+}

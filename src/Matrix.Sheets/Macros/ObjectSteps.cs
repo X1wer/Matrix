@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Charts;
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Files;
+using Matrix.Sheets.Model;
+
+namespace Matrix.Sheets.Macros;
+
+/// <summary>Rows (or columns) next to each other, in the order of the chart.</summary>
+public readonly record struct Span(int First, int Last)
+{
+    internal static List<Span> Of(IReadOnlyList<int> lines)
+    {
+        var spans = new List<Span>();
+        foreach (var i in lines)
+        {
+            if (spans.Count > 0 && spans[^1].Last + 1 == i)
+            {
+                spans[^1] = spans[^1] with { Last = i };
+            }
+            else
+            {
+                spans.Add(new Span(i, i));
+            }
+        }
+        return spans;
+    }
+}
+
+/// <summary>The cells of a chart, as <see cref="ChartSource"/> has them, but short.</summary>
+public sealed record ChartCells(string On, IReadOnlyList<Span> Rows, IReadOnlyList<Span> Cols, int Top, int Left, bool InRows)
+{
+    internal static ChartCells Of(ChartSource s) => new(s.Sheet.Name, Span.Of(s.Rows), Span.Of(s.Cols), s.Top, s.Left, s.InRows);
+
+    /// <summary>The frame around all of them.</summary>
+    internal Area Frame => new(Rows.Min(r => r.First), Cols.Min(c => c.First), Rows.Max(r => r.Last), Cols.Max(c => c.Last));
+
+    internal ChartSource Now(Player p, MacroStep step)
+    {
+        var frame = Frame;
+        // The end of the list may be somewhere else now; more columns are not drawn by themselves.
+        var (sheet, now) = p.Place(step, On, frame, wider: false);
+        int down = now.Row1 - frame.Row1, right = now.Col1 - frame.Col1, longer = now.Rows - frame.Rows;
+        IEnumerable<int> Lines(IReadOnlyList<Span> spans, int by, int last, int more) => spans.SelectMany(s => Enumerable.Range(s.First + by, Math.Max(1, s.Last - s.First + 1 + (s.Last == last ? more : 0))));
+        return new ChartSource(sheet, [.. Lines(Rows, down, frame.Row2, longer).Where(r => r <= now.Row2)], [.. Lines(Cols, right, -1, 0)], Top, Left, InRows);
+    }
+
+    internal bool IsSound() => On.Length is > 0 and <= 31 && Rows.Count is > 0 and <= 10_000 && Cols.Count is > 0 and <= 10_000 && Rows.All(r => r.First >= 0 && r.First <= r.Last && r.Last < A1.MaxRows) && Cols.All(c => c.First >= 0 && c.First <= c.Last && c.Last < A1.MaxCols)
+        && Rows.Sum(r => (long)r.Last - r.First + 1) <= A1.MaxRows && Cols.Sum(c => (long)c.Last - c.First + 1) <= A1.MaxCols && Top is >= 0 and <= 1000 && Left is >= 0 and <= 1000;
+}
+
+/// <summary>A new chart over the sheet.</summary>
+/// <param name="Made">The name it got.</param>
+public sealed record ChartStep(ChartForm Form, ChartCells Cells, string? Title, DrawingPlace Place, string Made) : MacroStep
+{
+    internal override bool NeedsPlace => false;
+
+    internal override IEnumerable<(string On, Area Area)> Sources() => [(Cells.On, Cells.Frame)];
+
+    internal override void Play(Player p)
+    {
+        var sheet = p.Sheet(this);
+        var index = p.Editor.AddChart(sheet, Form, Cells.Now(p, this), Title, p.PlaceNow(this, Place, true));
+        p.MadeObject(sheet, Made, Drawing.Of(sheet).FirstOrDefault(d => d.Index == index)?.Name);
+    }
+
+    internal override bool IsSound() => base.IsSound() && Cells.IsSound() && ObjectStep.IsSound(Place) && Made.Length <= 255 && Title is not { Length: > MaxText };
+}
+
+/// <summary>Something done with what lies on a sheet: a chart, a picture, a shape.</summary>
+/// <param name="Name">What it is called in the file.</param>
+public abstract record ObjectStep(string Name) : MacroStep
+{
+    internal override bool NeedsPlace => false;
+
+    internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255;
+
+    internal static bool IsSound(DrawingPlace p)
+    {
+        static bool Pair((double X, double Y) v) => v.X is >= 0 and <= 1e12 && v.Y is >= 0 and <= 1e12;
+        return Pair(p.FromOffset) && Pair(p.ToOffset) && Pair(p.Corner) && Pair(p.Size);
+    }
+}
+
+public sealed record ChartFormStep(string Name, ChartForm Form) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartForm(p.Sheet(this), p.Object(this), Form);
+}
+
+public sealed record ChartDataStep(string Name, ChartCells Cells) : ObjectStep(Name)
+{
+    internal override IEnumerable<(string On, Area Area)> Sources() => [(Cells.On, Cells.Frame)];
+
+    internal override void Play(Player p) => p.Editor.SetChartSource(p.Sheet(this), p.Object(this), Cells.Now(p, this));
+
+    internal override bool IsSound() => base.IsSound() && Cells.IsSound();
+}
+
+public sealed record ChartTitleStep(string Name, string Title) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartTitle(p.Sheet(this), p.Object(this), Title);
+
+    internal override bool IsSound() => base.IsSound() && Title.Length <= MaxText;
+}
+
+/// <param name="Axis">Which one of the axes, from 0; their numbers in the file are different in every chart.</param>
+public sealed record ChartAxisTitleStep(string Name, int Axis, string Title) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartAxisTitle(p.Sheet(this), p.Object(this), p.Axis(this, Axis), Title);
+
+    internal override bool IsSound() => base.IsSound() && Axis is >= 0 and < 10 && Title.Length <= MaxText;
+}
+
+public sealed record ChartLimitsStep(string Name, int Axis, double? Min, double? Max) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartLimits(p.Sheet(this), p.Object(this), p.Axis(this, Axis), Min, Max);
+
+    internal override bool IsSound() => base.IsSound() && Axis is >= 0 and < 10;
+}
+
+public sealed record ChartLegendStep(string Name, Side? Side) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartLegend(p.Sheet(this), p.Object(this), Side);
+}
+
+public sealed record ChartLabelsStep(string Name, bool Shown) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartLabels(p.Sheet(this), p.Object(this), Shown);
+}
+
+public sealed record ChartColorStep(string Name, int Series, int? Point, Rgb? Color) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartColor(p.Sheet(this), p.Object(this), Series, Point, Color);
+
+    internal override bool IsSound() => base.IsSound() && Series is >= 0 and <= 10_000 && Point is null or >= 0 and <= A1.MaxRows;
+}
+
+public sealed record PlaceObjectStep(string Name, DrawingPlace Place, bool Sized) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.PlaceDrawing(p.Sheet(this), p.Object(this), p.PlaceNow(this, Place, Sized), Sized);
+
+    internal override bool IsSound() => base.IsSound() && IsSound(Place);
+}
+
+public sealed record DescribeObjectStep(string Name, string Text) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.DescribeDrawing(p.Sheet(this), p.Object(this), Text);
+
+    internal override bool IsSound() => base.IsSound() && Text.Length <= MaxText;
+}
+
+public sealed record DeleteObjectStep(string Name) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.DeleteDrawing(p.Sheet(this), p.Object(this));
+}

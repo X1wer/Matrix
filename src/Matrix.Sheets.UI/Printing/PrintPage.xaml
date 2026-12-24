@@ -1,0 +1,83 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<UserControl x:Class="Matrix.Sheets.UI.Printing.PrintPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:Matrix.Shell.Localization;assembly=Matrix.Shell"
+             xmlns:s="clr-namespace:Matrix.Shell;assembly=Matrix.Shell"
+             xmlns:pr="clr-namespace:Matrix.Sheets.UI.Printing">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Matrix.Sheets.UI;component/Panels/PanelTemplates.xaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <ScrollViewer x:Name="All" Focusable="False" VerticalScrollBarVisibility="Disabled">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition x:Name="First" Width="430" /><ColumnDefinition x:Name="Second" Width="*" /></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition x:Name="Above" Height="*" /><RowDefinition x:Name="Below" Height="0" /></Grid.RowDefinitions>
+    <ScrollViewer x:Name="Options" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="22,16,22,24">
+        <Button Style="{StaticResource PanelMain}" Command="{Binding PrintCommand}" MinHeight="64" Margin="0">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE749;" Size="{DynamicResource MxBigIconSize}" /><TextBlock Text="{l:T Print_Go}" FontSize="22" Margin="14,0,0,0" VerticalAlignment="Center" /></StackPanel>
+        </Button>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Print_GoHint}" Margin="2,6,0,0" />
+        <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding HasMissing, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Print_Missing}" TextWrapping="Wrap" FontSize="17" /></Border>
+
+        <StackPanel Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Print_What}" FontWeight="Bold" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding OnlySelection, Converter={StaticResource EqualsConv}, ConverterParameter=False, Mode=OneWay}" Content="{Binding WholeText}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding OnlySelection}" Content="{Binding SelectionText}" />
+        </StackPanel>
+
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Paper}" FontWeight="Bold" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Papers}" SelectedItem="{Binding Paper}" AutomationProperties.Name="{l:T Print_Paper}" />
+        <WrapPanel Margin="0,6,0,0">
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Way" IsChecked="{Binding Landscape, Converter={StaticResource EqualsConv}, ConverterParameter=False, Mode=OneWay}" Content="{l:T Print_Portrait}" Margin="0,4,16,4" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Way" IsChecked="{Binding Landscape}" Content="{l:T Print_Landscape}" Margin="0,4" />
+        </WrapPanel>
+
+        <StackPanel Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Size}" FontWeight="Bold" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Normal}" Content="{l:T Fit_Normal}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Width}" Content="{l:T Fit_Width}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Page}" Content="{l:T Fit_Page}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Custom}" Content="{l:T Fit_Custom}" />
+          <DockPanel Margin="36,4,0,0" Visibility="{Binding IsCustom, Converter={StaticResource VisibleWhen}}">
+            <TextBlock DockPanel.Dock="Right" Text="%" FontSize="19" VerticalAlignment="Center" Margin="8,0,0,0" />
+            <TextBox Style="{StaticResource PanelField}" Text="{Binding ScaleText, UpdateSourceTrigger=LostFocus}" x:Name="ScaleBox" AutomationProperties.Name="{l:T Fit_Custom}" />
+          </DockPanel>
+        </StackPanel>
+
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Margins}" FontWeight="Bold" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding MarginChoices}" SelectedItem="{Binding Margins}" AutomationProperties.Name="{l:T Print_Margins}" />
+
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Also}" FontWeight="Bold" Margin="2,16,0,0" />
+        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding PageNumbers}" Content="{l:T Print_PageNumbers}" />
+        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding SheetTitle}" Content="{l:T Print_SheetTitle}" />
+        <StackPanel Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding RepeatTop}" Content="{Binding RepeatText}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding GridLines}" Content="{l:T Print_GridLines}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Headings}" Content="{l:T Print_Headings}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Center}" Content="{l:T Print_Center}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <Border x:Name="Right" Grid.Column="1" Background="{DynamicResource MxOutsideBrush}" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="1,0,0,0">
+      <DockPanel Margin="16,12">
+        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="0,10,0,0">
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding PreviousCommand}" MinWidth="60" AutomationProperties.Name="{l:T Print_Previous}" ToolTip="{l:T Print_Previous}"><s:Symbol Glyph="&#xE76B;" /></Button>
+          <TextBlock Text="{Binding PageText}" FontSize="19" FontWeight="{DynamicResource MxHeadingWeight}" VerticalAlignment="Center" Margin="18,0" s:Live.Setting="Polite" />
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding NextCommand}" MinWidth="60" AutomationProperties.Name="{l:T Print_NextPage}" ToolTip="{l:T Print_NextPage}"><s:Symbol Glyph="&#xE76C;" /></Button>
+          <TextBlock Text="{Binding ScaleShown}" FontSize="17" VerticalAlignment="Center" Margin="18,0,0,0" Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}" />
+        </WrapPanel>
+        <Grid>
+          <TextBlock Style="{StaticResource Body}" Text="{l:T Print_Empty}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <Border HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="1"><pr:PagePreview Page="{Binding Preview}" /></Border>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </Grid>
+  </ScrollViewer>
+</UserControl>

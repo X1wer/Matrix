@@ -1,0 +1,32 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Privacy
+
+[Magyar változat](PRIVACY.hu.md)
+
+Mátrix collects no data and sends nothing anywhere. It has no internet connection, no account, no advertising, no tracking and no statistics. Those who make the program see neither whether you use it nor what is in your files.
+
+### What stays on your computer?
+
+In the folder `%LOCALAPPDATA%\Matrix`, for your Windows account only:
+
+- **your settings:** text size, colours, language, the names and places of the recent files;
+- **copies put by:** before the program first writes over a file, it puts the original by. It keeps the last 40. This can be turned off in the Settings;
+- **a copy of your unsaved work,** in case the computer stops. It is deleted after saving or closing;
+- **your permissions:** which macros and recordings you have allowed to run, and which were made at this computer. Not their text is kept here, only a fingerprint (a long number);
+- **a list of errors,** when something unexpected has happened in the program. It may hold the names of files; the program sends it to nobody.
+
+These copies also hold the content of your spreadsheets, without encryption. If others use the computer with your account, they can open them, too.
+
+### What is in the saved file?
+
+What you have written into it. Other data in an Excel file you opened (such as the name of its author) are left in it unchanged. If you send the file to someone, they can see these as well, and the hidden rows and sheets, too.
+
+### When does something leave the computer?
+
+Only when you ask for it: when you click a link and answer the question with yes, your browser or mail program opens it. From then on the rules of that page apply. If you save the file into a folder that is synchronised with a cloud (OneDrive, for example), that service uploads it, not Mátrix.
+
+### Deleting
+
+Delete the folder of the program and the folder `%LOCALAPPDATA%\Matrix`. Your spreadsheets stay where you saved them.

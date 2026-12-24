@@ -1,0 +1,15 @@
+<!-- SPDX-FileCopyrightText: 2026 Mátrix contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The window every module lives in: frame, look, language, settings page, questions, opening and saving, recovery. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <UseWPF>true</UseWPF>
+    <!-- The Fluent theme (ThemeMode) is still marked experimental in WPF. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Matrix.Common\Matrix.Common.csproj" />
+    <EmbeddedResource Include="Localization\Strings.hu.json" WithCulture="false" LogicalName="Matrix.Shell.Strings.hu.json" />
+    <EmbeddedResource Include="Localization\Strings.en.json" WithCulture="false" LogicalName="Matrix.Shell.Strings.en.json" />
+  </ItemGroup>
+</Project>

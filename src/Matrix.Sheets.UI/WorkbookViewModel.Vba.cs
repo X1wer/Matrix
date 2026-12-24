@@ -1,0 +1,297 @@
+// SPDX-FileCopyrightText: 2026 Mátrix contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System.Windows.Input;
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Macros;
+using Matrix.Sheets.Model;
+using Matrix.Sheets.UI.Writing;
+using Matrix.Sheets.Vba;
+using Matrix.Sheets.Vba.Run;
+
+namespace Matrix.Sheets.UI;
+
+/// <summary>
+/// The macros of Excel that are in the file. They can be looked at, and one by one, after the user has agreed, be run by this
+/// program's own interpreter. None of them ever starts by itself.
+/// </summary>
+public sealed partial class WorkbookViewModel
+{
+    public ICommand VbaCommand { get; private set; } = null!;
+
+    /// <summary>What is to be said about them; null when there are none, or nothing in them.</summary>
+    public VbaReport? Vba => VbaReport.Of(Book) is { IsEmpty: false } report ? report : null;
+
+    public bool HasVba => Vba is not null;
+
+    /// <summary>The notice about the file is about its macros as well.</summary>
+    public bool HasVbaNotice => Notice is not null && HasVba;
+
+    /// <summary>There is something suspicious in the file.</summary>
+    public bool IsAlarm => Notice is not null && Vba?.Verdict == VbaVerdict.Alarm;
+
+    private void MakeVbaCommands() => VbaCommand = new RelayCommand(() => ShowVba());
+
+    /// <summary>Opens the page of the macros.</summary>
+    /// <param name="module">The module to show there; null for the overview.</param>
+    /// <param name="line">The line in it.</param>
+    /// <param name="start">Where in the line something is to be marked.</param>
+    /// <param name="length">How long that is.</param>
+    internal void ShowVba(string? module = null, int line = 0, int start = 0, int length = 0)
+    {
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping())
+        {
+            return;
+        }
+        if (Vba is { } report)
+        {
+            // Where it is open already, it only goes to the place.
+            var page = Shell.Page as VbaPage ?? new VbaPage(this, report);
+            if (Shell.Page != page)
+            {
+                Shell.Show(page);
+            }
+            if (module is not null && report.Project?.Modules.FirstOrDefault(m => m.Name == module) is { } shown)
+            {
+                page.StartAt(shown, Math.Max(0, line), start, length);
+            }
+        }
+        else
+        {
+            Shell.ShowToast(Loc.Get("Vba_None"));
+        }
+    }
+
+    // ---- Running ----
+
+    /// <summary>The macro a drawing on the sheet is for; null when there is none, or it cannot be found.</summary>
+    private (VbaModule Module, VbaProcedure Procedure)? VbaOf(PictureInfo? drawing) => drawing?.Drawing.Macro is { } macro ? VbaProgram.Find(Book, macro) : null;
+
+    private async Task PressVbaAsync(PictureInfo button)
+    {
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping())
+        {
+            return;
+        }
+        if (VbaOf(button) is var (module, procedure))
+        {
+            await RunVbaAsync(module, procedure);
+        }
+        else
+        {
+            await Shell.TellAsync(Loc.Get("Vba_GoneTitle"), Loc.F("Vba_GoneText", button.Drawing.Macro));
+        }
+    }
+
+    /// <summary>What a message about a macro of Excel says, with the place when it is in another macro than the one that was started.</summary>
+    internal string Explain(VbaProblem p, VbaProgram program, Exception? cause = null)
+    {
+        var why = p.Key switch
+        {
+            "macro.stop.refused" or "macro.stop.other" when cause is not null => Reason(cause),
+            // Of some lines not even the wrong word can be told.
+            "macro.vba.syntax" when p.Args is [""] => Loc.F(p.Key, LineOf(p)),
+            _ => Loc.F(p.Key, p.Args),
+        };
+        return p.Line < 0 ? why : p.Module == program.Module.Name ? Loc.F("Macro_Line", p.Line + 1, why) : Loc.F("Vba_Place", p.Module, p.Line + 1, why);
+    }
+
+    private string LineOf(VbaProblem p)
+    {
+        var line = VbaProject.Of(Book)?.Modules.FirstOrDefault(m => m.Name == p.Module)?.Text.Split('\n').ElementAtOrDefault(p.Line)?.Trim() ?? "";
+        return line.Length > 80 ? line[..80] + "…" : line;
+    }
+
+    /// <summary>
+    /// Runs a macro of Excel. It has to be one this program understands from the first to the last word, and the user has to agree
+    /// to each one; from then on it is known, as long as nothing in the macros of the file changes.
+    /// </summary>
+    internal async Task RunVbaAsync(VbaModule module, VbaProcedure procedure)
+    {
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping())
+        {
+            return;
+        }
+        if (IsRecording)
+        {
+            Shell.ShowToast(Loc.Get("Macro_WhileRecording"));
+            return;
+        }
+        ForgetTrial();
+        var program = VbaProgram.Read(Book, module, procedure);
+        if (program.Problems is [var wrong, ..])
+        {
+            if (await Shell.AskAsync(Loc.Get("Vba_CannotTitle"), Loc.F("Vba_CannotText", Explain(wrong, program)), wrong.Line < 0 ? [] : [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
+            {
+                ShowVba(wrong.Module, wrong.Line, wrong.Start, wrong.Length);
+            }
+            return;
+        }
+        if (!SheetsModule.Trusts(program.Digest))
+        {
+            var text = Loc.F("Vba_AskText", procedure.Name);
+            if (Vba?.Verdict == VbaVerdict.Alarm)
+            {
+                text += "\n\n" + Loc.Get("Vba_AskAlarm");
+            }
+            if (Vba?.Starts.Any(s => s.Kind is VbaStartKind.Event or VbaStartKind.Opening) == true)
+            {
+                text += "\n\n" + Loc.Get("Vba_AskEvents");
+            }
+            switch (await ConsentAsync(Loc.Get("Macro_AskTitle"), text, Shell.IsDocumentShown, "Macro_AskLook"))
+            {
+                case 0:
+                    SheetsModule.Trust(program.Digest);
+                    break;
+                case 1:
+                    ShowVba(module.Name, procedure.Line);
+                    return;
+                default:
+                    return;
+            }
+        }
+        await RunVbaAsync(program);
+    }
+
+    private async Task RunVbaAsync(VbaProgram program)
+    {
+        var name = program.Procedure.Name;
+        var before = _sheet;
+        // What it asks is about the cells: they have to be seen. What has been told about an earlier one is over.
+        Shell.Home();
+        Shell.ShowToast("");
+        VbaRunner runner;
+        try
+        {
+            runner = new VbaRunner(Editor, program, _sheet, Place.Areas, new ScreenLayout(SheetView.Grid.Texts), active: Place.Active);
+        }
+        catch (EditRefusedException e)
+        {
+            Refuse(e);
+            return;
+        }
+        VbaStoppedException? failed = null;
+        bool finished = false, changed = false;
+        _isPlaying = true;
+        var isBroken = false;
+        _interrupt = () =>
+        {
+            isBroken = true;
+            runner.Cancel();
+        };
+        try
+        {
+            do
+            {
+                finished = await WorkAsync(runner, name);
+            }
+            while (finished && !isBroken && runner.Question is not null && (finished = await AnswerAsync(runner, name)) && !isBroken);
+            finished &= !isBroken;
+            changed = finished && runner.Finish();
+        }
+        catch (VbaStoppedException e)
+        {
+            failed = e;
+        }
+        finally
+        {
+            // Nothing happens here when it has been finished.
+            runner.Cancel();
+            _isPlaying = false;
+            _interrupt = null;
+            CatchUp();
+        }
+        if (!finished || failed is not null)
+        {
+            if (before.State == SheetState.Visible)
+            {
+                Show(before);
+            }
+            if (failed is null)
+            {
+                Shell.ShowToast(Loc.Get("Macro_Stopped"));
+            }
+            else if (await Shell.AskAsync(Loc.Get("Macro_FailedTitle"), Loc.F("Vba_FailedText", Explain(failed.Problem, program, failed.InnerException)), [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
+            {
+                ShowVba(failed.Problem.Module, failed.Problem.Line, failed.Problem.Start, failed.Problem.Length);
+            }
+            return;
+        }
+        Follow(runner);
+        if (changed)
+        {
+            GrowColumns([.. runner.Touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+        }
+        Shell.ShowToast(changed ? Loc.F("Macro_Done", name) + " " + Loc.Get("Play_Undo") : Loc.F("Macro_Nothing", name));
+    }
+
+    /// <summary>Lets it work until it asks something or is over; false when the user has stopped it.</summary>
+    private async Task<bool> WorkAsync(VbaRunner runner, string name)
+    {
+        var cursor = Mouse.OverrideCursor;
+        Mouse.OverrideCursor = Cursors.AppStarting;
+        try
+        {
+            return await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null, () => runner.Status is { Length: > 0 } status ? Loc.F("Macro_Busy", name) + "\n" + status : Loc.F("Macro_Busy", name), CatchUp);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = cursor;
+        }
+    }
+
+    /// <summary>The user goes along to where the macro is.</summary>
+    private void Follow(VbaRunner runner)
+    {
+        CatchUp();
+        if (runner.LastSheet is not { State: SheetState.Visible } sheet)
+        {
+            return;
+        }
+        Show(sheet);
+        if (_sheet == sheet && runner.LastSelection is { Count: > 0 } areas && (runner.LastActive != Place.Active || !areas.Select(Place.Grow).SequenceEqual(Place.Areas)))
+        {
+            var active = runner.LastActive;
+            for (var i = 0; i < Math.Min(areas.Count, 500); i++)
+            {
+                Place.Select(areas[i], areas.Count == 1 && areas[i].Contains(active) ? active : null, add: i > 0);
+            }
+            Reveal?.Invoke();
+        }
+    }
+
+    /// <summary>Puts a question of the macro to the user, in this program's own words around it; false when the macro is to be stopped.</summary>
+    private async Task<bool> AnswerAsync(VbaRunner runner, string name)
+    {
+        const int Ok = 1, Cancel = 2;
+        var q = runner.Question!;
+        Follow(runner);
+        // It must not be taken for something this program says.
+        var (title, text) = (Loc.F("Vba_From", name), q.Title.Length > 0 ? q.Title + "\n\n" + q.Text : q.Text);
+        if (!q.WantsText)
+        {
+            var buttons = q.Buttons is [Ok] ? [] : q.Buttons.Where(b => b != Cancel).ToList();
+            var close = q.Buttons.Contains(Cancel) ? Cancel : buttons.Count == 0 ? Ok : 0;
+            var (answer, _) = await Shell.AskAsync(new DialogQuestion(title, text, [.. buttons.Select(b => Loc.Get("VbaAnswer_" + b))], close == 0 ? null : Loc.Get("VbaAnswer_" + close), Loc.Get("Vba_Stop")) { Usual = q.Chosen == close ? -1 : buttons.IndexOf(q.Chosen) });
+            if (answer == DialogViewModel.Stopped || runner.IsOver)
+            {
+                return false;
+            }
+            runner.Answer(answer < 0 ? close : buttons[answer]);
+            return true;
+        }
+        var (typed, wrong) = (q.Initial, (string?)null);
+        while (true)
+        {
+            var (answer, given) = await Shell.AskAsync(new DialogQuestion(title, text, [Loc.Get("Common_Ok")], Loc.Get("Common_Cancel"), Loc.Get("Vba_Stop")) { Field = typed, Wrong = wrong });
+            if (answer == DialogViewModel.Stopped || runner.IsOver)
+            {
+                return false;
+            }
+            if (runner.Answer(answer < 0 ? null : given))
+            {
+                return true;
+            }
+            (typed, wrong) = (given, Loc.Get(q.WantsNumber ? "Vba_NumberNeeded" : "Vba_YesNoNeeded"));
+        }
+    }
+}
