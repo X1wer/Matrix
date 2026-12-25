@@ -19,6 +19,9 @@ public sealed partial class WorkbookViewModel
 
     public ICommand PivotDeleteCommand { get; private set; } = null!;
 
+    /// <summary>Folds away what belongs to the group at the active cell, or shows it again; "all" and "none" do it with every group of its kind.</summary>
+    public ICommand PivotFoldCommand { get; private set; } = null!;
+
     /// <summary>Works out those of the sheet that show old data.</summary>
     public ICommand RefreshOldCommand { get; private set; } = null!;
 
@@ -29,6 +32,7 @@ public sealed partial class WorkbookViewModel
         PivotCommand = new RelayCommand(() => Open(new PivotPanel(this)), () => IsWorksheet);
         PivotRefreshCommand = new RelayCommand(() => RefreshPivots([CurrentPivot!]), () => CurrentPivot is not null);
         PivotDeleteCommand = new RelayCommand(() => DeletePivot(CurrentPivot!), () => CurrentPivot is not null);
+        PivotFoldCommand = new RelayCommand(w => FoldPivot(Place.Active.Row, Place.Active.Col, w as string), _ => PivotFoldAt(Place.Active.Row, Place.Active.Col) is not null);
         RefreshOldCommand = new RelayCommand(() => RefreshPivots(OldPivots()));
         LeaveOldCommand = new RelayCommand(() =>
         {
@@ -40,6 +44,24 @@ public sealed partial class WorkbookViewModel
     public PivotTable? CurrentPivot => IsWorksheet ? _sheet.Pivots.At(Place.Active.Row, Place.Active.Col) : null;
 
     public bool IsInPivot => CurrentPivot is not null;
+
+    /// <summary>The group of a pivot table whose name stands in a cell, when there is something below it.</summary>
+    internal PivotFold? PivotFoldAt(int row, int col) => IsWorksheet && _sheet.Pivots.At(row, col) is { IsUnderstood: true } table ? Editor.PivotFoldAt(table, row, col) : null;
+
+    internal void FoldPivot(int row, int col, string? all = null)
+    {
+        if (_sheet.Pivots.At(row, col) is not { } table || PivotFoldAt(row, col) is not { } group)
+        {
+            return;
+        }
+        var fold = all is null ? !group.Folded : all == "all";
+        if (Do(() => Editor.FoldPivot(table, group.Field, all is null ? group.Item : null, fold)))
+        {
+            WidenFor([table.Part]);
+            Panel?.ContentChanged();
+            Shell.ShowToast(all is not null ? Loc.F(fold ? "Pivot_FoldedAll" : "Pivot_UnfoldedAll", group.Field) : Loc.F(fold ? "Pivot_Folded" : "Pivot_Unfolded", group.Item));
+        }
+    }
 
     /// <summary>Said above the sheet when a table on it shows data that has changed since.</summary>
     public string? OldPivotText
@@ -80,7 +102,15 @@ public sealed partial class WorkbookViewModel
         Panel?.ContentChanged();
         CheckPivots();
         var said = grown > 0 ? Loc.F("Pivot_RefreshedMore", grown) : Loc.Get("Pivot_Refreshed");
-        Shell.ShowToast(unseen.Count > 0 ? said + " " + Loc.F("Pivot_Unseen", string.Join(", ", unseen.Distinct().Take(5)) + (unseen.Count > 5 ? "…" : "")) : said);
+        Shell.ShowToast((unseen.Count > 0 ? said + " " + Loc.F("Pivot_Unseen", string.Join(", ", unseen.Distinct().Take(5)) + (unseen.Count > 5 ? "…" : "")) : said) + OfCharts());
+    }
+
+    /// <summary>A word about charts whose pivot table has got other columns; nothing when there is none.</summary>
+    internal string OfCharts()
+    {
+        var left = Editor.LeftCharts;
+        Editor.LeftCharts = false;
+        return left ? " " + Loc.Get("Pivot_ChartLeft") : "";
     }
 
     /// <summary>Results that have become longer than their columns make them wider, as in any other cell.</summary>

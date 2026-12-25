@@ -8,11 +8,8 @@ public enum OpenProblem
     /// <summary>Not a file of the expected kind, or not a file the program knows.</summary>
     NotKnown,
 
-    /// <summary>An old binary Office file (.xls).</summary>
+    /// <summary>A workbook from before Excel 97 (.xls), older than those that can be read.</summary>
     OldFormat,
-
-    /// <summary>A binary workbook (.xlsb).</summary>
-    BinaryFormat,
 
     /// <summary>Protected with a password.</summary>
     Encrypted,

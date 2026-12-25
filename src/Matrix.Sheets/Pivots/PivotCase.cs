@@ -27,8 +27,13 @@ internal sealed class PivotCase
                 Words.Set(word, TableInfo.Unescape(own));
             }
         }
-        Layout = new PivotLayout(setup, data, Words, FormatOf, book.Culture, book.Date1904);
+        Layout = new PivotLayout(setup, data, Words, FormatOf, book);
     }
+
+    private PivotCase(PivotCase other, PivotSetup setup) => (Table, Setup, Data, Words, Layout, _formats) = (other.Table, setup, other.Data, other.Words, other.Layout, other._formats);
+
+    /// <summary>The same table, described in another way.</summary>
+    internal PivotCase With(PivotSetup setup) => new(this, setup);
 
     public PivotTable Table { get; }
 
@@ -41,14 +46,14 @@ internal sealed class PivotCase
 
     public PivotLayout Layout { get; }
 
-    public string FormatOf(int field) => _formats.GetValueOrDefault(field) ?? (Setup.Fields[field].Group is null && Setup.Fields[field].Entries.Any(e => Data.Columns[Setup.Fields[field].Column].Items[e.Item].IsDate) ? BuiltInFormats.ShortDate : "General");
+    public string FormatOf(int field) => _formats.GetValueOrDefault(field) ?? (Setup.Fields[field] is { Group: null, Column: >= 0 } f && f.Entries.Any(e => Data.Columns[f.Column].Items[e.Item].IsDate) ? BuiltInFormats.ShortDate : "General");
 
     /// <summary>Understands a table or says why not.</summary>
     public static PivotCase Of(PivotTable table)
     {
         var setup = PivotSetup.Read(table);
         var data = PivotData.FromCache(table) ?? throw new EditRefusedException("pivot.cannot.noData");
-        foreach (var f in setup.Fields.Where(f => f.Group is null && f.Entries.Count > 0))
+        foreach (var f in setup.Fields.Where(f => f is { Group: null, Column: >= 0, Entries.Count: > 0 }))
         {
             if (f.Entries.Any(e => e.Item >= data.Columns[f.Column].Items.Count))
             {
@@ -57,6 +62,7 @@ internal sealed class PivotCase
         }
         var made = new PivotCase(table, setup, data);
         made.Compare();
+        PivotColours.Check(table, made.Layout);
         return made;
     }
 
@@ -113,7 +119,10 @@ internal sealed class PivotCase
         }
         if (expected.Word != PivotWord.None)
         {
-            if (!stored.IsText || !Words.Learn(expected.Word, expected.Argument, stored.Text))
+            var tail = expected.Tail ?? "";
+            if (!stored.IsText || !stored.Text.EndsWith(tail, StringComparison.Ordinal) || !Words.Learn(expected.Word, expected.Argument, stored.Text[..^tail.Length])
+                // Days and numbers as names may have got another format since; the totals still say them in the old one.
+                && !(expected.Argument is not null && _formats.ContainsKey(expected.Field) && Words.Fits(expected.Word, stored.Text[..^tail.Length])))
             {
                 throw Differs(row, column);
             }
@@ -159,7 +168,7 @@ internal sealed class PivotCase
 internal sealed class PivotFormats
 {
     /// <summary>What a cell is, but for which item it belongs to.</summary>
-    private readonly record struct Slot(PivotRole Role, PivotLineKind Down, int DownLevel, PivotLineKind Across, int AcrossLevel, int Level, string Of);
+    private readonly record struct Slot(PivotRole Role, PivotLineKind Down, int DownLevel, PivotFunction? DownFunction, PivotLineKind Across, int AcrossLevel, PivotFunction? AcrossFunction, int Level, string Of);
 
     private readonly Dictionary<Slot, int> _usual = [];
     private readonly Dictionary<(PivotRole, PivotLineKind, int), int> _alike = [];
@@ -215,7 +224,7 @@ internal sealed class PivotFormats
         var down = row < layout.HeadingRows ? null : layout.Rows[row - layout.HeadingRows];
         var across = column < layout.LabelColumns ? null : layout.Columns[column - layout.LabelColumns];
         var of = cell.Role is PivotRole.Value or PivotRole.ValueHeading && cell.Field >= 0 ? layout.Setup.Values[cell.Field].Name : cell.Field >= 0 && cell.Role is PivotRole.RowLabel or PivotRole.ColumnLabel ? layout.Setup.Fields[Math.Max(0, cell.Field)].Source : "";
-        return new Slot(cell.Role, down?.Kind ?? PivotLineKind.Item, down is null ? -1 - row : down.Level, across?.Kind ?? PivotLineKind.Item, across is null ? -1 - column : across.Level, cell.Level, of);
+        return new Slot(cell.Role, down?.Kind ?? PivotLineKind.Item, down is null ? -1 - row : down.Level, down?.Function, across?.Kind ?? PivotLineKind.Item, across is null ? -1 - column : across.Level, across?.Function, cell.Level, of);
     }
 
     /// <summary>The items a row or column belongs to, by name, so they are found again when their numbers change.</summary>
@@ -227,8 +236,8 @@ internal sealed class PivotFormats
             return "";
         }
         var line = down ? layout.Rows[at] : layout.Columns[at];
-        var fields = down ? layout.Setup.Rows : layout.Setup.Columns;
-        return string.Join('\n', line.Path.Select((p, i) => layout.Setup.Fields[fields[i]].Source + "\t" + layout.NameOf(layout.Setup.Fields[fields[i]], p)));
+        var levels = layout.Setup.Axis(down);
+        return string.Join('\n', line.Path.Select((p, i) => p == PivotLine.Skipped ? "" : levels[i] == PivotTable.Values ? layout.Setup.Values[p].Name : layout.Setup.Fields[levels[i]].Source + "\t" + layout.NameOf(layout.Setup.Fields[levels[i]], p)));
     }
 
     /// <summary>The format of a cell; <paramref name="exact"/> is false when it only is one of a similar cell.</summary>

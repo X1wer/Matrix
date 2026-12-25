@@ -295,6 +295,9 @@ public class VbaRunTests
         // Loops in loops, closed by one Next.
         Assert.Equal(["11 12 21 22 "], Do("Dim i, j, t\nFor i = 1 To 2\nFor j = 1 To 2\nt = t & i & j & \" \"\nNext j, i\nMsgBox t"));
         // The end is looked at once only; a loop that has nothing to do is passed over.
+        // A counter without a type grows with the number, one with a type does not.
+        Assert.Equal(["40001 Long"], Do("For i = 1 To 40000\nNext\nMsgBox i & \" \" & TypeName(i)"));
+        Assert.Equal(6, VbaTry.Fails(Us(), "Dim i As Integer\nFor i = 32000 To 32767\nNext").Args[0]);
         Assert.Equal(["3", "1"], Do("Dim i, n, k\nn = 3\nFor i = 1 To n\nn = 10: k = k + 1\nNext\nMsgBox k\nFor i = 1 To 0\nk = 100\nNext\nMsgBox i"));
         // 0.1 and so on, as many times as in Excel.
         Assert.Equal(["10"], Do("Dim x As Double, n\nFor x = 0.1 To 1 Step 0.1\nn = n + 1\nNext\nMsgBox n"));

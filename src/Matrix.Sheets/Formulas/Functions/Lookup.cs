@@ -16,6 +16,10 @@ public static partial class FunctionTable
         Add("HLOOKUP", "VKERES", 3, 4, "vanb", K, (e, a) => Table(e, a, false));
         Add("LOOKUP", "KERES", 2, 3, "vaa", K, (e, a) =>
         {
+            if (Broken(a[1]) is { } broken)
+            {
+                return broken;
+            }
             var (v, _) = e.ToList(a[1]);
             ArrayVal keys, results;
             if (Has(a, 2))
@@ -35,6 +39,10 @@ public static partial class FunctionTable
         });
         Add("MATCH", "HOL.VAN", 2, 3, "van", K, (e, a) =>
         {
+            if (Broken(a[1]) is { } broken)
+            {
+                return broken;
+            }
             var (v, known) = e.ToList(a[1]);
             var type = Has(a, 2) ? N(a, 2) : a.Length > 2 ? 0 : 1;
             if (v.Rows > 1 && v.Cols > 1)
@@ -46,19 +54,31 @@ public static partial class FunctionTable
         });
         Add("XMATCH", "XHOL.VAN", 2, 4, "vann", K, (e, a) =>
         {
+            if (Broken(a[1]) is { } broken)
+            {
+                return broken;
+            }
             var (v, known) = e.ToList(a[1]);
-            var i = v.Rows > 1 && v.Cols > 1 ? -1 : FindX(e, a[0].Single, v.Data, I(a, 2), I(a, 3, 1), known);
+            if (v.Rows > 1 && v.Cols > 1 || !IsWayToFind(a, 2))
+            {
+                return ErrorCode.Value;
+            }
+            var i = FindX(e, a[0].Single, v.Data, I(a, 2), I(a, 3, 1), known);
             return i < 0 ? ErrorCode.NA : i + 1.0;
         });
         Add("XLOOKUP", "XKERES", 3, 6, "vaarnn", K, (e, a) =>
         {
+            if ((Broken(a[1]) ?? Broken(a[2])) is { } broken)
+            {
+                return broken;
+            }
             var (keys, known) = e.ToList(a[1]);
             var across = keys.Rows == 1 && keys.Cols > 1;
-            var i = keys.Rows > 1 && keys.Cols > 1 ? -1 : FindX(e, a[0].Single, keys.Data, I(a, 4), I(a, 5, 1), known);
-            if (keys.Rows > 1 && keys.Cols > 1)
+            if (keys.Rows > 1 && keys.Cols > 1 || !IsWayToFind(a, 4) || SizeOf(e, a[1]) is var (rows, cols) && SizeOf(e, a[2]) is var (rows2, cols2) && (rows, cols) != (1, 1) && (cols > 1 ? cols != cols2 : rows != rows2))
             {
                 return ErrorCode.Value;
             }
+            var i = FindX(e, a[0].Single, keys.Data, I(a, 4), I(a, 5, 1), known);
             if (i < 0)
             {
                 return Has(a, 3) ? a[3] : ErrorCode.NA;
@@ -118,7 +138,7 @@ public static partial class FunctionTable
         {
             if (a[0].Ref is not { IsSimple: true } r)
             {
-                return ErrorCode.Value;
+                return a[0].IsSingle && a[0].Single.IsError ? a[0] : ErrorCode.Value;
             }
             int rows = I(a, 3, r.Area.Rows), cols = I(a, 4, r.Area.Cols);
             long row = r.Area.Row1 + (long)I(a, 1), col = r.Area.Col1 + (long)I(a, 2);
@@ -193,22 +213,19 @@ public static partial class FunctionTable
 
     private static Val Table(Eval e, Val[] a, bool vertical)
     {
-        var index = I(a, 2);
-        if (index < 1)
+        if (Broken(a[1]) is { } broken)
         {
-            return ErrorCode.Value;
+            return broken;
         }
+        // Nothing found comes first; only then does it matter whether there is such a column.
+        var index = I(a, 2);
         var near = a.Length < 4 || a[3].IsSingle && !a[3].Single.IsEmpty && a[3].Single.Bool;
         if (a[1].Ref is { IsSimple: true } r)
         {
             var x = r.Area;
-            if (index > (vertical ? x.Cols : x.Rows))
-            {
-                return ErrorCode.Ref;
-            }
             var (list, known) = e.ToList(new RefVal(r.Sheet, vertical ? x with { Col2 = x.Col1 } : x with { Row2 = x.Row1 }));
             var i = near ? Find(e, a[0].Single, list.Data, 1) : FindExact(e, a[0].Single, list.Data, known);
-            return i < 0 ? ErrorCode.NA : Filled(vertical ? e.At(r.Sheet, x.Row1 + i, x.Col1 + index - 1) : e.At(r.Sheet, x.Row1 + index - 1, x.Col1 + i));
+            return i < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > (vertical ? x.Cols : x.Rows) ? ErrorCode.Ref : Filled(vertical ? e.At(r.Sheet, x.Row1 + i, x.Col1 + index - 1) : e.At(r.Sheet, x.Row1 + index - 1, x.Col1 + i));
         }
         var t = e.ToArray(a[1]);
         if (a[1].IsSingle && a[1].Single.IsError)
@@ -216,14 +233,16 @@ public static partial class FunctionTable
             return a[1];
         }
         t = vertical ? t : t.Transpose();
-        if (index > t.Cols)
-        {
-            return ErrorCode.Ref;
-        }
         var keys = ArrayVal.Column([.. Enumerable.Range(0, t.Rows).Select(k => t[k, 0])]);
         var at = near ? Find(e, a[0].Single, keys.Data, 1) : FindExact(e, a[0].Single, keys.Data, null);
-        return at < 0 ? ErrorCode.NA : Filled(t[at, index - 1]);
+        return at < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > t.Cols ? ErrorCode.Ref : Filled(t[at, index - 1]);
     }
+
+    /// <summary>How XLOOKUP and XMATCH may be told to compare (exact, next smaller, next larger, with wildcards, as a pattern) and to go through the list.</summary>
+    private static bool IsWayToFind(Val[] a, int from) => I(a, from) is >= -1 and <= 3 and var how && I(a, from + 1, 1) is 1 or -1 or 2 or -2 && !(how >= 2 && Math.Abs(I(a, from + 1, 1)) == 2);
+
+    /// <summary>The size as it stands in the formula: a whole column is a whole column, however few of its cells are filled.</summary>
+    private static (int Rows, int Cols) SizeOf(Eval e, Val v) => v.Ref is { IsSimple: true } r ? (r.Area.Rows, r.Area.Cols) : e.ToArray(v) is var x ? (x.Rows, x.Cols) : default;
 
     /// <summary>The first item equal to the key; * and ? in a text stand for anything.</summary>
     private static int FindExact(Eval e, CellValue key, CellValue[] list, KnownRange? known)
@@ -579,8 +598,8 @@ public static partial class FunctionTable
         }, array: true);
         Add("VSTACK", "FÜGG.HALMOZÁS", 1, Many, "a", A, (e, a) => Stack([.. a.Select(e.ToArray)]), array: true);
         Add("HSTACK", "VÍZSZ.HALMOZÁS", 1, Many, "a", A, (e, a) => Stack([.. a.Select(x => e.ToArray(x).Transpose())]).Transpose(), array: true);
-        Add("TAKE", "ÁTHELYEZ", 2, 3, "ann", A, (e, a) => Cut(e.ToArray(a[0]), Has(a, 1) ? I(a, 1) : null, Has(a, 2) ? I(a, 2) : null, true), array: true);
-        Add("DROP", "ELTÁVOLÍT", 2, 3, "ann", A, (e, a) => Cut(e.ToArray(a[0]), Has(a, 1) ? I(a, 1) : null, Has(a, 2) ? I(a, 2) : null, false), array: true);
+        Add("TAKE", "ÁTHELYEZ", 2, 3, "ann", A, (e, a) => Cut(e, a, true), reference: true, array: true);
+        Add("DROP", "ELTÁVOLÍT", 2, 3, "ann", A, (e, a) => Cut(e, a, false), reference: true, array: true);
         Add("CHOOSEROWS", "SORVÁLASZTÁS", 2, Many, "a|a", A, (e, a) => Chosen(e, e.ToArray(a[0]), a) ?? ErrorCode.Value, array: true);
         Add("CHOOSECOLS", "OSZLOPVÁLASZTÁS", 2, Many, "a|a", A, (e, a) => Chosen(e, e.ToArray(a[0]).Transpose(), a) is { Array: var x } v ? x is null ? v : x.Transpose() : ErrorCode.Value, array: true);
         Add("EXPAND", "KITERJESZT", 2, 4, "annv", A, (e, a) =>
@@ -637,8 +656,9 @@ public static partial class FunctionTable
         return r;
     }
 
-    private static Val Cut(ArrayVal v, int? rows, int? cols, bool take)
+    private static Val Cut(Eval e, Val[] a, bool take)
     {
+        var (rows, cols) = (Has(a, 1) ? I(a, 1) : (int?)null, Has(a, 2) ? I(a, 2) : (int?)null);
         (int From, int Count) Part(int? n, int all)
         {
             if (n is not { } k)
@@ -651,12 +671,20 @@ public static partial class FunctionTable
             }
             return k >= 0 ? (Math.Min(k, all), Math.Max(0, all - k)) : (0, Math.Max(0, all + k));
         }
-        var (r0, rn) = Part(rows, v.Rows);
-        var (c0, cn) = Part(cols, v.Cols);
+        var (allRows, allCols) = SizeOf(e, a[0]);
+        var (r0, rn) = Part(rows, allRows);
+        var (c0, cn) = Part(cols, allCols);
         if (rn == 0 || cn == 0)
         {
             return ErrorCode.Calc;
         }
+        if (a[0].Ref is { IsSimple: true } cells)
+        {
+            // Cells stay cells: COUNTIF(DROP(A1:A9,1),…) works, and an empty one is still empty.
+            var (row, col) = (cells.Area.Row1 + r0, cells.Area.Col1 + c0);
+            return new RefVal(cells.Sheet, new Area(row, col, row + rn - 1, col + cn - 1));
+        }
+        var v = e.ToArray(a[0]);
         return new ArrayVal(rn, cn, [.. Enumerable.Range(r0, rn).SelectMany(r => Enumerable.Range(c0, cn).Select(c => Filled(v[r, c])))]);
     }
 

@@ -55,6 +55,43 @@ public class PivotTests
 
     // ---- Tables that come with a file ----
 
+    /// <summary>The words of Excel 2024 for the same columns. What it does not say must not be said: that made it take the file for damaged.</summary>
+    [Theory]
+    [InlineData("1|2|3|4", "containsSemiMixedTypes=0 containsString=0 containsNumber=1 containsInteger=1")]
+    [InlineData("1,5|2|3|4", "containsSemiMixedTypes=0 containsString=0 containsNumber=1")]
+    [InlineData("D|D|D|D", "containsSemiMixedTypes=0 containsNonDate=0 containsDate=1 containsString=0")]
+    [InlineData("1|2|D|4", "containsSemiMixedTypes=0 containsDate=1 containsString=0 containsMixedTypes=1")]
+    [InlineData("1|2|x|4", "containsMixedTypes=1 containsNumber=1 containsInteger=1")]
+    [InlineData("1||3|4", "containsString=0 containsBlank=1 containsNumber=1 containsInteger=1")]
+    [InlineData("D||D|D", "containsNonDate=0 containsDate=1 containsString=0 containsBlank=1")]
+    [InlineData("D|x|D|D", "containsDate=1 containsMixedTypes=1")]
+    [InlineData("a||b|c", "containsBlank=1")]
+    [InlineData("a|b|c|d", "")]
+    [InlineData("1|=1/0|3|4", "containsMixedTypes=1 containsNumber=1 containsInteger=1")]
+    [InlineData("D|=1/0|D|D", "containsDate=1 containsMixedTypes=1")]
+    [InlineData("a|=1/0|b|c", "")]
+    [InlineData("1|IGAZ|3|4", "containsMixedTypes=1 containsNumber=1 containsInteger=1")]
+    [InlineData("IGAZ|HAMIS|IGAZ|IGAZ", "")]
+    [InlineData("IGAZ|x|HAMIS|y", "")]
+    [InlineData("1|D|x|", "containsDate=1 containsBlank=1 containsMixedTypes=1")]
+    [InlineData("1|D||4", "containsDate=1 containsString=0 containsBlank=1 containsMixedTypes=1")]
+    [InlineData("1|IGAZ|D|4", "containsDate=1 containsMixedTypes=1")]
+    public void MixedColumnsAreDescribedAsExcelDescribesThem(string values, string words)
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Mi|Kevert/a/b/c/d");
+        foreach (var (v, i) in values.Split('|').Select((v, i) => (v, i)))
+        {
+            c["B" + (i + 2)] = v == "D" ? $"2026.03.0{i + 1}" : v;
+        }
+        c.Ed.AddPivot(c.Ed.PivotSourceOf(new ListPlace(c.S, Calc.Range("A1:B5"), true)), new PivotPlan { Rows = [new PivotBy(0)], Values = [new PivotAsk(1, PivotFunction.Count)] }, "Kimutatás");
+        var file = XlsxWriter.Write(c.Book);
+        PreservationTests.AssertValid(file);
+        var items = OoxmlPackage.Read(file).Xml("xl/pivotCache/pivotCacheDefinition1.xml")!.Descendants().Where(e => e.Name.LocalName == "sharedItems").ElementAt(1);
+        Assert.Equal(words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(), items.Attributes().Where(a => a.Name.LocalName.StartsWith("contains", StringComparison.Ordinal)).Select(a => $"{a.Name.LocalName}={a.Value}").Order());
+        Assert.Equal(words.Contains("containsNumber"), items.Attribute("minValue") is not null);
+        Assert.Equal(words.Contains("containsDate"), items.Attribute("minDate") is not null);
+    }
+
     [Fact]
     public void ExcelsOwnTablesAreUnderstood()
     {
@@ -222,16 +259,13 @@ public class PivotTests
 
     /// <summary>Whatever this program does not do itself must be noticed, or the table would be spoiled.</summary>
     [Theory]
-    [InlineData("def", "outline=\"1\"", "outline=\"1\" dataOnRows=\"1\"", "pivot.cannot.setting(dataOnRows)")]
     [InlineData("def", "outline=\"1\"", "outline=\"1\" mergeItem=\"1\"", "pivot.cannot.setting(mergeItem)")]
     [InlineData("def", "outline=\"1\"", "outline=\"1\" somethingNew=\"1\"", "pivot.cannot.setting(somethingNew)")]
-    [InlineData("def", "<pivotField axis=\"axisRow\" showAll=\"0\"><items count=\"3\">", "<pivotField axis=\"axisRow\" insertBlankRow=\"1\" showAll=\"0\"><items count=\"3\">", "pivot.cannot.setting(insertBlankRow)")]
-    [InlineData("def", "<pivotField axis=\"axisRow\" showAll=\"0\"><items count=\"3\">", "<pivotField axis=\"axisRow\"><items count=\"3\">", "pivot.cannot.showAll(Régió)")]
+    [InlineData("def", "<pivotField axis=\"axisRow\" showAll=\"0\"><items count=\"3\">", "<pivotField axis=\"axisRow\" insertBlankRow=\"1\" showAll=\"0\"><items count=\"3\">", "pivot.cannot.differs(A3)")]
     [InlineData("def", "<item t=\"default\"/></items></pivotField><pivotField axis=\"axisRow\"", "<item t=\"sum\"/></items></pivotField><pivotField axis=\"axisRow\"", "pivot.cannot.subtotals(Régió)")]
-    [InlineData("def", "fld=\"3\" baseField", "fld=\"3\" showDataAs=\"percentOfTotal\" baseField", "pivot.cannot.percent(Összeg / Ár)")]
+    [InlineData("def", "fld=\"3\" baseField", "fld=\"3\" showDataAs=\"percentOfTotal\" baseField", "pivot.cannot.differs(B5)")]
     [InlineData("def", "</dataFields>", "</dataFields><conditionalFormats count=\"1\"><conditionalFormat priority=\"1\"><pivotAreas count=\"1\"><pivotArea/></pivotAreas></conditionalFormat></conditionalFormats>", "pivot.cannot.colours()")]
     [InlineData("def", "<extLst>", "<filters count=\"1\"><filter fld=\"0\" type=\"captionEqual\" evalOrder=\"-1\" id=\"1\"><autoFilter ref=\"A1\"/></filter></filters><extLst>", "pivot.cannot.filter()")]
-    [InlineData("def", "x14:pivotTableDefinition hideValuesRow", "x14:pivotTableDefinition fillDownLabelsDefault=\"1\" hideValuesRow", "pivot.cannot.setting(pivotTableDefinition)")]
     // Settings the program takes for harmless or reads itself, but with which the picture is another one.
     [InlineData("def", "<item x=\"1\"/><item x=\"0\"/><item t=\"default\"/></items></pivotField><pivotField axis=\"axisRow\"", "<item x=\"0\"/><item x=\"1\"/><item t=\"default\"/></items></pivotField><pivotField axis=\"axisRow\"", "pivot.cannot.differs(A5)")]
     [InlineData("def", "fld=\"3\" baseField", "fld=\"3\" subtotal=\"max\" baseField", "pivot.cannot.differs(B5)")]
@@ -745,6 +779,69 @@ public class PivotTests
         Assert.Contains("$B$4:$B$7", Encoding.UTF8.GetString(OoxmlPackage.Read(Saved(c.Book)).Bytes(part)!));
         c.Book.History.Undo();
         Assert.Contains("$B$4:$B$6", Encoding.UTF8.GetString(OoxmlPackage.Read(Saved(c.Book)).Bytes(part)!));
+    }
+
+    /// <summary>A chart waits where it is while nothing is left in its table, and it is said when the table has got other columns.</summary>
+    [Fact]
+    public void AChartOfATableThatIsSliced()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Bolt|Fajta|Ár|Nap/Piac|étel|10|2026.01.05/Kert|virág|20|2026.01.06/Piac|virág|30|2026.03.01");
+        var table = Made(c, new PivotPlan { Rows = [new PivotBy(0)], Values = [new PivotAsk(2)] });
+        var sheet = table.Sheet;
+        c.Ed.AddChart(sheet, ChartForm.Offered[0], c.Ed.ChartSourceFor(sheet, [new Area(table.Body.Row1, 0, table.Body.Row2 - 1, 1)]), "", new DrawingPlace(new CellPos(1, 8), (0, 0), new CellPos(14, 14), (0, 0), (5_000_000, 200_000), (2_000_000, 2_500_000)));
+        string Cells() => string.Join(" ", c.Book.Package!.Xml(c.Book.Package.PartNames.Single(p => p.Contains("charts/chart", StringComparison.Ordinal) && p.EndsWith(".xml", StringComparison.Ordinal)))!.Descendants().Where(e => e.Name.LocalName == "f").Select(e => e.Value));
+        var before = Cells();
+        c.Ed.AddSlicer(table, "Nap", true, new DrawingPlace(new CellPos(20, 8), (0, 0), new CellPos(28, 14), (0, 0), (5_000_000, 200_000), (2_000_000, 2_500_000)));
+        c.Ed.SliceDays(c.Book.Slicers.All.Single(), (Serial.From(2026, 2, 1)!.Value, Serial.From(2026, 2, 28)!.Value));
+        Assert.Equal(before, Cells());
+        c.Ed.SliceDays(c.Book.Slicers.All.Single(), null);
+        Assert.Equal((before, false), (Cells(), c.Ed.LeftCharts));
+        c.Ed.ChangePivot(sheet.Pivots.All.Single(), new PivotPlan { Rows = [new PivotBy(0)], Columns = [new PivotBy(1)], Values = [new PivotAsk(2)] });
+        Assert.True(c.Ed.LeftCharts);
+    }
+
+    /// <summary>The days of the rows get another format: their totals say them in the old one until the next refresh.</summary>
+    [Fact]
+    public void AnotherFormatForTheDays()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Nap|Bolt|Ár/2026.01.05|Piac|10/2026.01.05|Kert|20/2026.02.10|Piac|30");
+        var table = Made(c, new PivotPlan { Rows = [new PivotBy(0), new PivotBy(1)], Values = [new PivotAsk(2)] });
+        c.Ed.SetStyle(table.Sheet, [new Area(table.Body.Row1, table.Body.Col1, table.Body.Row2, table.Body.Col1)], new StyleChange { Format = "yyyy\\-mm\\-dd" });
+        table = table.Sheet.Pivots.All.Single();
+        Assert.Null(c.Ed.PivotProblem(table));
+        c["C2"] = "11";
+        c.Ed.RefreshPivot(table);
+        Assert.Null(c.Ed.PivotProblem(table.Sheet.Pivots.All.Single()));
+    }
+
+    [Fact]
+    public void ATableByMonthsWithoutAListIsRefused()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Nap|Ár/2026.01.05|10/2026.02.10|30");
+        var table = Made(c, new PivotPlan { Rows = [new PivotBy(0, PivotUnit.Months)], Values = [new PivotAsk(1)] });
+        c.Ed.Clear(c.S, [Calc.Range("A2:B3")]);
+        var e = Assert.ThrowsAny<Exception>(() => c.Ed.RefreshPivot(table));
+        Assert.IsType<EditRefusedException>(e);
+    }
+
+    /// <summary>A column of the list gets the name of a result, or of the months.</summary>
+    [Fact]
+    public void AColumnTakesTheNameOfAResult()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Nap|Bolt|Ár|Egyéb/2026.01.05|Piac|10|1/2026.02.10|Kert|30|2");
+        var table = Made(c, new PivotPlan { Rows = [new PivotBy(0, PivotUnit.Months)], Values = [new PivotAsk(2)] });
+        var value = table.Xml.Descendants(Sheet.Ns + "dataField").Single().Attribute("name")!.Value;
+        var month = table.Cache!.Descendants(Sheet.Ns + "cacheField").Select(f => (string)f.Attribute("name")!).Last();
+        c["D1"] = value;
+        c.Ed.RefreshPivot(table.Sheet.Pivots.All.Single());
+        var now = table.Sheet.Pivots.All.Single();
+        var fields = now.Cache!.Descendants(Sheet.Ns + "cacheField").Select(f => (string)f.Attribute("name")!).ToList();
+        Assert.Equal(value + "2", now.Xml.Descendants(Sheet.Ns + "dataField").Single().Attribute("name")!.Value);
+        Assert.Contains(value, fields);
+        Assert.Null(c.Ed.PivotProblem(now));
+        PreservationTests.AssertValid(XlsxWriter.Write(c.Book));
+        c["D1"] = month;
+        Assert.Equal("pivot.cannot.items", Assert.Throws<EditRefusedException>(() => c.Ed.RefreshPivot(now)).Key);
     }
 
     [Fact]

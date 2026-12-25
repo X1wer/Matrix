@@ -12,7 +12,8 @@ namespace Matrix.Sheets.Pivots;
 /// <summary>A value as pivot tables tell them apart: texts whatever the case of their letters, days apart from numbers.</summary>
 public readonly struct PivotItem(CellValue value, bool isDate = false) : IEquatable<PivotItem>
 {
-    public CellValue Value { get; } = value;
+    /// <summary>Days with a time are told apart by whole seconds, for the file has no more of them: two of the same second would damage it.</summary>
+    public CellValue Value { get; } = isDate && value.IsNumber ? Math.Round(value.Number * 86400) / 86400 : value;
 
     public bool IsDate { get; } = isDate && value.IsNumber;
 
@@ -252,7 +253,7 @@ public sealed class PivotData
     internal static XElement? Child(XElement? e, string name) => e?.Elements().FirstOrDefault(x => x.Name.LocalName == name);
 
     /// <summary>A value as the cache writes it: n, s, d, b, e or m (nothing).</summary>
-    private static PivotItem Read(string kind, string? v, bool date1904)
+    internal static PivotItem Read(string kind, string? v, bool date1904)
     {
         switch (kind)
         {

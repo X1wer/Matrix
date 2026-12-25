@@ -565,8 +565,11 @@ public class ChartTests
         PreservationTests.AssertValid(saved);
         XlsxWriter.Verify(book, saved);
         var chart = Text(saved, "xl/charts/chart1.xml");
-        Assert.Contains("<c:ptCount val=\"3\"/><c:pt idx=\"0\"><c:v>120.5</c:v></c:pt><c:pt idx=\"2\"><c:v>#DIV/0!</c:v></c:pt></c:numCache>", chart);
+        Assert.Contains("<c:ptCount val=\"3\"/><c:pt idx=\"0\"><c:v>120.5</c:v></c:pt><c:pt idx=\"2\"><c:v>0</c:v></c:pt></c:numCache>", chart);
         Assert.Contains("<c:v>Eladás</c:v>", chart);
+        // The only error Excel takes among the numbers of a chart is this one; with another one the file is damaged for it.
+        ed.SetInput(numbers, 3, 1, "=HIÁNYZIK()");
+        Assert.Contains("<c:pt idx=\"2\"><c:v>#N/A</c:v></c:pt></c:numCache>", Text(XlsxWriter.Write(book), "xl/charts/chart1.xml"));
         Assert.Contains("<c:pt idx=\"0\"><c:v>első</c:v></c:pt><c:pt idx=\"1\"><c:v>február</c:v></c:pt>", chart);
         // What this program does not know is left alone.
         Assert.Contains("<c:v>régi</c:v>", chart);

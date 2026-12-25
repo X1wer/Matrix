@@ -234,7 +234,7 @@ public sealed partial class SheetGrid
     }
 
     /// <summary>A press on a drawing chooses it; false when there is none at that point.</summary>
-    private bool PressPicture(Point p, bool right, int clicks)
+    private bool PressPicture(Point p, bool right, int clicks, ModifierKeys keys)
     {
         var corner = right ? -1 : HandleAt(p);
         if (corner >= 0 && RectOf(_vm!.ChosenPicture!) is { } now)
@@ -268,6 +268,10 @@ public sealed partial class SheetGrid
             InvalidateVisual();
             return true;
         }
+        if (!right && _vm!.Panel is not Panels.IPicksCells { IsPicking: true } && PressSlicer(p, clicks, keys))
+        {
+            return true;
+        }
         _vm!.ChoosePicture(hit.Picture);
         if (right)
         {
@@ -276,6 +280,10 @@ public sealed partial class SheetGrid
         else if (hit.Picture.Chart is not null && (clicks == 2 || ZoomButtonAt(p) is not null))
         {
             _vm.EnlargeCommand.Execute(null);
+        }
+        else if (clicks == 2 && hit.Picture.Slicer is not null)
+        {
+            _vm.SlicerCommand.Execute(null);
         }
         else if (clicks == 2)
         {
@@ -400,6 +408,7 @@ public sealed partial class SheetGrid
             case Key.Delete or Key.Back: _vm.DeletePictureCommand.Execute(null); return true;
             case Key.Escape: _vm.ChoosePicture(null); return true;
             case Key.Enter or Key.Space when chosen.IsButton: _vm.PressButtonCommand.Execute(null); return true;
+            case Key.Enter or Key.F2 or Key.Space when chosen.Slicer is not null: _vm.SlicerCommand.Execute(null); return true;
             case Key.Enter when chosen.Chart is not null: _vm.EnlargeCommand.Execute(null); return true;
             case Key.F2 when chosen.Chart is not null: _vm.EditChartCommand.Execute(null); return true;
             case Key.Enter or Key.F2: _vm.PicturesCommand.Execute(null); return true;

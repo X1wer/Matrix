@@ -8,6 +8,7 @@ using Matrix.Common.Files;
 using Matrix.Common.Ooxml;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Charts;
+using Matrix.Sheets.Files.Binary;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
 
@@ -70,6 +71,10 @@ public sealed class XlsxReader
 
     internal static Workbook Read(OoxmlPackage package, CultureInfo culture)
     {
+        if (BinaryWorkbook.IsOne(package))
+        {
+            return BinaryWorkbook.Read(package, culture);
+        }
         try
         {
             return new XlsxReader(package, culture).Read();
@@ -87,10 +92,6 @@ public sealed class XlsxReader
             throw new FileOpenException(OpenProblem.NotKnown, "no main part");
         }
         var type = _package.TypeOf(main) ?? "";
-        if (type.Contains("binary", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new FileOpenException(OpenProblem.BinaryFormat, "xlsb");
-        }
         if (!type.Contains("spreadsheet", StringComparison.OrdinalIgnoreCase) && !type.Contains("ms-excel", StringComparison.OrdinalIgnoreCase))
         {
             throw new FileOpenException(OpenProblem.NotKnown, "not a workbook: " + type);
@@ -892,6 +893,11 @@ public sealed class XlsxReader
         DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) && Serial.From(d.Year, d.Month, d.Day) is { } serial
             ? serial + d.TimeOfDay.TotalDays - (_book.Date1904 ? Serial.Offset1904 : 0) : null;
 
+    /// <summary>All arrays of a workbook together may fill so many cells: each of these takes some memory, however small the file is.</summary>
+    private const long MostOfArrays = 5_000_000;
+
+    private long _ofArrays;
+
     private Formula MakeFormula(int row, int col, in FormulaHead head, string text, bool dynamic, Dictionary<string, SharedFormula> shared, List<(int, int, Formula)> arrays)
     {
         var (number, area, rest, all) = (head.Number, head.Area, head.Rest, head.All);
@@ -914,7 +920,7 @@ public sealed class XlsxReader
                 return common.Tree is null ? new Formula(null, "", FormulaKind.Normal, null, all) : new Formula(common.Tree, null, FormulaKind.Normal, null, rest);
             case "dataTable":
                 return new Formula(null, text, FormulaKind.DataTable, area, all);
-            case "array" when area is { Count: > ArrayVal.MaxCells }:
+            case "array" when (_ofArrays += Math.Min(area?.Count ?? 1, ArrayVal.MaxCells + 1)) > MostOfArrays:
                 // More than can be worked out, or held; the file keeps what it has.
                 return new Formula(null, text, FormulaKind.Normal, null, all);
             case "array":
@@ -940,7 +946,6 @@ public sealed class XlsxReader
                 case "vbaProject": _notices.Add("macros"); break;
                 case "externalLink": _notices.Add("externalLinks"); break;
                 case "connections": _notices.Add("connections"); break;
-                case "slicerCache" or "timelineCache": _notices.Add("slicers"); break;
             }
         }
         if (_package.Rels("").Any(r => r.Type.Contains("digital-signature", StringComparison.OrdinalIgnoreCase)))
@@ -975,7 +980,7 @@ public sealed class XlsxReader
                 {
                     case "drawing":
                         // The buttons this program has laid there are shown, and work.
-                        if (_package.Xml(rel.Target)?.Descendants().Count(e => e.Name.LocalName is "sp" or "cxnSp") > Drawing.Of(s).Count(d => d.Button is not null || d is { Macro: not null, Kind: DrawingKind.Shape }))
+                        if (_package.Xml(rel.Target)?.Descendants().Count(e => e.Name.LocalName is "sp" or "cxnSp" && !e.Ancestors().Any(a => a.Name.LocalName == "Fallback")) > Drawing.Of(s).Count(d => d.Button is not null || d is { Macro: not null, Kind: DrawingKind.Shape }))
                         {
                             _notices.Add("shapes");
                         }

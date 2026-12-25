@@ -175,6 +175,7 @@ public static class Typed
         var body = text.StartsWith('=') ? text[1..] : text;
         var tree = Parser.Parse(body, syntax, row, col);
         Rewriter.Any(tree, n => n is CallNode { Function: { } f } c && (c.Args.Count < f.Min || c.Args.Count > f.Max) ? throw new FormulaException("wrong number of arguments", 0, f) : false);
+        ExcelRules.Check(tree);
         // A text written with a "+" or "-" at the start is a formula too, when it can be read as one.
         return new Formula(tree, null, NeedsArray(book, sheet, tree, row, col) ? FormulaKind.Dynamic : FormulaKind.Normal);
     }
@@ -257,7 +258,7 @@ public static class Typed
             for (var i = 0; i < c.Args.Count; i++)
             {
                 var kind = f.Body is null && f.Name is "ISREF" or "ISFORMULA" or "FORMULATEXT" ? 'r' : f.Kind(i);
-                var many = Many(c.Args[i], array || kind == 'a', manyNames);
+                var many = Many(c.Args[i], array || kind == 'a', manyNames) && !(f.TakesFirst && c.Args[i] is AreaNode or TableNode);
                 if (many && kind is not ('r' or 'a'))
                 {
                     need |= !array;
@@ -276,7 +277,10 @@ public static class Typed
                 case "XLOOKUP":
                     return result || !(c.Args[2] is AreaNode a && a.At(row, col) is { } x && (x.Cols == 1 || x.Rows == 1) && c.Args[1] is AreaNode k && k.At(row, col) is { } y && y.Rows == x.Rows && y.Cols == x.Cols);
                 case "ROW" or "COLUMN":
-                    return result || c.Args.Count > 0 && Many(c.Args[0], true, manyNames);
+                    // SUM(ROW(A1:A9)) adds up nine numbers, though SUM asks for no more than one.
+                    var places = c.Args.Count > 0 && Many(c.Args[0], true, manyNames) && !(c.Args[0] is AreaNode one && one.At(row, col) is { } its && (f.Name == "ROW" ? its.Rows : its.Cols) == 1);
+                    need |= places && !array;
+                    return result || places;
                 case "SUMIF" or "SUMIFS" or "COUNTIF" or "COUNTIFS" or "AVERAGEIF" or "AVERAGEIFS" or "MAXIFS" or "MINIFS":
                     // The condition may be a whole range: then there is a result for each item.
                     for (var i = 1; i < c.Args.Count; i++)

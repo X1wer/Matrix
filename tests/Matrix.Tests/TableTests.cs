@@ -703,6 +703,28 @@ public class TableTests
         Assert.NotNull(c.S.FilterArea);
     }
 
+    /// <summary>Tried with Excel: it does not open a file in which the filter of the sheet lies over a table.</summary>
+    [Fact]
+    public void TheFilterOfTheSheetNeverLiesOverATable()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Bevásárlás/minden hétre/Név|Ár/alma|100/körte|200");
+        c.Ed.MakeTable(c.S, Calc.Range("A3:B5"), true);
+        Assert.Equal("refused.filterTable", Refused(() => c.Ed.ToggleFilter(c.S, Calc.Range("A1"))));
+        Assert.Equal("refused.filterTable", Refused(() => c.Ed.ToggleFilter(c.S, Calc.Range("A1:B5"))));
+        // A table that grows over a filtered list takes its filter away, and shows what was hidden.
+        c.Fill("D3", "Szín/zöld/sárga/zöld");
+        c.Ed.ToggleFilter(c.S, Calc.Range("D3:D6"));
+        c.Ed.SetFilter(c.S, c.S.FilterArea!.Value, null, 0, new FilterChoice { Values = ["zöld"] });
+        Assert.True(c.S.Cells.Props(4).Hidden);
+        c.Ed.ResizeTable(T(c), Calc.Range("A3:D6"));
+        Assert.Null(c.S.FilterArea);
+        Assert.False(c.S.Cells.Props(4).Hidden);
+        Again(c.Book, out _);
+        c.Book.History.Undo();
+        Assert.Equal(Calc.Range("D3:D6"), c.S.FilterArea);
+        Assert.True(c.S.Cells.Props(4).Hidden);
+    }
+
     [Fact]
     public void SortingATableLeavesTheTotalsBelow()
     {

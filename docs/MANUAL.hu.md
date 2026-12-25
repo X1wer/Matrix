@@ -24,7 +24,7 @@ Legközelebb a kezdőlapon a „Legutóbbi fájlok” között egy kattintásra 
 
 ## A képernyő részei
 
-- **Felső sáv:** balra a „Menü” (új táblázat, megnyitás, mentés más néven, nyomtatás, súgó, beállítások), jobbra a visszavonás, a mégis, a mentés és a súgó (kérdőjel).
+- **Felső sáv:** balra a „Menü” (új táblázat, megnyitás, mentés más néven, nyomtatás, jelszó, súgó, beállítások), jobbra a visszavonás, a mégis, a mentés és a súgó (kérdőjel).
 - **Fülek:** Alap, Beszúrás, Képletek, Adatok, Nézet, Automatika. Mindegyik alatt más gombok vannak. A nyitott fülre kattintva a gombok becsukódnak, és több hely marad a táblázatnak.
 - **Címmező és képletsor:** balra az áll, melyik cellában vagy (például B3), mellette a cella tartalma. A címmezőbe beírhatod, hová szeretnél ugrani: `D200`, vagy egy elnevezett cella neve.
 - **A munkalap:** betűvel jelölt oszlopok, számmal jelölt sorok.
@@ -46,15 +46,26 @@ Csak a táblázatot a jobb alsó sarok + és − gombjával nagyíthatod, vagy C
 
 ## Megnyitás és mentés
 
-Megnyitható: Excel-munkafüzet (xlsx, xlsm, xltx, xltm) és szövegfájl (csv, tsv, txt). A fájlt az ablakra is ráhúzhatod.
+Megnyitható: Excel-munkafüzet (xlsx, xlsm, xltx, xltm, a bináris xlsb, és a régi xls, xlt) és szövegfájl (csv, tsv, txt). A fájlt az ablakra is ráhúzhatod.
 
 - **Mentés** (Ctrl+S): ugyanabba a fájlba. A program előbb visszaolvassa, amit írna, és csak akkor cseréli le a régit, ha minden cella egyezik.
 - **Mentés más néven** (F12): új névvel vagy új helyre, például ha az eredetit is meg akarod tartani.
 - **Az eredeti megőrzése:** mielőtt a program először felülír egy fájlt, félretesz belőle egy példányt. A mappáját a Beállítások „Megőrzött példányok mappája” gombja nyitja meg.
 - **Ha a gép leáll,** a következő indításkor a program felajánlja, amit még nem mentettél el. Ez csak segítség: a biztos a mentés.
 - **Amit a program nem ismer** egy Excel-fájlban, azt változatlanul benne hagyja. Ha valami mégis elveszne, mentés előtt szól.
+- **Régi Excel-fájl** (xls, az Excel 97–2003 formátuma): megnyílik, és szerkeszthető. Mentéskor új, xlsx-fájl készül belőle, a régi változatlanul megmarad. Amit nem lehet átvinni (például a diagramokat), azt a program megnyitáskor és mentés előtt is felsorolja.
+- **Bináris Excel-fájl** (xlsb): ugyanígy működik. Ebből szinte minden átjön, a diagramok, a kimutatások és a makrók is.
 
-Jelszóval védett fájlt és a régi xls formátumot nem tudja megnyitni.
+## Jelszó egy fájlra
+
+Ha egy fájlt csak te nyithatsz meg, vagy az, akinek elárulod a jelszót: „Menü”, „Jelszó beállítása”. Írd be a jelszót kétszer, és nyomd meg a „Beállítom és mentem” gombot.
+
+- **Az elfelejtett jelszót senki nem tudja visszaadni.** Írd fel, és tedd biztos helyre. Nélküle a fájl tartalma végleg elveszett.
+- **Jó jelszó:** hosszú, például három-négy szó egymás után. A kis- és nagybetű is számít. A „Mutasd, amit írok” láthatóvá teszi a betűket.
+- **Megnyitáskor** a program kéri a jelszót, és mentéskor ugyanazzal védi a fájlt. Az Excel is ezt a jelszót kéri, és az Excelben jelszóval védett fájl itt is megnyílik.
+- **Másik jelszó, vagy semmilyen:** ugyanitt, a „Kicserélem és mentem”, illetve a „Leveszem a jelszót és mentem” gombbal.
+- **A program másolatai is védettek:** a nem mentett munka és a megőrzött eredeti példány is ugyanezt a jelszót kapja.
+- **Amit nem véd:** a fájl korábbi, jelszó nélküli másolatait (egy levélben, egy pendrive-on, vagy a megőrzött példányok között), és a szövegfájlokat (csv, txt), mert azoknak nem lehet jelszavuk.
 
 ## Beírás a cellákba
 
@@ -157,6 +168,30 @@ Ezután a vevőt listából választod, a vevő adatlapján pedig ott vannak a s
 - **Összesítés** (Adatok fül): a leggyorsabb. Megmutatja, mennyi van kategóriánként, havonta vagy évente.
 - **Részösszeg:** a listában minden csoport alá összesítő sor kerül. Ha a lista nincs a csoportok szerint rendezve, a program előbb rendezi. A lap szélén lévő − és + jellel a csoportok be- és kicsukhatók.
 - **Kimutatás** (Beszúrás fül): egy hosszú listából rövid áttekintés. Megadod, mi szerint csoportosítson, mi legyen az oszlopokban, és mit számoljon. A panel alján azonnal látod, milyen lesz. Ha az adatok megváltoznak, a lap tetején a „Frissítés” gomb számolja újra.
+  - **Dátum és szám:** a dátum hetente, havonta, negyedévente vagy évente is csoportosítható, a sokféle szám pedig számközönként (például 0–999, 1000–1999).
+  - **Hogyan mutassa?** Ahogy van, az egésznek hány százaléka, sorról sorra gyűjtve, mennyivel több az előzőnél, vagy hányadik a sorban.
+  - **Mennyi látszódjon?** Kérheted csak a 3, 5, 10 vagy 20 legnagyobbat, vagy a legkisebbeket.
+  - **Hova kerüljön?** Új munkalapra, a lista mellé, vagy egy másik munkalapra.
+  - **Csoportok:** ha két dolog szerint bontod, a csoport neve melletti − gomb becsukja, a + kinyitja. Ugyanez a jobb gombbal is megy („Csoport becsukása”, „Minden csoport becsukása”), vagy a csoport nevén állva Alt+Shift+← és Alt+Shift+→. A számok ettől nem változnak.
+  - **Excelben készült kimutatás:** a különlegeseket is frissíti (számított mező, kézi csoport, értékhez kötött színek). Ha a panel nem tudja átrendezni, ezt kiírja. Amit nem ért, azt nem bántja, és megmondja, mi az.
+
+## Szeletelő és idősor
+
+A **szeletelő** nagy gombokat tesz a táblázat vagy a kimutatás mellé. Megnyomod a Piac feliratú gombot, és csak a piaci sorok látszanak.
+
+1. Kattints a táblázatba vagy a kimutatásba, és nyomd meg a „Szeletelő” gombot a Beszúrás fülön. Sima listából előbb táblázat kell (Ctrl+T).
+2. A panelen válaszd ki, melyik oszlop szerint szűrjön.
+3. A lapon megjelenik a szeletelő. Nyomd meg valamelyik gombját!
+
+- **Több egyszerre:** tartsd nyomva a Ctrl billentyűt, húzd végig az egeret a gombokon, vagy nyomd meg a szeletelő fejlécében a listás jelet („Több is választható”).
+- **Minden újra látszódjon:** a fejléc tölcsér jele, vagy a panelen a „Minden látszódjon” gomb.
+- **Halvány gomb:** annak a többi szűrő mellett most nincs adata.
+- **Arrébb tenni** a fejlécénél fogva lehet, méretezni a sarkánál. Dupla kattintásra a panelen átírható a felirata, a színe, és hogy hány gomb legyen egymás mellett.
+- **Több kimutatás egyszerre:** ha ugyanabból a listából több kimutatásod van, a panelen megjelölheted, melyiket szűrje. Egy kattintás mindegyiken látszik.
+
+Az **idősor** kimutatáshoz való, ha az oszlopban csak dátumok vannak: a panelen az „Idősor belőle” gomb készíti el. Nyomj meg egy hónapot, vagy húzd végig az egeret többön. Átállítható évre, negyedévre és napra is; a panelen a napok be is írhatók, a „Korábbi” és a „Későbbi” gomb pedig továbblép.
+
+Egér nélkül a panel ugyanezt tudja: ott az elemek jelölőnégyzetek. Az Excelben készült szeletelő és idősor itt is működik, és a Mátrixban készült az Excelben is.
 
 ## Diagramok és képek
 
@@ -208,6 +243,10 @@ A makró szerkesztőjének saját súgója van, minden parancshoz beszúrható p
 Ha egy fájlban Excelben írt makró van, a program szól róla. **Megnézni mindig veszélytelen:** magától egyik sem indul el.
 
 - A „Makrók megnézése” hétköznapi szavakkal elmondja, mit csinálna a makró, és kiemeli, ami gyanús.
+- Ha a makró írója saját ablakot is készített (UserForm), a listában kiválasztva látszik, hogyan néz ki. Alatta felsorolás mondja el, mi van rajta; amit kiválasztasz, azt a kép bekeretezi, és egy gomb a hozzá tartozó makróhoz visz. Ez csak kép, a gombjai itt nem működnek.
+- Az ilyen ablak a makró futtatásakor nyílik meg, és úgy használható, mint az Excelben: egérrel, vagy a Tab, a nyilak, az Enter és az Esc billentyűvel. A „Nagyobb” és a „Kisebb” gomb (nagyító) a méretét állítja.
+- A „Makró leállítása” mindig véget vet neki. Amit az ablakon addig elvégeztél, megmarad, és lépésenként visszavonható.
+- Nagyon nagy betűnél a „Kinézet”, „Elemek” és „Kód” gomb váltja, mi látszódjon.
 - A gyakori, csak a munkafüzetben dolgozó makrók itt is lefutnak. Az első indítás előtt a program minden makrónál megkérdezi, engeded-e; az engedély visszavonható.
 - Ami fájlhoz, másik programhoz vagy az internethez nyúlna, az el sem indul.
 
@@ -255,7 +294,7 @@ Ctrl+P. Az előnézet megmutatja, mi kerül a papírra. Választható a papír m
 | Ctrl+T | Táblázat |
 | Ctrl+Shift+L | Szűrő |
 | Alt+↓ | Választék vagy szűrő megnyitása |
-| Alt+Shift+→, Alt+Shift+← | Csoportosítás, megszüntetése |
+| Alt+Shift+→, Alt+Shift+← | Csoportosítás, megszüntetése; kimutatás csoportjának nevén: kinyitás, becsukás |
 | Alt+F1 | Diagram |
 | Shift+F2 | Jegyzet |
 | Ctrl+K | Hivatkozás |
@@ -295,10 +334,11 @@ A program több százezer soros fájlokat is megnyit; egy munkalapon legfeljebb 
 - **Nem enged menteni:** a fájl talán máshol is nyitva van. Mentsd el más néven.
 - **Elrontottad és el is mentetted:** a Beállítások „Megőrzött példányok mappája” gombja mögött lehet egy korábbi példány.
 - **Leállt a program:** indítsd el újra, felajánlja a nem mentett munkát.
+- **Nem jó a jelszó:** nézd meg, nincs-e bekapcsolva a Caps Lock, és milyen nyelvű a billentyűzet. A „Mutasd, amit írok” segít.
 
 ## Amit még nem tud
 
-- Jelszóval védett fájlt, régi xls-t és xlsb-t nem nyit meg.
+- Az Excel 95-nél nem újabb xls-t nem nyitja meg. Az újabb xls-ből a diagram, az alakzat és a kimutatás nem jön át (a kimutatás számai igen).
 - A ritkább diagramok helyén felirat áll; a fájlban megmaradnak.
 - Az Excel makróit nem szerkeszti, és csak a gyakori részüket futtatja.
 - Az Excel-beszélgetésekhez nem tud hozzászólni, csak megmutatja őket.

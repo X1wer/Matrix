@@ -107,7 +107,11 @@ public static class SafeFile
     /// Keeps a copy of a file as it is now, before the program writes over it for the first time. Only the newest copies
     /// stay (at most <paramref name="most"/>).
     /// </summary>
-    public static string? KeepOriginal(string path, string backupDir, int most = 40)
+    /// <param name="path">The file that is about to be written over.</param>
+    /// <param name="backupDir">Where the copies are.</param>
+    /// <param name="most">How many of them stay.</param>
+    /// <param name="password">The new file has this one; a copy without a password would give away what it is to protect, so it gets the same.</param>
+    public static string? KeepOriginal(string path, string backupDir, int most = 40, string? password = null)
     {
         try
         {
@@ -122,10 +126,11 @@ public static class SafeFile
             {
                 copy = Path.Combine(backupDir, $"{DateTime.Now:yyyy-MM-dd HH-mm-ss} ({i}) {Path.GetFileName(path)}");
             }
-            File.WriteAllBytes(copy, ReadAll(path));
-            foreach (var old in new DirectoryInfo(backupDir).GetFiles().OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(most))
+            var old = ReadAll(path);
+            File.WriteAllBytes(copy, password is null || ProtectedFile.IsOne(old) ? old : ProtectedFile.Make(old, password));
+            foreach (var one in new DirectoryInfo(backupDir).GetFiles().OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(most))
             {
-                old.Delete();
+                one.Delete();
             }
             return copy;
         }

@@ -129,6 +129,10 @@ public sealed partial class WorkbookViewModel
         if (!SheetsModule.Trusts(program.Digest))
         {
             var text = Loc.F("Vba_AskText", procedure.Name);
+            if (program.HasWindows)
+            {
+                text += "\n\n" + Loc.Get("VbaForm_Ask");
+            }
             if (Vba?.Verdict == VbaVerdict.Alarm)
             {
                 text += "\n\n" + Loc.Get("Vba_AskAlarm");
@@ -162,7 +166,7 @@ public sealed partial class WorkbookViewModel
         VbaRunner runner;
         try
         {
-            runner = new VbaRunner(Editor, program, _sheet, Place.Areas, new ScreenLayout(SheetView.Grid.Texts), active: Place.Active);
+            runner = new VbaRunner(Editor, program, _sheet, Place.Areas, Editor.Layout, active: Place.Active);
         }
         catch (EditRefusedException e)
         {
@@ -171,21 +175,59 @@ public sealed partial class WorkbookViewModel
         }
         VbaStoppedException? failed = null;
         bool finished = false, changed = false;
+        string? stillLoaded = null;
         _isPlaying = true;
         var isBroken = false;
+        // Only a macro with windows of its own needs a place for them.
+        var stage = program.HasWindows ? new FormStage(runner, name) : null;
+        _stage = stage;
         _interrupt = () =>
         {
             isBroken = true;
             runner.Cancel();
+            stage?.Wake();
         };
+        if (stage is not null)
+        {
+            stage.Rested += () => Rest(runner);
+        }
         try
         {
-            do
+            while (true)
             {
-                finished = await WorkAsync(runner, name);
+                // What was done on a window may have come to a question already.
+                finished = (runner.Question is not null || await WorkAsync(runner, name, stage)) && !isBroken;
+                if (!finished)
+                {
+                    break;
+                }
+                Shell.Cover = stage is not null && runner.Windows.Count > 0 ? stage : null;
+                if (runner.Question is not null)
+                {
+                    stage?.Forget();
+                    if (!(finished = await AnswerAsync(runner, name) && !isBroken))
+                    {
+                        break;
+                    }
+                }
+                else if (runner.IsListening && stage is not null)
+                {
+                    Rest(runner);
+                    if (!(finished = await stage.WaitAsync() && !isBroken))
+                    {
+                        break;
+                    }
+                    if (stage.Failed is { } stopped)
+                    {
+                        throw stopped;
+                    }
+                }
+                else
+                {
+                    break;
+                }
             }
-            while (finished && !isBroken && runner.Question is not null && (finished = await AnswerAsync(runner, name)) && !isBroken);
-            finished &= !isBroken;
+            stillLoaded = runner.StillLoaded;
             changed = finished && runner.Finish();
         }
         catch (VbaStoppedException e)
@@ -198,19 +240,23 @@ public sealed partial class WorkbookViewModel
             runner.Cancel();
             _isPlaying = false;
             _interrupt = null;
+            _stage = null;
+            Shell.Cover = null;
             CatchUp();
         }
         if (!finished || failed is not null)
         {
-            if (before.State == SheetState.Visible)
+            // What was done before the last thing the user did on a window is there to stay.
+            var hasKept = runner.HasKept;
+            if (before.State == SheetState.Visible && !hasKept)
             {
                 Show(before);
             }
             if (failed is null)
             {
-                Shell.ShowToast(Loc.Get("Macro_Stopped"));
+                Shell.ShowToast(Loc.Get(hasKept ? "VbaForm_Stopped" : "Macro_Stopped"));
             }
-            else if (await Shell.AskAsync(Loc.Get("Macro_FailedTitle"), Loc.F("Vba_FailedText", Explain(failed.Problem, program, failed.InnerException)), [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
+            else if (await Shell.AskAsync(Loc.Get("Macro_FailedTitle"), Loc.F(hasKept ? "VbaForm_FailedText" : "Vba_FailedText", Explain(failed.Problem, program, failed.InnerException)), [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
             {
                 ShowVba(failed.Problem.Module, failed.Problem.Line, failed.Problem.Start, failed.Problem.Length);
             }
@@ -219,19 +265,104 @@ public sealed partial class WorkbookViewModel
         Follow(runner);
         if (changed)
         {
-            GrowColumns([.. runner.Touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+            Grow(runner);
         }
-        Shell.ShowToast(changed ? Loc.F("Macro_Done", name) + " " + Loc.Get("Play_Undo") : Loc.F("Macro_Nothing", name));
+        // In Excel a window that was only hidden is still there the next time, with what was in it.
+        Shell.ShowToast((changed ? Loc.F("Macro_Done", name) + " " + Loc.Get("Play_Undo") : Loc.F("Macro_Nothing", name)) + (stillLoaded is null ? "" : " " + Loc.F("VbaForm_NotKept", stillLoaded)));
     }
 
-    /// <summary>Lets it work until it asks something or is over; false when the user has stopped it.</summary>
-    private async Task<bool> WorkAsync(VbaRunner runner, string name)
+    /// <summary>The place where the windows of the running macro are shown; null when there is none.</summary>
+    internal FormStage? Stage => _stage;
+
+    private FormStage? _stage;
+
+    /// <summary>Numbers that have come into the cells have to fit.</summary>
+    private void Grow(VbaRunner runner)
+    {
+        if (runner.TakeTouched() is { Count: > 0 } touched)
+        {
+            GrowColumns([.. touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+        }
+    }
+
+    /// <summary>It is up to the user what happens next on a window of the macro: the sheet behind it shows what there is.</summary>
+    private void Rest(VbaRunner runner)
+    {
+        Follow(runner);
+        if (runner.HasJustKept)
+        {
+            Grow(runner);
+            CatchUp();
+        }
+    }
+
+    /// <summary>With a window of the macro in front nothing lies over that: it shows itself how far it is.</summary>
+    private async Task<bool> WorkOnStageAsync(VbaRunner runner, FormStage stage)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null && !runner.IsListening && runner.Windows.Count > 0)
+            {
+                stage.Sync();
+                stage.IsWorking = clock.ElapsedMilliseconds > 700;
+                if (runner.IsPausing)
+                {
+                    stage.Repeat();
+                }
+                CatchUp();
+                // Drawing and input go before this; with "DoEvents" what is pressed meanwhile counts, too.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                if (stage.IsStopped || runner.IsOver)
+                {
+                    return false;
+                }
+            }
+            stage.Sync();
+            return true;
+        }
+        finally
+        {
+            stage.IsWorking = false;
+        }
+    }
+
+    /// <summary>Lets it work until it asks something, waits for the user on one of its windows, or is over; false when the user has stopped it.</summary>
+    private async Task<bool> WorkAsync(VbaRunner runner, string name, FormStage? stage)
+    {
+        while (true)
+        {
+            var hasWindows = runner.Windows.Count > 0;
+            if (stage is not null)
+            {
+                Shell.Cover = hasWindows ? stage : null;
+            }
+            if (!await (hasWindows && stage is not null ? WorkOnStageAsync(runner, stage) : WorkAloneAsync(runner, name)))
+            {
+                return false;
+            }
+            if (runner.Question is not null || runner.Windows.Count > 0 == hasWindows || stage is null)
+            {
+                break;
+            }
+            // A window was opened, or the last one closed: the rest is done in the other way.
+            if (runner.IsListening)
+            {
+                Shell.Cover = stage;
+                stage.Sync();
+                break;
+            }
+        }
+        return true;
+    }
+
+    private async Task<bool> WorkAloneAsync(VbaRunner runner, string name)
     {
         var cursor = Mouse.OverrideCursor;
         Mouse.OverrideCursor = Cursors.AppStarting;
         try
         {
-            return await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null, () => runner.Status is { Length: > 0 } status ? Loc.F("Macro_Busy", name) + "\n" + status : Loc.F("Macro_Busy", name), CatchUp);
+            return await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null && runner.Windows.Count == 0, () => runner.Status is { Length: > 0 } status ? Loc.F("Macro_Busy", name) + "\n" + status : Loc.F("Macro_Busy", name), CatchUp);
         }
         finally
         {

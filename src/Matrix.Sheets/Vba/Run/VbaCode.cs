@@ -19,6 +19,9 @@ internal enum VbaOp : byte
     /// <summary>A value on the stack becomes a variable of its own, for a procedure.</summary>
     MakeBox,
 
+    /// <summary>What was worked out first in this statement comes to the top: the value, once it is known where it goes.</summary>
+    Fetch,
+
     /// <summary>x = value. With Data the value is copied, when it is an array.</summary>
     Store,
 
@@ -52,8 +55,38 @@ internal enum VbaOp : byte
     /// <summary>A procedure of the macros: number A, with B values.</summary>
     Call,
 
+    /// <summary>A member of a class of the macros, with A values; Data: a <see cref="VbaAsked"/>.</summary>
+    Ask,
+
     /// <summary>The end of a procedure; what a function gives is in its first variable.</summary>
     Return,
+
+    /// <summary>The thing of the class the procedure is working for.</summary>
+    Me,
+
+    /// <summary>Value number A of several under one name.</summary>
+    Field,
+
+    /// <summary>The place of it.</summary>
+    FieldBox,
+
+    /// <summary>Puts something into it; B: 1 for a thing.</summary>
+    PutField,
+
+    /// <summary>Remembers what is on the stack in variable A, as it is: for "With".</summary>
+    Keep,
+
+    /// <summary>To A, and back again with <see cref="Back"/>.</summary>
+    GoSub, Back,
+
+    /// <summary>A number says which of the A jumps behind it is taken; B: 1 when it comes back behind them.</summary>
+    Choose,
+
+    /// <summary>Data is the name of what happened, with A values; then everybody who hears it, one after the other.</summary>
+    Tell, TellNext,
+
+    /// <summary>An error with the number on the stack.</summary>
+    Throw,
 
     Calculate, Compare, Like, Is, Logic, Not, Negate, TypeTest,
 
@@ -73,13 +106,16 @@ internal enum VbaOp : byte
 
     EachStart, EachNext,
 
-    /// <summary>Makes a new thing of the kind Data.</summary>
+    /// <summary>Makes a new thing of the class Data.</summary>
     New,
 
     ReDim, Erase, OnError, Resume,
 
     /// <summary>All of it is over.</summary>
     End,
+
+    /// <summary>"DoEvents": whoever shows the windows has a turn.</summary>
+    Yield,
 
     /// <summary>Sheet with the name in the project of macros (Data).</summary>
     Sheet,
@@ -94,18 +130,31 @@ internal readonly record struct VbaCode(VbaOp Op, int A = 0, int B = 0, object? 
 internal readonly record struct VbaPlace(VbaSpot At, int From, int Next);
 
 /// <summary>A variable of a procedure, as it is made each time the procedure begins.</summary>
-/// <param name="Type">What it holds.</param>
-/// <param name="ClassName">For things: which.</param>
+/// <param name="Kind">What it holds.</param>
 /// <param name="Bounds">For arrays: their size; empty for one that gets it later.</param>
-/// <param name="IsNew">It is a new collection from the beginning.</param>
-internal sealed record VbaSlot(VbaType Type, string? ClassName = null, (int Low, int High)[]? Bounds = null, bool IsNew = false)
+/// <param name="IsNew">There is always something in it: a new one is made whenever it is used and empty.</param>
+internal sealed record VbaSlot(VbaKind Kind, (int Low, int High)[]? Bounds = null, bool IsNew = false)
 {
-    public VbaBox Make() => new(Type, ClassName)
+    public VbaType Type => Kind.Type;
+
+    /// <summary>For a variable of a class: which one it is in the text. They go in this order, although only those that are used have a number.</summary>
+    public int Rank { get; init; }
+
+    /// <summary>It is the thing the name of a class or of a window stands for; a window that is unloaded leaves it empty.</summary>
+    public bool IsStanding { get; init; }
+
+    /// <summary>For one "WithEvents": the procedures that hear, by the names of what happens.</summary>
+    public Dictionary<string, int>? Hears { get; init; }
+
+    public VbaBox Make(VbaInstance? owner = null)
     {
-        IsArray = Bounds is not null,
-        Value = Bounds is not null ? new VbaArray(Type, Bounds, ClassName, Bounds.Length > 0) : IsNew ? new VbaCollection() : VbaConvert.Default(Type),
-    };
+        var first = Bounds is not null ? new VbaArray(Kind, Bounds, Bounds.Length > 0) : Kind.Empty();
+        return Hears is { } hears ? new VbaEar(Kind, owner, hears) { Value = first } : new VbaBox(Kind) { IsArray = Bounds is not null, NewOf = IsNew ? Kind.Class : null, Value = first };
+    }
 }
+
+/// <summary>What a procedure is given, for calls that only find it while the macro runs.</summary>
+internal sealed record VbaGiven(string Name, VbaSlot Slot, bool ByVal, bool Optional, bool Rest, object? Default);
 
 /// <summary>A procedure that can be run.</summary>
 internal sealed class VbaRoutineCode
@@ -132,6 +181,11 @@ internal sealed class VbaRoutineCode
 
     /// <summary>The number of the variable with the result; -1 when it gives none.</summary>
     public int Result { get; set; } = -1;
+
+    /// <summary>The class it belongs to; null for those of ordinary modules.</summary>
+    public VbaUserClass? Class { get; init; }
+
+    public VbaGiven[] Given { get; set; } = [];
 }
 
 /// <summary>A reason why a macro does not start.</summary>

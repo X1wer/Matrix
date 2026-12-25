@@ -278,6 +278,7 @@ public sealed partial class SheetGrid : FrameworkElement
             dc.PushClip(new RectangleGeometry(p.Clip));
             _drawer.Draw(dc, p);
             DrawFilterButtons(dc, p);
+            DrawFoldButtons(dc, p);
             DrawNoteMarks(dc, p);
             _drawer.DrawPictures(dc, p, pictures, PressedButton);
             dc.Pop();
@@ -309,6 +310,37 @@ public sealed partial class SheetGrid : FrameworkElement
                     DrawFilterButton(dc, FilterButton(strip, _cols[j]), Matrix.Sheets.Editing.Editor.HasCondition(f.Filter, _cols[j].Index - f.Area.Col1));
                 }
             }
+        }
+    }
+
+    /// <summary>Beside the name of each group of a pivot table: a button that folds away what belongs to it.</summary>
+    private void DrawFoldButtons(DrawingContext dc, Pane p)
+    {
+        foreach (var t in Sheet.Pivots.All.Where(t => t.IsUnderstood))
+        {
+            for (var i = p.Rows; i < p.Rows + p.RowCount; i++)
+            {
+                for (var j = p.Cols; j < p.Cols + p.ColCount; j++)
+                {
+                    if (t.Body.Contains(_rows[i].Index, _cols[j].Index) && _vm!.PivotFoldAt(_rows[i].Index, _cols[j].Index) is { } fold)
+                    {
+                        DrawFoldButton(dc, FilterButton(_rows[i], _cols[j]), fold.Folded);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void DrawFoldButton(DrawingContext dc, Rect r, bool folded)
+    {
+        dc.DrawRoundedRectangle(Appearance.Brush("MxHeadBrush"), new Pen(Appearance.Brush("MxBorderBrush"), 1), r, 3, 3);
+        var pen = new Pen(Appearance.Brush("MxHeadTextBrush"), Math.Max(1.5, r.Width * 0.11));
+        var middle = new Point(r.Left + (r.Width / 2), r.Top + (r.Height / 2));
+        var half = r.Width * 0.28;
+        dc.DrawLine(pen, new Point(middle.X - half, middle.Y), new Point(middle.X + half, middle.Y));
+        if (folded)
+        {
+            dc.DrawLine(pen, new Point(middle.X, middle.Y - half), new Point(middle.X, middle.Y + half));
         }
     }
 

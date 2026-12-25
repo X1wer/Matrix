@@ -78,6 +78,9 @@
     <!-- The page -->
     <ContentControl x:Name="PageHost" Grid.Row="1" Content="{Binding Page}" Focusable="False" IsTabStop="False" />
 
+    <!-- What lies over the document: a window of a macro -->
+    <ContentControl x:Name="CoverHost" Grid.RowSpan="2" Content="{Binding Cover}" Focusable="False" IsTabStop="False" Visibility="{Binding IsCovered, Converter={StaticResource VisibleWhen}}" />
+
     <!-- Short messages -->
     <Border Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="20,0,20,90" Padding="22,14" CornerRadius="12"
             Background="{DynamicResource MxTextBrush}" MaxWidth="820" IsHitTestVisible="False" Visibility="{Binding Toast, Converter={StaticResource VisibleWhen}}">
@@ -105,6 +108,10 @@
             <TextBlock Style="{StaticResource Body}" Text="{Binding Text}" Margin="0,0,0,18" FontSize="19" LineHeight="28" />
             <TextBlock x:Name="DialogWrong" Style="{StaticResource Body}" Text="{Binding Wrong}" Margin="0,0,0,12" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource MxCriticalBrush}" Visibility="{Binding Wrong, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Assertive" />
             <TextBox x:Name="DialogField" Style="{StaticResource Field}" Text="{Binding Field, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="52" FontSize="20" Margin="4,0,4,18" Visibility="{Binding HasField, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding Text}" />
+            <StackPanel Margin="4,0,4,14" Visibility="{Binding HasSecret, Converter={StaticResource VisibleWhen}}">
+              <s:SecretField x:Name="DialogSecret" Label="{Binding Text}" Text="{Binding Field}" IsShown="{Binding IsChecked, ElementName=DialogShow}" />
+              <CheckBox x:Name="DialogShow" Style="{StaticResource ChoiceCheck}" Margin="0,12,0,0"><TextBlock Text="{l:T Password_Show}" TextWrapping="Wrap" /></CheckBox>
+            </StackPanel>
             <ItemsControl x:Name="DialogChoices" ItemsSource="{Binding Choices}" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

@@ -99,6 +99,11 @@ public sealed class Workbook
             ?? forms.FirstOrDefault(f => f.Id > 0 && f.Id == table.Id && FindTable(f.Table) is null && f.Fields.Any(x => table.ColumnIndex(x.Column) >= 0));
     }
 
+    private Slicers.BookSlicers? _slicers;
+
+    /// <summary>The slicers and timelines on the sheets.</summary>
+    public Slicers.BookSlicers Slicers => _slicers is { } s && ReferenceEquals(s.Package, Package) && s.SheetParts.SequenceEqual(Sheets.Select(x => x.Part)) ? s : _slicers = new Slicers.BookSlicers(this);
+
     /// <summary>How the tables hang together, and what is asked of their columns.</summary>
     public Relations Relations { get; }
 
@@ -110,6 +115,18 @@ public sealed class Workbook
 
     /// <summary>Things the file holds that are kept, but not shown or not calculated.</summary>
     public IReadOnlyList<string> Notices { get; internal set; } = [];
+
+    /// <summary>It was read from a file of a kind that is never written (from before 2007, or a binary one): it can only be saved as a new one.</summary>
+    public bool IsOld { get; internal set; }
+
+    /// <summary>That file was a binary workbook (.xlsb).</summary>
+    public bool IsBinary { get; internal set; }
+
+    /// <summary>What such a file has and this workbook has not, as the ends of the keys of its texts ("Old_…").</summary>
+    public IReadOnlyList<string> Lost { get; internal set; } = [];
+
+    /// <summary>How many of its formulas are here only as their last results.</summary>
+    public int LostFormulas { get; internal set; }
 
     // ---- Finding ----
 
@@ -382,6 +399,10 @@ public sealed class Workbook
         {
             return;
         }
+        if (old.Hidden != props.Hidden || old.Height != props.Height)
+        {
+            SizesChanging?.Invoke(sheet);
+        }
         if (History.Last is RowChanges last && last.IsOf(sheet))
         {
             last.Do(row, old, props);
@@ -449,8 +470,12 @@ public sealed class Workbook
         SetColumns(sheet, joined);
     }
 
+    /// <summary>Told before a row or a column of a sheet gets another size, or is hidden or shown.</summary>
+    internal Action<Sheet>? SizesChanging { get; set; }
+
     internal void SetColumns(Sheet sheet, IReadOnlyList<ColSpan> columns)
     {
+        SizesChanging?.Invoke(sheet);
         var old = sheet.Columns;
         void Set(IReadOnlyList<ColSpan> c)
         {

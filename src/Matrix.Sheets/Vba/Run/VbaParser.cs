@@ -177,7 +177,7 @@ internal sealed partial class VbaParser
     };
 
     /// <summary>What comes after "As".</summary>
-    private (VbaType Type, string? ClassName, string? Unknown, bool IsNew) TypeName()
+    private (VbaType Type, string? Said, bool IsNew, VbaExpr? Length) TypeName()
     {
         var isNew = Take("new");
         if (Here is not { Kind: VbaTokenKind.Word or VbaTokenKind.Bracket } t)
@@ -195,10 +195,11 @@ internal sealed partial class VbaParser
             name += "." + more.Text;
             _i++;
         }
+        VbaExpr? length = null;
         if (Take('*'))
         {
-            // String * 10: always as long.
-            throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.unsupported", "String * …");
+            // String * 10: a number, or the name of one.
+            length = t.Is("string") && Here is { Kind: VbaTokenKind.Number or VbaTokenKind.Word } ? Primary() : throw Bad();
         }
         VbaType? plain = name.ToLowerInvariant() switch
         {
@@ -218,16 +219,16 @@ internal sealed partial class VbaParser
         };
         if (plain is { } p)
         {
-            return isNew ? throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.unsupported", "New " + name) : (p, null, null, false);
+            return isNew ? throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.unsupported", "New " + name) : (p, null, false, length);
         }
-        var known = VbaClasses.Find(name);
-        return (VbaType.Object, known?.Name, known is null ? name : null, isNew);
+        return (VbaType.Object, name, isNew, null);
     }
 
     /// <summary>One variable of a "Dim": its name, its size, its type.</summary>
-    private VbaVariable Declared()
+    /// <param name="isField">Inside of a "Type" words of the language can be names as well.</param>
+    private VbaVariable Declared(bool isField = false)
     {
-        var (name, at, type) = OwnName();
+        var (name, at, type) = isField && Here is { Kind: VbaTokenKind.Word } word && Reserved.Contains(word.Text) ? Plainly(word) : OwnName();
         List<(VbaExpr?, VbaExpr)>? bounds = null;
         if (Take('('))
         {
@@ -244,10 +245,16 @@ internal sealed partial class VbaParser
         }
         if (Take("as"))
         {
-            var (of, className, unknown, isNew) = TypeName();
-            return new VbaVariable(at, name, of, className, bounds) { Unknown = unknown, IsNew = isNew };
+            var (of, said, isNew, length) = TypeName();
+            return new VbaVariable(at, name, of, said, bounds) { IsNew = isNew, Length = length, HasType = true };
         }
-        return new VbaVariable(at, name, type ?? VbaType.Variant, null, bounds);
+        return new VbaVariable(at, name, type ?? VbaType.Variant, null, bounds) { HasType = type is not null };
+    }
+
+    private (string, VbaSpot, VbaType?) Plainly(VbaToken t)
+    {
+        _i++;
+        return (t.Text, VbaSpot.Of(t), null);
     }
 
     // ---- Expressions ----
@@ -387,16 +394,15 @@ internal sealed partial class VbaParser
                         return new VbaLiteral(at, VbaObject.Nothing);
                     case "new":
                         _i++;
-                        var name = Here is { Kind: VbaTokenKind.Word } c ? c : throw Bad();
-                        var (_, className, unknown, _) = TypeName();
-                        return new VbaNew(VbaSpot.Of(name), className ?? unknown ?? name.Text);
+                        var name = Here is { Kind: VbaTokenKind.Word or VbaTokenKind.Bracket } c ? c : throw Bad();
+                        return new VbaNew(VbaSpot.Of(name), TypeName().Said ?? name.Text);
                     case "typeof":
                         _i++;
                         var of = Postfix(Word());
                         Expect("is");
                         var type = Here is { } n ? VbaSpot.Of(n) : throw Bad();
-                        var (plain, wanted, other, _) = TypeName();
-                        return new VbaTypeTest(type, of, wanted ?? other ?? plain.ToString());
+                        var (plain, wanted, _, _) = TypeName();
+                        return new VbaTypeTest(type, of, wanted ?? plain.ToString());
                     case "addressof":
                         throw new VbaSyntaxException(at, "macro.vba.outside", "AddressOf");
                 }
@@ -482,9 +488,11 @@ internal sealed partial class VbaParser
                 made = new VbaApply(made.At, made, Arguments(')'));
                 Expect(')');
             }
-            else if (t.IsSign('!') && !IsApart(t))
+            else if (t.IsSign('!') && !IsApart(t) && _i + 1 < _t.Count && _t[_i + 1] is { Kind: VbaTokenKind.Word or VbaTokenKind.Bracket } key)
             {
-                throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.unsupported", "!");
+                // x!name is x("name").
+                _i += 2;
+                made = new VbaApply(made.At, made, [new VbaArg(null, new VbaLiteral(VbaSpot.Of(key), key.Text))]);
             }
             else
             {

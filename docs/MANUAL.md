@@ -24,7 +24,7 @@ Next time you find it on the start page under “Recent files”, one click away
 
 ## The parts of the screen
 
-- **The bar at the top:** on the left the “Menu” (new spreadsheet, open, save as, print, help, settings), on the right undo, redo, save and help (the question mark).
+- **The bar at the top:** on the left the “Menu” (new spreadsheet, open, save as, print, password, help, settings), on the right undo, redo, save and help (the question mark).
 - **Tabs:** Home, Insert, Formulas, Data, View, Automate. Each has other buttons under it. A click on the open tab folds the buttons away, which leaves more room for the sheet.
 - **Address box and formula bar:** on the left stands which cell you are in (B3, for example), beside it what the cell holds. You can type into the address box where to go: `D200`, or the name of a named cell.
 - **The sheet:** columns with letters, rows with numbers.
@@ -46,15 +46,26 @@ The sheet alone can be enlarged with the + and − buttons at the bottom right, 
 
 ## Opening and saving
 
-What can be opened: Excel workbooks (xlsx, xlsm, xltx, xltm) and text files (csv, tsv, txt). You can also drop a file on the window.
+What can be opened: Excel workbooks (xlsx, xlsm, xltx, xltm, the binary xlsb, and the old xls, xlt) and text files (csv, tsv, txt). You can also drop a file on the window.
 
 - **Save** (Ctrl+S): into the same file. The program first reads back what it is about to write, and replaces the old file only when every cell agrees.
 - **Save as** (F12): with a new name or in a new place, for example when you want to keep the original.
 - **Keeping the original:** before the program first writes over a file, it puts a copy of it by. The “Folder of the kept copies” button in the Settings opens their folder.
 - **If the computer stops,** the program offers at its next start what you had not saved. This is only a help: saving is what is safe.
 - **What the program does not know** in an Excel file, it leaves in it unchanged. If something would be lost after all, it says so before saving.
+- **An old Excel file** (xls, the format of Excel 97–2003): it opens and can be edited. Saving makes a new xlsx file of it, and the old one stays as it is. What cannot be taken along (charts, for example) is listed when the file is opened, and again before it is saved.
+- **A binary Excel file** (xlsb): it works the same way. Nearly everything in it comes along, charts, pivot tables and macros too.
 
-It cannot open files with a password, nor the old xls format.
+## A password for a file
+
+When only you may open a file, or those you tell the password: “Menu”, “Set a password”. Type the password twice, and press “Set it and save”.
+
+- **Nobody can give back a forgotten password.** Write it down, and keep it in a safe place. Without it the content of the file is lost for good.
+- **A good password** is long, for example three or four words in a row. Capital and small letters matter. “Show what I type” makes the letters visible.
+- **When the file is opened,** the program asks for the password, and saving protects the file with the same one. Excel asks for this password, too, and a file protected in Excel opens here as well.
+- **Another password, or none:** in the same place, with “Change it and save” or “Remove the password and save”.
+- **The copies of the program are protected, too:** unsaved work and the original that is put by get the same password.
+- **What it does not protect:** earlier copies of the file without a password (in a mail, on a USB stick, or among the kept copies), and text files (csv, txt), for those cannot have one.
 
 ## Typing into cells
 
@@ -157,6 +168,30 @@ From then on you choose the customer from a list, and the form of the customer s
 - **Totals** (Data tab): the quickest one. It shows how much there is in each category, month or year.
 - **Subtotals:** a row with the total gets under every group of the list. If the list is not sorted by the groups, the program sorts it first. With the − and + signs at the edge of the sheet the groups fold up and out.
 - **Pivot table** (Insert tab): a short overview of a long list. You say what to group by, what goes into the columns, and what to work out. At the bottom of the panel you see at once what it will be like. When the data change, the “Refresh” button at the top of the sheet works it out again.
+  - **Dates and numbers:** dates can be grouped by week, month, quarter or year, and a column of many different numbers in ranges (0–999, 1000–1999, for example).
+  - **How to show it:** as it is, as a percentage of everything, added up from line to line, how much more than the one before, or its rank.
+  - **How many to show:** ask for the 3, 5, 10 or 20 largest only, or for the smallest ones.
+  - **Where to put it:** on a new sheet, beside the list, or on another sheet.
+  - **Groups:** when you split by two things, the − button beside the name of a group folds it away, and + shows it again. The right button does the same (“Fold this group away”, “Fold all groups away”), and so do Alt+Shift+← and Alt+Shift+→ on the name of the group. The numbers do not change.
+  - **A pivot table made in Excel:** special ones are refreshed, too (calculated fields, groups made by hand, colours by value). When the panel cannot rearrange one, it says so. What it does not understand it leaves alone, and tells you what that is.
+
+## Slicers and timelines
+
+A **slicer** puts large buttons beside a table or a pivot table. Press the button that says Market, and only the rows of the market are shown.
+
+1. Click into the table or the pivot table, and press the “Slicer” button on the Insert tab. A plain list has to become a table first (Ctrl+T).
+2. In the panel choose the column it should go by.
+3. The slicer appears on the sheet. Press one of its buttons.
+
+- **Several at once:** hold the Ctrl key, draw the mouse over the buttons, or press the sign with the list in the heading of the slicer (“Choose several”).
+- **Everything again:** the funnel in the heading, or the “Show everything” button in the panel.
+- **A pale button:** there is no data for it at the moment, because of the other filters.
+- **It is moved** by its heading and sized at its corner. After a double click its heading, its colour and the number of buttons beside each other can be changed in the panel.
+- **Several pivot tables at once:** if you have more than one pivot table of the same list, mark in the panel which of them it should filter. One click then changes all of them.
+
+A **timeline** is for pivot tables, when there is nothing but dates in the column: the “Timeline for it” button in the panel makes one. Press a month, or draw the mouse over several. It can be set to years, quarters and days as well; in the panel the days can be typed in, and the “Earlier” and “Later” buttons go on from there.
+
+Without a mouse the panel does the same: there the entries are check boxes. Slicers and timelines made in Excel work here, and those made in Mátrix work in Excel.
 
 ## Charts and pictures
 
@@ -208,6 +243,10 @@ The macro editor has its own help, with an example to insert for every command (
 When there is a macro in a file that was written in Excel, the program tells you. **Looking at it is always safe:** none of them starts by itself.
 
 - “Look at the macros” tells in everyday words what the macro would do, and points out what is suspicious.
+- When the author of the macros has made a window as well (a UserForm), choosing it in the list shows how it looks. A list below tells what is on it; what you choose there gets a frame in the picture, and a button leads to its macro. It is only a picture, its buttons do nothing here.
+- Such a window opens when the macro runs, and is used as in Excel: with the mouse, or with Tab, the arrows, Enter and Esc. The buttons “Larger” and “Smaller” (magnifying glasses) change its size.
+- “Stop the macro” always puts an end to it. What you have done on the window until then stays, and can be undone step by step.
+- With very large letters the buttons “Look”, “Elements” and “Code” change what is seen.
 - The usual macros that work only within the workbook run here, too. Before the first start the program asks for every macro whether you allow it; the permission can be taken back.
 - What would reach for a file, another program or the internet does not even start.
 
@@ -255,7 +294,7 @@ Ctrl+P. The preview shows what gets onto the paper. You can choose the size of t
 | Ctrl+T | Table |
 | Ctrl+Shift+L | Filter |
 | Alt+↓ | Open the list or the filter |
-| Alt+Shift+→, Alt+Shift+← | Group, ungroup |
+| Alt+Shift+→, Alt+Shift+← | Group, ungroup; on the name of a group of a pivot table: open it, fold it away |
 | Alt+F1 | Chart |
 | Shift+F2 | Note |
 | Ctrl+K | Link |
@@ -295,10 +334,11 @@ The program opens files with several hundred thousand rows, too; a sheet can hol
 - **It does not let you save:** the file may be open elsewhere, too. Save it with another name.
 - **You spoiled it and saved it as well:** behind the “Folder of the kept copies” button in the Settings there may be an earlier copy.
 - **The program has stopped:** start it again, it offers the work that was not saved.
+- **The password is not accepted:** look whether Caps Lock is on, and which language the keyboard has. “Show what I type” helps.
 
 ## What it cannot do yet
 
-- It does not open files with a password, old xls files and xlsb files.
+- It does not open xls files of Excel 95 or earlier. From a newer xls file charts, shapes and pivot tables do not come along (the numbers of a pivot table do).
 - In place of the rarer kinds of charts there is a caption; they stay in the file.
 - It does not edit the macros of Excel, and runs only the usual part of them.
 - It cannot add to the conversations of Excel, only show them.

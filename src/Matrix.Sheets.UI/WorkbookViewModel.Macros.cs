@@ -238,14 +238,16 @@ public sealed partial class WorkbookViewModel
     // ---- Playing ----
 
     /// <summary>What the steps have to know of the screen.</summary>
-    private sealed class ScreenLayout(TextMaker texts) : ILayout
+    private sealed class ScreenLayout(Func<TextMaker> texts) : ILayout
     {
-        public double? BestWidth(Sheet sheet, int col) => new Metrics(sheet, 1, 1, texts).BestWidth(col, 0, sheet.UsedArea.Row2);
+        public (double X, double Y) SizeOf(Sheet sheet, Drawing drawing) => new DrawingRoom(new Metrics(sheet, 1, 1, texts())).RectOf(drawing) is var r ? (r.Width * 9525, r.Height * 9525) : default;
+
+        public double? BestWidth(Sheet sheet, int col) => new Metrics(sheet, 1, 1, texts()).BestWidth(col, 0, sheet.UsedArea.Row2);
 
         public DrawingPlace Place(Sheet sheet, DrawingPlace place)
         {
             const double Emu = 9525;
-            var room = new DrawingRoom(new Metrics(sheet, 1, 1, texts));
+            var room = new DrawingRoom(new Metrics(sheet, 1, 1, texts()));
             return room.PlaceOf(new Rect(room.At(place.From.Row, place.From.Col) + new Vector(place.FromOffset.X / Emu, place.FromOffset.Y / Emu), new Size(place.Size.X / Emu, place.Size.Y / Emu)));
         }
     }
@@ -303,7 +305,7 @@ public sealed partial class WorkbookViewModel
         Player player;
         try
         {
-            player = new Player(Editor, recording, _sheet, Place.Active, new ScreenLayout(SheetView.Grid.Texts));
+            player = new Player(Editor, recording, _sheet, Place.Active, Editor.Layout);
         }
         catch (EditRefusedException e)
         {

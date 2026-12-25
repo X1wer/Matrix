@@ -39,6 +39,8 @@ public sealed class OoxmlPackage
     private readonly List<string> _order = [];
     private readonly Dictionary<string, PartContent> _parts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<PartRel>> _rels = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The same by their ids, for parts with very many of them.</summary>
+    private readonly Dictionary<string, Dictionary<string, PartRel>> _relsById = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _changedRels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _defaults = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _overrides = new(StringComparer.OrdinalIgnoreCase);
@@ -69,9 +71,9 @@ public sealed class OoxmlPackage
         if (file.Length >= 8 && file[0] == 0xD0 && file[1] == 0xCF && file[2] == 0x11 && file[3] == 0xE0)
         {
             // Old Office files and password-protected new ones are both OLE compound files; the protected ones hold a
-            // stream called "EncryptedPackage" (UTF-16 in the directory).
+            // stream called "EncryptedPackage" (UTF-16 in the directory). An old workbook does not come here (OldWorkbook reads it).
             var mark = Encoding.Unicode.GetBytes("EncryptedPackage");
-            throw new FileOpenException(file.AsSpan().IndexOf(mark) >= 0 ? OpenProblem.Encrypted : OpenProblem.OldFormat, "OLE compound file");
+            throw new FileOpenException(file.AsSpan().IndexOf(mark) >= 0 ? OpenProblem.Encrypted : OpenProblem.NotKnown, "OLE compound file");
         }
         if (file.Length < 4 || file[0] != 'P' || file[1] != 'K')
         {
@@ -271,6 +273,7 @@ public sealed class OoxmlPackage
             foreach (var known in _rels.Keys.Where(k => string.Equals(RelsPart(k), part, StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _rels.Remove(known);
+                _relsById.Remove(known);
                 _changedRels.Remove(known);
             }
         }
@@ -346,6 +349,7 @@ public sealed class OoxmlPackage
             _order.RemoveAll(n => string.Equals(n, rels, StringComparison.OrdinalIgnoreCase));
         }
         _rels.Remove(part);
+        _relsById.Remove(part);
         _changedRels.Remove(part);
         if (_overrides.Remove(part))
         {
@@ -415,7 +419,28 @@ public sealed class OoxmlPackage
         return list;
     }
 
-    public PartRel? Rel(string part, string? id) => id is null ? null : Rels(part).FirstOrDefault(r => r.Id == id);
+    public PartRel? Rel(string part, string? id)
+    {
+        if (id is null)
+        {
+            return null;
+        }
+        part = Clean(part);
+        return RelList(part) is { Count: < 50 } few ? few.Find(r => r.Id == id) : ById(part).GetValueOrDefault(id);
+    }
+
+    private Dictionary<string, PartRel> ById(string part)
+    {
+        if (!_relsById.TryGetValue(part, out var all))
+        {
+            _relsById[part] = all = [];
+            foreach (var r in RelList(part))
+            {
+                all.TryAdd(r.Id, r);
+            }
+        }
+        return all;
+    }
 
     public PartRel? RelOfKind(string part, string kind) => Rels(part).FirstOrDefault(r => r.Kind == kind && !r.External);
 
@@ -423,14 +448,27 @@ public sealed class OoxmlPackage
     {
         part = Clean(part);
         var list = RelList(part);
-        var n = 1;
-        while (list.Exists(r => r.Id == "rId" + n))
+        // A sheet may have tens of thousands of links. Nearly always the number after the last one is free.
+        var known = ById(part);
+        var n = list.Count;
+        string id;
+        do
         {
-            n++;
+            id = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rId{++n}");
         }
-        list.Add(new PartRel("rId" + n, type, external ? target : Clean(target), external));
+        while (known.ContainsKey(id));
+        list.Add(known[id] = new PartRel(id, type, external ? target : Clean(target), external));
         _changedRels.Add(part);
-        return "rId" + n;
+        return id;
+    }
+
+    /// <summary>Gives a part these relationships instead of those it has, with the ids they come with.</summary>
+    public void SetRels(string part, IEnumerable<PartRel> rels)
+    {
+        part = Clean(part);
+        _rels[part] = [.. rels];
+        _relsById.Remove(part);
+        _changedRels.Add(part);
     }
 
     public void RemoveRel(string part, string id)
@@ -438,6 +476,7 @@ public sealed class OoxmlPackage
         part = Clean(part);
         if (RelList(part).RemoveAll(r => r.Id == id) > 0)
         {
+            _relsById.Remove(part);
             _changedRels.Add(part);
         }
     }

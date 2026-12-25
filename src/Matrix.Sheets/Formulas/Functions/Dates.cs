@@ -18,11 +18,13 @@ public static partial class FunctionTable
             var y = I(a, 0);
             // Excel's oldest habit: DATE(108;1;2) is in 2008.
             y += y is >= 0 and < 1900 ? e.Book.Date1904 && y < 1904 ? 1904 : 1900 : 0;
-            return y > 9999 || Serial.From(y, I(a, 1), I(a, 2)) is not { } s || Out(e, s) < 0 ? ErrorCode.Num : Out(e, s);
+            // It counts with small numbers: later days are all the 32767th, and so many months are too many.
+            var (month, day) = (Down(a, 1), Down(a, 2) is >= short.MinValue and <= short.MaxValue and var few ? few : short.MaxValue);
+            return y > 9999 || month is <= short.MinValue or >= short.MaxValue || Serial.From(y, month, day) is not { } s || Out(e, s) < 0 ? ErrorCode.Num : Out(e, s);
         });
         Add("DATEVALUE", "DÁTUMÉRTÉK", 1, 1, "s", D, (e, a) => InputParser.Parse(S(a, 0), e.Culture, e.Book.Date1904, e.Book.Now()) is { Value.IsNumber: true, Format: { } f } p && NumberFormat.For(f).IsDate && p.Value.Number >= 1 ? Math.Floor(p.Value.Number) : ErrorCode.Value);
         Add("TIMEVALUE", "IDŐÉRTÉK", 1, 1, "s", D, (e, a) => InputParser.Parse(S(a, 0), e.Culture, e.Book.Date1904, e.Book.Now()) is { Value.IsNumber: true, Format: { } f } p && NumberFormat.For(f).IsDate ? p.Value.Number - Math.Floor(p.Value.Number) : ErrorCode.Value);
-        Add("TIME", "IDŐ", 3, 3, "nnn", D, (_, a) => (Math.Truncate(N(a, 0)) * 3600 + Math.Truncate(N(a, 1)) * 60 + Math.Truncate(N(a, 2))) / 86400 is var t && t < 0 ? ErrorCode.Num : t - Math.Floor(t));
+        Add("TIME", "IDŐ", 3, 3, "nnn", D, (_, a) => a.Any(x => x.Single.Number is >= short.MaxValue + 1 or <= short.MinValue - 1) ? ErrorCode.Num : (Math.Floor(N(a, 0)) * 3600 + Math.Floor(N(a, 1)) * 60 + Math.Floor(N(a, 2))) / 86400 is var t && t < 0 ? ErrorCode.Num : t - Math.Floor(t));
         Add("YEAR", "ÉV", 1, 1, "n", D, Day((s, _) => Serial.Date(s).Year));
         Add("MONTH", "HÓNAP", 1, 1, "n", D, Day((s, _) => Serial.Date(s).Month));
         Add("DAY", "NAP", 1, 1, "n", D, Day((s, _) => Serial.Date(s).Day));
@@ -69,13 +71,13 @@ public static partial class FunctionTable
         {
             var x = e.ToNumber(a[0].Single);
             var y = e.ToNumber(a[1].Single);
-            return x.IsError ? x : y.IsError ? y : Math.Floor(x.Number) - Math.Floor(y.Number);
+            return x.IsError ? x : y.IsError ? y : IsNoDay(In(e, x.Number)) || IsNoDay(In(e, y.Number)) ? ErrorCode.Num : Math.Floor(x.Number) - Math.Floor(y.Number);
         });
-        Add("DAYS360", "NAP360", 2, 3, "nnb", D, (e, a) => Days360(In(e, N(a, 0)), In(e, N(a, 1)), B(a, 2, false)));
+        Add("DAYS360", "NAP360", 2, 3, "nnb", D, (e, a) => IsNoDay(In(e, N(a, 0))) || IsNoDay(In(e, N(a, 1))) ? ErrorCode.Num : Days360(In(e, N(a, 0)), In(e, N(a, 1)), B(a, 2, false)));
         Add("DATEDIF", "DÁTUMTÓLIG", 3, 3, "nns", D, (e, a) =>
         {
             double from = Math.Floor(In(e, N(a, 0))), to = Math.Floor(In(e, N(a, 1)));
-            if (from < 0 || from > to)
+            if (from < 0 || from > to || IsNoDay(to))
             {
                 return ErrorCode.Num;
             }
@@ -95,7 +97,7 @@ public static partial class FunctionTable
                 default: return ErrorCode.Num;
             }
         });
-        Add("YEARFRAC", "TÖRTÉV", 2, 3, "nnn", D, (e, a) => YearFraction(Math.Floor(In(e, N(a, 0))), Math.Floor(In(e, N(a, 1))), I(a, 2)) is { } f ? f : ErrorCode.Num);
+        Add("YEARFRAC", "TÖRTÉV", 2, 3, "nnn", D, (e, a) => IsNoDay(In(e, N(a, 0))) || IsNoDay(In(e, N(a, 1))) ? ErrorCode.Num : YearFraction(Math.Floor(In(e, N(a, 0))), Math.Floor(In(e, N(a, 1))), I(a, 2)) is { } f ? f : ErrorCode.Num);
 
         Add("NETWORKDAYS", "ÖSSZ.MUNKANAP", 2, 3, "nnr", D, (e, a) => WorkDays(e, a, "0000011", 2));
         Add("NETWORKDAYS.INTL", "ÖSSZ.MUNKANAP.INTL", 2, 4, "nnvr", D, (e, a) => Weekend(a) is { } w ? WorkDays(e, a, w, 3) : ErrorCode.Value);
@@ -106,7 +108,7 @@ public static partial class FunctionTable
         static FunctionBody Day(Func<double, Val[], CellValue> f, bool givesDate = false) => (e, a) =>
         {
             var s = In(e, N(a, 0));
-            if (s is < 0 or >= Serial.Max + 1)
+            if (IsNoDay(s))
             {
                 return ErrorCode.Num;
             }
@@ -114,6 +116,12 @@ public static partial class FunctionTable
             return givesDate && v.IsNumber ? Out(e, v.Number) : v;
         };
     }
+
+    /// <summary>A whole number; -2.5 months are three months back, as in Excel.</summary>
+    private static int Down(Val[] a, int i) => (int)Math.Clamp(Math.Floor(N(a, i)), int.MinValue, int.MaxValue);
+
+    /// <summary>Before 1900 or after 9999.</summary>
+    private static bool IsNoDay(double serial) => serial is < 0 or >= Serial.Max + 1;
 
     private static double In(Eval e, double serial) => e.Book.Date1904 ? serial + Serial.Offset1904 : serial;
 
@@ -124,7 +132,12 @@ public static partial class FunctionTable
     private static double IsoWeek(double s)
     {
         var thursday = Math.Floor(s) - (Serial.DayOfWeek(s) + 6) % 7 + 3;
-        return Math.Floor((thursday - Serial.From(Serial.Date(Math.Max(1, thursday)).Year, 1, 1)!.Value) / 7) + 1;
+        if (thursday < 1)
+        {
+            // Still a week of 1899.
+            return 52;
+        }
+        return Math.Floor((thursday - Serial.From(Serial.Date(thursday).Year, 1, 1)!.Value) / 7) + 1;
     }
 
     private static double Days360(double from, double to, bool european)
@@ -241,6 +254,10 @@ public static partial class FunctionTable
             {
                 return (days, n);
             }
+            if (IsNoDay(In(e, n.Number)))
+            {
+                return (days, ErrorCode.Num);
+            }
             days.Add(Math.Floor(In(e, n.Number)));
         }
         return (days, null);
@@ -252,7 +269,7 @@ public static partial class FunctionTable
     {
         var (holidays, error) = Holidays(e, a, holidaysAt);
         double from = Math.Floor(In(e, N(a, 0))), to = Math.Floor(In(e, N(a, 1)));
-        if (error is { } bad || from < 0 || to < 0)
+        if (error is { } bad || IsNoDay(from) || IsNoDay(to))
         {
             return error ?? ErrorCode.Num;
         }
@@ -272,13 +289,17 @@ public static partial class FunctionTable
 
     private static Val WorkDay(Eval e, Val[] a, string weekend, int holidaysAt)
     {
+        if (Down(a, 1) == 0)
+        {
+            return IsNoDay(In(e, N(a, 0))) ? ErrorCode.Num : Math.Floor(N(a, 0));
+        }
         var (holidays, error) = Holidays(e, a, holidaysAt);
         if (error is { } bad)
         {
             return bad;
         }
         var d = Math.Floor(In(e, N(a, 0)));
-        var n = I(a, 1);
+        var n = Down(a, 1);
         for (var step = Math.Sign(n); n != 0;)
         {
             WorkGuard.Tick(4);

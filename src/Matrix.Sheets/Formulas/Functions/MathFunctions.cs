@@ -59,7 +59,7 @@ public static partial class FunctionTable
         Add("SUMX2PY2", "SZUMX2MEGY2", 2, 2, "aa", M, Pair((x, y) => Sum(x.Zip(y, (p, q) => p * p + q * q))));
         Add("SUMXMY2", "SZUMXBŐLY2", 2, 2, "aa", M, Pair((x, y) => Sum(x.Zip(y, (p, q) => (p - q) * (p - q)))));
         Add("PRODUCT", "SZORZAT", 1, Many, "r", M, Stat(l => l.Count == 0 ? 0 : l.Aggregate(1.0, (p, x) => p * x)));
-        Add("SUBTOTAL", "RÉSZÖSSZEG", 2, Many, "n|r", M, (e, a) => Subtotal(e, I(a, 0) % 100, a[1..], I(a, 0) > 100, false, true));
+        Add("SUBTOTAL", "RÉSZÖSSZEG", 2, Many, "n|r", M, (e, a) => I(a, 0) is (>= 1 and <= 11) or (>= 101 and <= 111) ? Subtotal(e, I(a, 0) % 100, a[1..], I(a, 0) > 100, false, true) : ErrorCode.Value);
         Add("AGGREGATE", "ÖSSZESÍT", 3, Many, "nn|r", M, (e, a) =>
         {
             var option = I(a, 1);
@@ -127,7 +127,7 @@ public static partial class FunctionTable
         Add("DEGREES", "FOK", 1, 1, "n", M, Fn(x => x * 180 / Math.PI));
         Add("RADIANS", "RADIÁN", 1, 1, "n", M, Fn(x => x * Math.PI / 180));
 
-        Add("FACT", "FAKT", 1, 1, "n", M, Fn(x => Factorial(Math.Truncate(x))));
+        Add("FACT", "FAKT", 1, 1, "n", M, Fn(x => x < 0 ? double.NaN : Factorial(Math.Truncate(x))));
         Add("FACTDOUBLE", "FAKTDUPLA", 1, 1, "n", M, Fn(x =>
         {
             x = Math.Truncate(x);
@@ -144,13 +144,13 @@ public static partial class FunctionTable
         }));
         Add("COMBIN", "KOMBINÁCIÓK", 2, 2, "nn", M, Fn((n, k) => Combinations(Math.Truncate(n), Math.Truncate(k))));
         Add("COMBINA", "KOMBINÁCIÓK.ISM", 2, 2, "nn", M, Fn((n, k) => (n, k) is (0, 0) ? 1.0 : Combinations(Math.Truncate(n) + Math.Truncate(k) - 1, Math.Truncate(k))));
-        Add("MULTINOMIAL", "SZORHÁNYFAKT", 1, Many, "r", M, Stat(l => l.Exists(x => x < 0) ? ErrorCode.Num : Math.Round(Factorial(l.Sum(Math.Truncate)) / l.Aggregate(1.0, (p, x) => p * Factorial(Math.Truncate(x))))));
-        Add("GCD", "LKO", 1, Many, "r", M, Stat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Aggregate(0.0, (g, x) => Gcd(g, Math.Truncate(x)))));
-        Add("LCM", "LKT", 1, Many, "r", M, Stat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Exists(x => x < 1) ? 0 : l.Aggregate(1.0, (m, x) => m / Gcd(m, Math.Truncate(x)) * Math.Truncate(x))));
+        Add("MULTINOMIAL", "SZORHÁNYFAKT", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0) ? ErrorCode.Num : Math.Round(Factorial(l.Sum(Math.Truncate)) / l.Aggregate(1.0, (p, x) => p * Factorial(Math.Truncate(x))))));
+        Add("GCD", "LKO", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Aggregate(0.0, (g, x) => Gcd(g, Math.Truncate(x)))));
+        Add("LCM", "LKT", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Exists(x => x < 1) ? 0 : l.Aggregate(1.0, (m, x) => m / Gcd(m, Math.Truncate(x)) * Math.Truncate(x)) is var m && m < 1L << 53 ? m : ErrorCode.Num));
         Add("SERIESSUM", "SORÖSSZEG", 4, 4, "nnnr", M, (e, a) =>
         {
             var c = new List<double>();
-            return Numbers(e, [a[3]], c) is { } error ? error : c.Select((k, i) => k * Math.Pow(N(a, 0), N(a, 1) + i * N(a, 2))).Sum();
+            return OnlyNumbers(e, [a[3]], c) is { } error ? error : c.Select((k, i) => k * Math.Pow(N(a, 0), N(a, 1) + i * N(a, 2))).Sum();
         });
 
         Add("RAND", "VÉL", 0, 0, "", M, (_, _) => Random.Shared.NextDouble(), isVolatile: true);
@@ -207,7 +207,12 @@ public static partial class FunctionTable
             return r;
         }, array: true);
 
-        Add("ROMAN", "RÓMAI", 1, 2, "nv", M, (_, a) => I(a, 0) is < 0 or > 3999 ? ErrorCode.Value : Roman(I(a, 0)));
+        Add("ROMAN", "RÓMAI", 1, 2, "nv", M, (e, a) =>
+        {
+            // TRUE is the ordinary way, FALSE the shortest; from 0 to 4 it becomes shorter and shorter.
+            var how = !Has(a, 1) ? 0.0 : a[1].Single.IsBool ? a[1].Single.Bool ? 0 : 4 : e.ToNumber(a[1].Single);
+            return !how.IsNumber || I(a, 0) is < 0 or > 3999 || Math.Truncate(how.Number) is < 0 or > 4 ? ErrorCode.Value : Roman(I(a, 0), (int)how.Number);
+        });
         Add("ARABIC", "ARAB", 1, 1, "s", M, (_, a) => Arabic(S(a, 0)));
         Add("BASE", "ALAP", 2, 3, "nnn", M, (_, a) => N(a, 0) < 0 || N(a, 0) >= 1L << 53 || I(a, 1) is < 2 or > 36 || I(a, 2) is < 0 or > 255 ? ErrorCode.Num : ToBase((long)N(a, 0), I(a, 1)).PadLeft(I(a, 2), '0'));
         Add("DECIMAL", "TIZEDES", 2, 2, "sn", M, (_, a) => I(a, 1) is < 2 or > 36 ? ErrorCode.Num : FromBase(S(a, 0).Trim(), I(a, 1)) is { } v ? v : ErrorCode.Num);
@@ -335,15 +340,29 @@ public static partial class FunctionTable
         return a;
     }
 
-    private static string Roman(int n)
+    /// <param name="n">Up to 3999.</param>
+    /// <param name="shorter">How many steps further down the letter put in front may stand: 499 is CDXCIX, LDVLIV, XDIX, VDIV, ID.</param>
+    private static string Roman(int n, int shorter)
     {
+        const string Letters = "MDCLXVI";
+        ReadOnlySpan<int> worth = [1000, 500, 100, 50, 10, 5, 1];
         var sb = new StringBuilder();
-        foreach (var (v, s) in ((int, string)[])[(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")])
+        for (var i = 0; i < worth.Length; i += 2)
         {
-            for (; n >= v; n -= v)
+            var digit = n / worth[i];
+            if (digit % 5 != 4)
             {
-                sb.Append(s);
+                sb.Append(digit > 4 ? Letters[i - 1].ToString() : "").Append(Letters[i], digit % 5);
+                n %= worth[i];
+                continue;
             }
+            var (large, small) = (digit == 4 ? i - 1 : i - 2, i);
+            for (var step = 0; step < shorter && small < worth.Length - 1 && worth[large] - worth[small + 1] <= n; step++)
+            {
+                small++;
+            }
+            sb.Append(Letters[small]).Append(Letters[large]);
+            n += worth[small] - worth[large];
         }
         return sb.ToString();
     }
@@ -510,8 +529,15 @@ public static partial class FunctionTable
     }
 
     /// <summary>A criterion may be an array (or a range in an array formula): then there is a result for each item.</summary>
+    /// <summary>An error where a range should be: a deleted one, for example. Excel passes it on. (As what is looked for, an error is an error like any other value.)</summary>
+    private static CellValue? Broken(Val range) => range is { Ref: null, IsSingle: true, Single.IsError: true } ? range.Single : (CellValue?)null;
+
     private static Val PerCriterion(Eval e, Val[] a, int at, Func<Val, CellValue> f)
     {
+        if (a.Where((_, i) => i != at).Select(Broken).FirstOrDefault(b => b is not null) is { } broken)
+        {
+            return broken;
+        }
         if (a[at].Array is { } many)
         {
             return new ArrayVal(many.Rows, many.Cols, [.. many.Data.Select(v => f(v))]);
@@ -526,6 +552,10 @@ public static partial class FunctionTable
 
     private static Val PerCriteria(Eval e, Val[] a, int first, Func<Val[], CellValue> f)
     {
+        if (a.Where((_, i) => i < first || (i - first) % 2 == 0).Select(Broken).FirstOrDefault(b => b is not null) is { } broken)
+        {
+            return broken;
+        }
         int rows = 1, cols = 1;
         var arrays = new ArrayVal?[a.Length];
         for (var i = first + 1; i < a.Length; i += 2)
@@ -566,7 +596,8 @@ public static partial class FunctionTable
             {
                 if (f < 14)
                 {
-                    return ErrorCode.Value;
+                    // Cells that are not there any more: #REF!
+                    return a.IsSingle && a.Single.IsError ? a.Single : ErrorCode.Value;
                 }
                 foreach (var v in e.Values(a))
                 {

@@ -40,6 +40,12 @@ public sealed partial class VbaRunner
     /// <summary>Procedures that call each other.</summary>
     private const int MostDeep = 5_000;
 
+    /// <summary>Places a procedure can come back to with "Return".</summary>
+    private const int MostBack = 100_000;
+
+    /// <summary>Why a procedure was begun, when nobody has called it.</summary>
+    private enum Reason : byte { Called, Beginning, End, News }
+
     private sealed class Frame(VbaRoutineCode routine, VbaBox[] slots, int stack)
     {
         public readonly VbaRoutineCode Routine = routine;
@@ -58,11 +64,27 @@ public sealed partial class VbaRunner
 
         /// <summary>The statement that failed, while its error is being dealt with; -1 otherwise.</summary>
         public int Failed = -1;
+
+        /// <summary>The thing it works for; null in ordinary modules.</summary>
+        public VbaInstance? Me;
+
+        public Reason Why;
+
+        /// <summary>The variable the new thing was made for.</summary>
+        public VbaBox? For;
+
+        /// <summary>Of what it gives, these ones are wanted: "Items(2)", when "Items" itself takes nothing.</summary>
+        public (object?[] Args, string?[]? Names)? Then;
+
+        /// <summary>What nobody may hold any more, but has not been looked at when this procedure for an end began.</summary>
+        public List<object>? Left;
+
+        public Stack<int>? Back;
     }
 
     private readonly VbaProgram _program;
     private readonly MacroLimits _limits;
-    private readonly WorkGuard _guard;
+    private WorkGuard _guard;
     private readonly ILayout? _layout;
     private readonly VbaBox[] _shared;
     private readonly List<Frame> _frames = [];
@@ -98,14 +120,22 @@ public sealed partial class VbaRunner
             throw new EditRefusedException("refused.notWorksheet");
         }
         (Editor, _program, _layout, _limits) = (editor, program, layout, limits ?? new MacroLimits());
-        _guard = new WorkGuard { MostTime = _limits.Time, MostStepTime = _limits.StepTime, MostBytes = _limits.Bytes };
+        _guard = MakeGuard();
         Convert = new VbaConvert(Book.Culture);
         _active = _first = sheet;
         _selections[sheet] = (new VbaRange(this, sheet, selection), new VbaRange(this, sheet, [active is { } at ? Area.Of(at.Row, at.Col) : Area.Of(selection[0].Row1, selection[0].Col1)]));
         Err = new VbaErr();
         _shared = new VbaBox[program.Shared.Count];
-        Book.History.StartGroup("undo.macro", new Editor.Place(sheet, selection[0]));
+        _began = new Editor.Place(sheet, selection[0]);
+        Book.History.StartGroup("undo.macro", _began);
     }
+
+    private readonly Editor.Place _began;
+
+    /// <summary>For the next turn: time and steps begin anew, but what is held was taken by this macro all the same.</summary>
+    private WorkGuard NextGuard() => new(_guard) { MostTime = _limits.Time, MostStepTime = _limits.StepTime, MostBytes = _limits.Bytes };
+
+    private WorkGuard MakeGuard() => new() { MostTime = _limits.Time, MostStepTime = _limits.StepTime, MostBytes = _limits.Bytes };
 
     public Editor Editor { get; }
 
@@ -146,6 +176,17 @@ public sealed partial class VbaRunner
         {
             throw new InvalidOperationException("It waits for an answer.");
         }
+        if (IsListening)
+        {
+            // Nothing has happened since.
+            return true;
+        }
+        if (_isResting)
+        {
+            _isResting = false;
+            Book.History.StartGroup("undo.macro", _began);
+        }
+        IsPausing = false;
         try
         {
             Book.History.Run("undo.macro", () => Watched(time));
@@ -157,6 +198,14 @@ public sealed partial class VbaRunner
             var problem = Explain(e, out var cause);
             Cancel();
             throw new VbaStoppedException(problem, cause);
+        }
+        if (_isDone)
+        {
+            CloseAll();
+        }
+        else if (IsListening)
+        {
+            Rest();
         }
         return !_isDone;
     }
@@ -179,7 +228,7 @@ public sealed partial class VbaRunner
                 }
                 Begin(_program.Routines[0], []);
             }
-            while (!_isDone && Question is null)
+            while (!_isDone && Question is null && !IsListening && !IsPausing)
             {
                 try
                 {
@@ -218,6 +267,11 @@ public sealed partial class VbaRunner
             var f = _frames[i];
             if (f.OnError == VbaOnErrorKind.Stop || f.Failed >= 0)
             {
+                if (f.Why is Reason.End or Reason.News)
+                {
+                    // Nobody has called it, so there is nobody who could deal with it.
+                    return false;
+                }
                 continue;
             }
             var next = f.Routine.Places[f.Place].Next;
@@ -226,7 +280,19 @@ public sealed partial class VbaRunner
                 // Nobody could say where to go on: with the inside of a loop that has not begun, or behind it.
                 return false;
             }
+            for (var n = _frames.Count - 1; n > i; n--)
+            {
+                if (_frames[n].For is { } unmade)
+                {
+                    unmade.Value = VbaObject.Nothing;
+                }
+                Left(_frames[n]);
+            }
             _frames.RemoveRange(i + 1, _frames.Count - i - 1);
+            while (_acts.TryPeek(out var act) && act.Depth > _frames.Count)
+            {
+                _acts.Pop();
+            }
             Drop(f.Stack);
             Err.Set(e.Number, e.Text ?? VbaErrors.Text(e.Number, IsHungarian), e.From ?? "VBAProject");
             if (f.OnError == VbaOnErrorKind.Next)
@@ -246,10 +312,17 @@ public sealed partial class VbaRunner
     private bool IsHungarian => Book.Culture.TwoLetterISOLanguageName == "hu";
 
     /// <summary>Runs all of it at once; the answers come from the function given.</summary>
-    public bool RunAll(Func<VbaQuestion, object?>? answer = null)
+    /// <param name="answer">Answers a question.</param>
+    /// <param name="use">Does something on the windows, whenever it is up to the user; nothing more when it says no.</param>
+    public bool RunAll(Func<VbaQuestion, object?>? answer = null, Func<VbaRunner, bool>? use = null)
     {
         while (Work(TimeSpan.FromSeconds(1)))
         {
+            if (IsListening && use?.Invoke(this) != true)
+            {
+                Cancel();
+                return _hasKept;
+            }
             if (Question is { } q)
             {
                 var given = answer?.Invoke(q);
@@ -314,17 +387,26 @@ public sealed partial class VbaRunner
             return false;
         }
         _isOver = true;
-        return Book.History.EndGroup();
+        CloseAll();
+        if (!_isResting)
+        {
+            _hasKept |= Book.History.EndGroup();
+        }
+        return _hasKept;
     }
 
-    /// <summary>Takes everything back.</summary>
+    /// <summary>Takes everything back, as far as it is not there to stay: what was done before the user had a turn on a window.</summary>
     public void Cancel()
     {
         if (!_isOver)
         {
             _isOver = true;
             Question = null;
-            Book.History.CancelGroup();
+            CloseAll();
+            if (!_isResting)
+            {
+                Book.History.CancelGroup();
+            }
         }
     }
 
@@ -421,7 +503,7 @@ public sealed partial class VbaRunner
         return all;
     }
 
-    private void Begin(VbaRoutineCode routine, object?[] given)
+    private Frame Begin(VbaRoutineCode routine, object?[] given, VbaInstance? me = null, Reason why = Reason.Called)
     {
         if (_frames.Count >= MostDeep)
         {
@@ -433,7 +515,9 @@ public sealed partial class VbaRunner
         {
             slots[i] = i < given.Length ? (VbaBox)given[i]! : routine.Slots[i].Make();
         }
-        _frames.Add(new Frame(routine, slots, _top));
+        var frame = new Frame(routine, slots, _top) { Me = me, Why = why };
+        _frames.Add(frame);
+        return frame;
     }
 
     // ---- Doing it ----
@@ -441,6 +525,10 @@ public sealed partial class VbaRunner
     /// <summary>Goes on until the time is over (false), or something else stops it.</summary>
     private bool Go(Stopwatch watch, TimeSpan time)
     {
+        if (IsHeld && !Ready())
+        {
+            return true;
+        }
         var frame = _frames[^1];
         var code = frame.Routine.Code;
         var isFirst = true;
@@ -456,6 +544,13 @@ public sealed partial class VbaRunner
                 isFirst = false;
                 frame.Place = now.A;
                 frame.At++;
+                if (_program.Ends && LooksForEnds(true))
+                {
+                    // Somebody's end comes first; then this statement.
+                    frame.At--;
+                    (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                    continue;
+                }
                 _guard.NextStep();
                 if (++_steps > _limits.Steps)
                 {
@@ -464,6 +559,10 @@ public sealed partial class VbaRunner
                 if (Book.History.GroupSize > _limits.Changes)
                 {
                     throw new MacroRefusedException("macro.stop.changes", _limits.Changes);
+                }
+                if (_ending is not null)
+                {
+                    CheckEnding(code[frame.At]);
                 }
                 continue;
             }
@@ -476,11 +575,17 @@ public sealed partial class VbaRunner
                 case VbaOp.Pop:
                     Pop();
                     break;
-                case VbaOp.Load:
-                    Push(Box(frame, now).Value);
-                    break;
-                case VbaOp.LoadBox:
-                    Push(Box(frame, now));
+                case VbaOp.Load or VbaOp.LoadBox:
+                    var box = Box(frame, now);
+                    if (box.NewOf is { } kind && box.Value is VbaObject { IsNothing: true })
+                    {
+                        // Once more, when there is something in it.
+                        frame.At--;
+                        box.Value = Made(kind, box);
+                        (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                        break;
+                    }
+                    Push(now.Op == VbaOp.Load ? box.Value : box);
                     break;
                 case VbaOp.MakeBox:
                     MakeBox((VbaSlot)now.Data!, now.B);
@@ -492,7 +597,7 @@ public sealed partial class VbaRunner
                     StoreThing(Box(frame, now), Pop());
                     break;
                 case VbaOp.ElementBox:
-                    ElementBox(Take(now.A), (VbaSlot)now.Data!);
+                    ElementBox(Take(now.A), (VbaSlot?)now.Data);
                     break;
                 case VbaOp.Apply:
                     var args = Take(now.A);
@@ -513,6 +618,11 @@ public sealed partial class VbaRunner
                     var with = Take(now.A);
                     PutMember(Pop(), (string)now.Data!, with, put);
                     break;
+                case VbaOp.Fetch:
+                    var early = _stack[frame.Stack];
+                    Array.Copy(_stack, frame.Stack + 1, _stack, frame.Stack, _top - frame.Stack - 1);
+                    _stack[_top - 1] = early;
+                    break;
                 case VbaOp.PutDefault:
                     var into = Pop();
                     PutDefault(Pop(), into);
@@ -523,25 +633,81 @@ public sealed partial class VbaRunner
                     Push(member.Get!(this, VbaObject.Nothing, member.Bind(Take(now.A), called)));
                     break;
                 case VbaOp.Call:
-                    Begin(_program.Routines[now.A], Take(now.B));
+                    var next = _program.Routines[now.A];
+                    Begin(next, Take(now.B), next.Class is null ? null : frame.Me);
+                    (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                    break;
+                case VbaOp.Ask:
+                    AskFor((VbaAsked)now.Data!, now.A);
                     (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                     break;
                 case VbaOp.Return:
-                    var result = frame.Routine.Result is >= 0 and var r ? frame.Slots[r].Value : null;
-                    Drop(frame.Stack);
-                    _frames.RemoveAt(_frames.Count - 1);
-                    if (_frames.Count == 0)
+                    if (!Returned(frame))
                     {
-                        _isDone = true;
-                        return true;
+                        (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                     }
-                    if (frame.Failed >= 0)
-                    {
-                        Err.Clear();
-                    }
-                    Push(result);
-                    (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                     break;
+                case VbaOp.Me:
+                    Push(frame.Me);
+                    break;
+                case VbaOp.Field:
+                    Push(Record(Pop()).Fields[now.A].Value);
+                    break;
+                case VbaOp.FieldBox:
+                    Push(Record(Pop()).Fields[now.A]);
+                    break;
+                case VbaOp.PutField:
+                    var stored = Pop();
+                    var field = Record(Pop()).Fields[now.A];
+                    if (now.B == 1)
+                    {
+                        StoreThing(field, stored);
+                    }
+                    else
+                    {
+                        Store(field, stored, now.Data is not null);
+                    }
+                    break;
+                case VbaOp.Keep:
+                    Dropped(frame.Slots[now.A].Value);
+                    frame.Slots[now.A].Value = Pop();
+                    break;
+                case VbaOp.GoSub:
+                    GoesBack(frame, frame.At);
+                    frame.At = now.A;
+                    break;
+                case VbaOp.Back:
+                    frame.At = frame.Back is { Count: > 0 } back ? back.Pop() : throw new VbaError(3);
+                    break;
+                case VbaOp.Choose:
+                    var chosen = Int(Pop());
+                    if (chosen is < 0 or > 255)
+                    {
+                        throw new VbaError(5);
+                    }
+                    var after = frame.At + now.A;
+                    if (now.B == 1 && chosen >= 1 && chosen <= now.A)
+                    {
+                        GoesBack(frame, after);
+                    }
+                    frame.At = chosen >= 1 && chosen <= now.A ? frame.At + chosen - 1 : after;
+                    break;
+                case VbaOp.Tell:
+                    Push(new VbaNews(frame.Me!, (string)now.Data!, Take(now.A)));
+                    break;
+                case VbaOp.TellNext:
+                    if (((VbaNews)_stack[_top - 1]!) is var news && news.Next(IsThere) is var (ear, hearing))
+                    {
+                        // And when that one has heard it, the next.
+                        frame.At--;
+                        Begin(_program.Routines[hearing], news.Given, ear.Owner, Reason.News);
+                        (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                        break;
+                    }
+                    Pop();
+                    break;
+                case VbaOp.Throw:
+                    throw new VbaError(Int(Pop()) is > 0 and <= 65535 and var number2 ? number2 : 5);
                 case VbaOp.Calculate:
                     var b = Plain(Pop());
                     var a = Plain(Pop());
@@ -573,8 +739,7 @@ public sealed partial class VbaRunner
                     break;
                 case VbaOp.TypeTest:
                     var tested = Thing(Pop());
-                    var wanted = (string)now.Data!;
-                    Push(!tested.IsNothing && (wanted.Equals("Object", StringComparison.OrdinalIgnoreCase) || VbaClasses.Find(wanted) == tested.Class));
+                    Push(!tested.IsNothing && (now.Data is VbaUserClass its ? new VbaKind(VbaType.Object, its).Takes(tested) : now.Data is string wanted && (wanted.Equals("Object", StringComparison.OrdinalIgnoreCase) || VbaClasses.Find(wanted) is { } sought && new VbaKind(VbaType.Object, sought).Takes(tested))));
                     break;
                 case VbaOp.Plain:
                     Push(Plain(Pop()));
@@ -623,14 +788,32 @@ public sealed partial class VbaRunner
                     frame.At = now.A;
                     break;
                 case VbaOp.EachStart:
-                    frame.Slots[now.A].Value = Each(Pop());
+                    var list = Pop();
+                    if (list is VbaInstance { Of: var of } one)
+                    {
+                        // Its "NewEnum" says what is gone through; then once more, with that.
+                        var each = of.Asked.GetValueOrDefault(VbaCompiler.Each) ?? throw new VbaError(438);
+                        if (each.Field >= 0)
+                        {
+                            list = one.Field(each.Field).Value;
+                        }
+                        else
+                        {
+                            frame.At--;
+                            Begin(_program.Routines[each.Get], [], one);
+                            (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                            break;
+                        }
+                    }
+                    frame.Slots[now.A].Value = new VbaRound(list, Each(list));
                     break;
                 case VbaOp.EachNext:
                     var item = Box(frame, ((int, int))now.Data!);
-                    var all = frame.Slots[now.B].Value as IEnumerator<object?> ?? throw new VbaError(92);
+                    var all = (frame.Slots[now.B].Value as VbaRound)?.Rest ?? throw new VbaError(92);
+                    Dropped(item.Value);
                     if (all.MoveNext())
                     {
-                        item.Value = item.Type == VbaType.Object ? Fitting(item, Thing(all.Current)) : all.Current is VbaArray inner ? inner.Clone() : all.Current;
+                        item.Value = item.Type == VbaType.Object ? Fitting(item.Kind, Thing(all.Current)) : all.Current is VbaArray inner ? inner.Clone() : all.Current;
                     }
                     else
                     {
@@ -642,14 +825,20 @@ public sealed partial class VbaRunner
                     }
                     break;
                 case VbaOp.New:
-                    Push(new VbaCollection());
+                    // What its beginning does comes in between; it gives nothing itself.
+                    var made = new VbaBox(VbaType.Object);
+                    var at2 = _top;
+                    Push(null);
+                    _stack[at2] = Made((VbaClass)now.Data!, made);
+                    (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                     break;
                 case VbaOp.ReDim:
-                    var (count, keep, slot) = ((int, bool, VbaSlot?))now.Data!;
-                    ReDim(Box(frame, now), Take(count * 2), keep, slot);
+                    var (count, keep, sort) = ((int, bool, VbaKind?))now.Data!;
+                    var sizes = Take(count * 2);
+                    ReDim((VbaBox)Pop()!, sizes, keep, sort);
                     break;
                 case VbaOp.Erase:
-                    Erase(Box(frame, now));
+                    Erase((VbaBox)Pop()!);
                     break;
                 case VbaOp.OnError:
                     Err.Clear();
@@ -679,6 +868,13 @@ public sealed partial class VbaRunner
                 case VbaOp.End:
                     _isDone = true;
                     return true;
+                case VbaOp.Yield:
+                    if (_open.Count > 0 && _paused.ElapsedMilliseconds >= 30)
+                    {
+                        IsPausing = HasPaused = true;
+                        _paused.Restart();
+                    }
+                    break;
                 case VbaOp.Sheet:
                     Push(SheetOf((string)now.Data!));
                     break;
@@ -688,9 +884,17 @@ public sealed partial class VbaRunner
                 default:
                     throw new InvalidOperationException("There is no such code.");
             }
-            if (Question is not null)
+            if (Question is not null || IsPausing)
             {
                 return true;
+            }
+            if (IsHeld)
+            {
+                if (!Ready())
+                {
+                    return true;
+                }
+                (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
             }
         }
     }
@@ -700,9 +904,21 @@ public sealed partial class VbaRunner
 
     internal int Base => _frames[^1].Routine.Base;
 
-    private VbaBox Box(Frame frame, VbaCode code) => code.B == 0 ? frame.Slots[code.A] : _shared[code.A];
+    private VbaBox Box(Frame frame, VbaCode code) => Box(frame, (code.A, code.B));
 
-    private VbaBox Box(Frame frame, (int Number, int Where) at) => at.Where == 0 ? frame.Slots[at.Number] : _shared[at.Number];
+    private VbaBox Box(Frame frame, (int Number, int Where) at) => at.Where switch { 0 => frame.Slots[at.Number], 1 => _shared[at.Number], _ => frame.Me!.Field(at.Number) };
+
+    private static VbaRecord Record(object? value) => value as VbaRecord ?? throw new VbaError(91);
+
+    private static void GoesBack(Frame frame, int at)
+    {
+        frame.Back ??= new Stack<int>();
+        if (frame.Back.Count >= MostBack)
+        {
+            throw new VbaError(28);
+        }
+        frame.Back.Push(at);
+    }
 
     private bool IsPast(object? now, object? limit, object? step)
     {
@@ -725,6 +941,11 @@ public sealed partial class VbaRunner
             {
                 throw new VbaError(91);
             }
+            if (thing is VbaInstance { Of.DefaultMember: { } standing })
+            {
+                // Its own procedure would have to run in the middle of this.
+                throw Unsupported(thing.Class.Name + "." + standing);
+            }
             value = thing.Class.Default is { Get: { } get } && i < 10 ? get(this, thing, []) : throw new VbaError(438);
         }
         return value is VbaMissing ? throw new VbaError(448) : value;
@@ -744,7 +965,7 @@ public sealed partial class VbaRunner
     internal static VbaObject Thing(object? value) => value as VbaObject ?? throw new VbaError(424);
 
     /// <summary>A thing for a variable: the right kind of it.</summary>
-    private static VbaObject Fitting(VbaBox box, VbaObject thing) => thing.IsNothing || box.ClassName is not { } name || VbaClasses.Find(name) == thing.Class ? thing : throw new VbaError(13);
+    private static VbaObject Fitting(VbaKind kind, VbaObject thing) => kind.Takes(thing) ? thing : throw new VbaError(13);
 
     private void MakeBox(VbaSlot slot, int rest)
     {
@@ -756,11 +977,11 @@ public sealed partial class VbaRunner
             {
                 list.Put(i, given[i]);
             }
-            Push(new VbaBox { IsArray = true, Value = list });
+            Push(new VbaBox(VbaType.Variant) { IsArray = true, Value = list });
             return;
         }
         var value = Pop();
-        var box = new VbaBox(slot.Type, slot.ClassName) { IsArray = slot.Bounds is not null };
+        var box = new VbaBox(slot.Kind) { IsArray = slot.Bounds is not null };
         if (value is VbaMissing or VbaArray && slot.Type == VbaType.Variant && slot.Bounds is null)
         {
             box.Value = value is VbaArray list ? list.Clone() : value;
@@ -771,25 +992,33 @@ public sealed partial class VbaRunner
         }
         else if (slot.Type == VbaType.Object)
         {
-            box.Value = Fitting(box, Thing(value));
+            box.Value = Fitting(slot.Kind, Thing(value));
+        }
+        else if (slot.Type == VbaType.Record)
+        {
+            box.Value = Record(value).Clone();
         }
         else
         {
-            box.Value = slot.Type == VbaType.Variant ? value : Convert.To(Plain(value), slot.Type);
+            box.Value = slot.Type == VbaType.Variant ? value : slot.Kind.Fit(Convert, Plain(value));
         }
         Push(box);
     }
 
-    private void ElementBox(object?[] at, VbaSlot slot)
+    private void ElementBox(object?[] at, VbaSlot? slot)
     {
         var from = Pop();
-        if (from is VbaArray array && slot.Bounds is null && (slot.Type == VbaType.Variant || slot.Type == array.Type))
+        if (slot is null && from is not VbaArray)
+        {
+            throw new VbaError(13);
+        }
+        if (from is VbaArray array && (slot is null || slot.Bounds is null && array.Kind.Length == 0 && (slot.Type == VbaType.Variant || slot.Type == array.Type)))
         {
             Push(new VbaElementBox(array, IndexIn(array, at)));
             return;
         }
         Push(Apply(from, at, null));
-        MakeBox(slot, 0);
+        MakeBox(slot!, 0);
     }
 
     /// <summary>x = value.</summary>
@@ -797,10 +1026,11 @@ public sealed partial class VbaRunner
     {
         if (box.IsArray)
         {
-            if (Plain(value) is not VbaArray from || box.Value is VbaArray { IsFixed: true } || from.Type != box.Type)
+            if (Plain(value) is not VbaArray from || box.Value is VbaArray { IsFixed: true } || from.Type != box.Type || from.Kind.Shape != box.Kind.Shape)
             {
                 throw new VbaError(13);
             }
+            Dropped(box.Value);
             box.Value = copies ? from.Clone() : from;
             return;
         }
@@ -809,18 +1039,26 @@ public sealed partial class VbaRunner
             PutDefault(box.Value, value);
             return;
         }
+        if (box.Type == VbaType.Record)
+        {
+            _sweeps = true;
+            Record(box.Value).Fill(Record(value));
+            return;
+        }
         value = value is VbaMissing ? value : Plain(value);
-        box.Value = box.Type != VbaType.Variant ? Convert.To(value, box.Type) : value is VbaArray array && copies ? array.Clone() : value;
+        Dropped(box.Value);
+        box.Value = box.Type != VbaType.Variant ? box.Kind.Fit(Convert, value) : value is VbaArray array && copies ? array.Clone() : value;
     }
 
     /// <summary>Set x = thing.</summary>
-    private static void StoreThing(VbaBox box, object? value)
+    private void StoreThing(VbaBox box, object? value)
     {
         var thing = Thing(value);
+        Dropped(box.Value);
         box.Value = box.Type switch
         {
             VbaType.Variant when !box.IsArray => thing,
-            VbaType.Object when !box.IsArray => Fitting(box, thing),
+            VbaType.Object when !box.IsArray => Fitting(box.Kind, thing),
             _ => throw new VbaError(424),
         };
     }
@@ -844,6 +1082,8 @@ public sealed partial class VbaRunner
                 return args.Length == 0 ? array : array.At(IndexIn(array, args));
             case VbaObject { IsNothing: true }:
                 throw new VbaError(91);
+            case VbaInstance { Of.DefaultMember: { } standing } of:
+                throw Unsupported(of.Class.Name + "." + standing);
             case VbaObject thing:
                 var item = thing.Class.Item?.Get is not null ? thing.Class.Item : throw new VbaError(438);
                 return item.Get!(this, thing, item.Bind(args, names));
@@ -860,16 +1100,23 @@ public sealed partial class VbaRunner
             if (isThing)
             {
                 var thing = Thing(value);
-                array.Data[index] = array.Type is VbaType.Variant or VbaType.Object ? Fitting(new VbaBox(array.Type, array.ClassName), thing) : throw new VbaError(424);
+                Dropped(array.Data[index]);
+                array.Put(index, array.Type is VbaType.Variant or VbaType.Object ? Fitting(array.Kind, thing) : throw new VbaError(424));
             }
             else if (array.Type == VbaType.Object)
             {
-                PutDefault(array.Data[index], value);
+                PutDefault(array.At(index), value);
+            }
+            else if (array.Type == VbaType.Record)
+            {
+                _sweeps = true;
+                Record(array.At(index)).Fill(Record(value));
             }
             else
             {
                 value = Plain(value);
-                array.Put(index, value is VbaArray inner ? array.Type == VbaType.Variant ? inner.Clone() : throw new VbaError(13) : Convert.To(value, array.Type));
+                Dropped(array.Data[index]);
+                array.Put(index, value is VbaArray inner ? array.Type == VbaType.Variant ? inner.Clone() : throw new VbaError(13) : array.Kind.Fit(Convert, value));
             }
             return;
         }
@@ -884,7 +1131,7 @@ public sealed partial class VbaRunner
     /// Nobody can tell whether Excel has it there: an error the macro may pass over would lead it another way than in Excel. Only of the
     /// things of the language itself everything is known.
     /// </summary>
-    private static Exception Absent(VbaObject thing, string name) => thing is VbaCollection or VbaErr ? new VbaError(438) : Unsupported(thing.Class.Name + "." + name);
+    private static Exception Absent(VbaObject thing, string name) => thing is VbaCollection or VbaErr or VbaInstance ? new VbaError(438) : Unsupported(thing.Class.Name + "." + name);
 
     private object? Member(object? of, string name, object?[] args, string?[]? names)
     {
@@ -928,6 +1175,10 @@ public sealed partial class VbaRunner
         {
             throw new VbaError(91);
         }
+        if (thing is VbaInstance { Of.DefaultMember: { } standing })
+        {
+            throw Unsupported(thing.Class.Name + "." + standing + " =");
+        }
         (thing.Class.Default?.Put ?? throw new VbaError(438))(this, thing, [], Plain(value));
     }
 
@@ -947,7 +1198,7 @@ public sealed partial class VbaRunner
         }
     }
 
-    private void ReDim(VbaBox box, object?[] sizes, bool keep, VbaSlot? slot)
+    private void ReDim(VbaBox box, object?[] sizes, bool keep, VbaKind? kind)
     {
         var bounds = new (int Low, int High)[sizes.Length / 2];
         for (var i = 0; i < bounds.Length; i++)
@@ -969,26 +1220,29 @@ public sealed partial class VbaRunner
         }
         if (keep && old is { Bounds.Length: > 0 })
         {
+            _sweeps = true;
             old.Resize(bounds, true);
             return;
         }
+        Dropped(old);
         // "ReDim x(5) As Long" for a variable that is an array of something else is not allowed, but for one that was never declared it is.
-        box.Value = new VbaArray(slot?.Type ?? old?.Type ?? VbaType.Variant, bounds, slot?.ClassName ?? old?.ClassName);
+        box.Value = new VbaArray(kind ?? old?.Kind ?? VbaType.Variant, bounds);
     }
 
-    private static void Erase(VbaBox box)
+    private void Erase(VbaBox box)
     {
         if (box.Value is not VbaArray array)
         {
             throw new VbaError(13);
         }
+        Dropped(array.IsFixed ? array.Clone() : array);
         if (array.IsFixed)
         {
             array.Clear();
         }
         else
         {
-            box.Value = new VbaArray(array.Type, [], array.ClassName);
+            box.Value = new VbaArray(array.Kind, []);
         }
     }
 
@@ -1020,6 +1274,7 @@ public sealed partial class VbaRunner
             _touched.Add((sheet, area));
         }
         _stale = true;
+        _touches++;
     }
 
     internal static MacroRefusedException Unsupported(string what) => new("macro.vba.unsupported", what);

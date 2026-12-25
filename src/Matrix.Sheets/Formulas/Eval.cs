@@ -633,6 +633,10 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 args[i] = CellValue.Empty;
                 continue;
             }
+            if (f.TakesFirst && v.Ref is { } cells)
+            {
+                v = At(cells.Sheet, cells.Area.Row1, cells.Area.Col1);
+            }
             if (!v.IsSingle && (array && !(v.Ref?.IsSingle ?? false) || v.Array is not null))
             {
                 args[i] = ToArray(v);

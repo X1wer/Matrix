@@ -81,6 +81,45 @@ public class RoundTripTests
         XlsxWriter.Verify(again, XlsxWriter.Write(again));
     }
 
+    /// <summary>Excel itself marks a formula without room for its results like this.</summary>
+    [Fact]
+    public void AFormulaWithoutRoomIsMarkedAsExcelMarksIt()
+    {
+        var c = new Calc("hu-HU").Fill("B2", "a/b/a");
+        c["B1"] = "=EGYEDI(B2:B4)";
+        c["D1"] = "=EGYEDI(B2:B4)";
+        var book = c.Book;
+        string Written() => Encoding.UTF8.GetString(Common.Ooxml.OoxmlPackage.Read(XlsxWriter.Write(book)).Bytes("xl/worksheets/sheet1.xml")!);
+        Assert.Contains("<f t=\"array\" ref=\"B1\" aca=\"1\" ca=\"1\">_xlfn.UNIQUE(B2:B4)</f><v>#VALUE!</v>", Written());
+        Assert.Contains("<f t=\"array\" ref=\"D1:D2\">_xlfn.UNIQUE(B2:B4)</f>", Written());
+        // The marks of a file are not written twice.
+        book = XlsxReader.Read(XlsxWriter.Write(book), Hu);
+        new Editor(book).SetInput(book.Sheets[0], 8, 8, "1");
+        Assert.Contains("<f t=\"array\" ref=\"B1\" aca=\"1\" ca=\"1\">", Written());
+        PreservationTests.AssertValid(XlsxWriter.Write(book));
+    }
+
+    /// <summary>Other programs may list the cells of an array formula without what they show; such a file can be saved all the same.</summary>
+    [Theory]
+    [InlineData("<v>1</v>")]
+    [InlineData("")]
+    public void ResultsLeftOutOfAFileAreNoDifference(string first)
+    {
+        var c = new Calc("hu-HU").Fill("C1", "1|2|3");
+        var file = Common.Ooxml.OoxmlPackage.Read(XlsxWriter.Write(c.Book));
+        var xml = Encoding.UTF8.GetString(file.Bytes("xl/worksheets/sheet1.xml")!);
+        var changed = xml.Replace("<c r=\"C1\"", "<c r=\"A1\"><f t=\"array\" ref=\"A1:A3\">TRANSPOSE(C1:E1)</f>" + first + "</c><c r=\"C1\"").Replace("</sheetData>", "<row r=\"2\"><c r=\"A2\"/></row><row r=\"3\"><c r=\"A3\"/></row></sheetData>");
+        Assert.NotEqual(xml, changed);
+        file.Set("xl/worksheets/sheet1.xml", Encoding.UTF8.GetBytes(changed));
+        var book = XlsxReader.Read(file.ToBytes(), Hu);
+        XlsxWriter.Verify(book, XlsxWriter.Write(book));
+        new Editor(book).SetInput(book.Sheets[0], 0, 3, "7");
+        Assert.Equal(7, book.Sheets[0].ValueAt(1, 0).Number);
+        var written = XlsxWriter.Write(book);
+        XlsxWriter.Verify(book, written);
+        Assert.Equal(7, XlsxReader.Read(written, Hu).Sheets[0].ValueAt(1, 0).Number);
+    }
+
     [Fact]
     public void DeletedTextsDoNotStayInTheFile()
     {

@@ -843,7 +843,7 @@ public sealed partial class Editor(Workbook book)
     // ---- Names ----
 
     public static bool IsValidName(string name) => name.Length is > 0 and < 256 && (char.IsLetter(name[0]) || name[0] is '_' or '\\') && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.' or '\\' or '?')
-        && !A1.TryCell(name, out _, out _) && !(name.Length == 1 && "rcRC".Contains(name[0])) && !System.Text.RegularExpressions.Regex.IsMatch(name, @"^[rR]\d*[cC]\d*$");
+        && !A1.TryCell(name, out _, out _) && ExcelRules.IsName(name);
 
     /// <summary>Gives an area a name, or changes what an existing name means.</summary>
     public void DefineName(string name, Sheet sheet, Area area)

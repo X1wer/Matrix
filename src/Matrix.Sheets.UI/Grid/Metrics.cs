@@ -26,8 +26,7 @@ public sealed class TextMaker(double pixelsPerDip, FontWeight baseWeight)
     {
         if (!_faces.TryGetValue((name, bold, italic), out var face))
         {
-            // Files made with Office's fonts are shown with a similar one where those are missing.
-            _faces[(name, bold, italic)] = face = new Typeface(new FontFamily(name + ", Calibri, Carlito, Segoe UI"), italic ? FontStyles.Italic : FontStyles.Normal,
+            _faces[(name, bold, italic)] = face = new Typeface(FontNames.Family(name), italic ? FontStyles.Italic : FontStyles.Normal,
                 bold ? FontWeights.Bold : baseWeight, FontStretches.Normal);
         }
         return face;
@@ -89,7 +88,7 @@ public sealed class TextMaker(double pixelsPerDip, FontWeight baseWeight)
                         case "sz" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var size) && size is > 0 and < 410:
                             ft.SetFontSize(size * Point * zoom, at, length);
                             break;
-                        case "rFont" when value is not null: ft.SetFontFamily(value + ", Calibri, Carlito, Segoe UI", at, length); break;
+                        case "rFont" when value is not null: ft.SetFontFamily(FontNames.Source(value), at, length); break;
                         case "color" when colors.Read(e) is { } c: ft.SetForegroundBrush(brush(c), at, length); break;
                     }
                 }
@@ -105,7 +104,7 @@ public sealed class TextMaker(double pixelsPerDip, FontWeight baseWeight)
         var key = normal.FontName + normal.FontSize.ToString(CultureInfo.InvariantCulture);
         if (!_digits.TryGetValue(key, out var w))
         {
-            var face = new Typeface(new FontFamily(normal.FontName + ", Calibri, Carlito, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var face = new Typeface(FontNames.Family(normal.FontName), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
             w = "0123456789".Max(c => new FormattedText(c.ToString(), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, normal.FontSize * Point, Brushes.Black, 1).Width);
             _digits[key] = w = Math.Max(1, Math.Round(w));
         }

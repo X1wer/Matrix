@@ -66,7 +66,7 @@ internal sealed class VbaMember
 }
 
 /// <summary>A kind of thing, with everything macros can do with it here. What is not in these lists cannot be reached, whatever a macro says.</summary>
-internal sealed class VbaClass(string name)
+internal class VbaClass(string name)
 {
     public string Name { get; } = name;
 
@@ -92,6 +92,13 @@ internal sealed class VbaClass(string name)
         return this;
     }
 
+    /// <summary>What is meant when something in parentheses follows it, when that has no name of its own: Me("TextBox1").</summary>
+    public VbaClass Items(VbaMember item)
+    {
+        Item = item;
+        return this;
+    }
+
     public VbaClass Stands(string member)
     {
         Default = Members[member];
@@ -112,6 +119,7 @@ internal static partial class VbaClasses
         {
             All.Add(c.Name, c);
         }
+        NameForms();
     }
 
     /// <summary>A kind of thing by its name, with or without the library in front of it.</summary>
@@ -119,13 +127,15 @@ internal static partial class VbaClasses
     {
         name = name.StartsWith("Excel.", StringComparison.OrdinalIgnoreCase) ? name[6..] : name.StartsWith("VBA.", StringComparison.OrdinalIgnoreCase) ? name[4..] : name;
         // "Worksheets" and "Sheets" are the same here; there is no other kind of sheet that a macro could use.
-        return All.GetValueOrDefault(name.Equals("Worksheets", StringComparison.OrdinalIgnoreCase) ? "Sheets" : name) is { } c && c != Library && c != Global ? c : null;
+        return All.GetValueOrDefault(name.Equals("Worksheets", StringComparison.OrdinalIgnoreCase) ? "Sheets" : name) is { } c && c != Library && c != Global ? c : InForms(name);
     }
 
     internal static IEnumerable<VbaClass> Kinds => All.Values;
 
     /// <summary>Whether anything there is has a member of this name: when it is not known what a variable holds.</summary>
-    public static bool AnyHas(string member) => All.Values.Any(c => c != Library && c != Global && c.Members.ContainsKey(member));
+    /// <param name="member">Its name.</param>
+    /// <param name="forms">There are windows in the project: what is on them counts as well.</param>
+    public static bool AnyHas(string member, bool forms) => All.Values.Any(c => c != Library && c != Global && c.Members.ContainsKey(member)) || forms && OfForms.Values.Any(c => c.Members.ContainsKey(member));
 
     // ---- To write them down shortly ----
 

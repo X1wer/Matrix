@@ -32,6 +32,35 @@ internal static class VbaConstants
         + "xlValues -4163 xlFormulas -4123 xlComments -4144 xlPart 2 xlWhole 1 xlByRows 1 xlByColumns 2 xlNext 1 xlPrevious 2 "
         + "xlCellTypeLastCell 11 xlCellTypeVisible 12 xlCellTypeBlanks 4 xlCellTypeConstants 2 xlCellTypeFormulas -4123 xlCellTypeComments -4144 xlNumbers 1 xlTextValues 2 xlLogical 4 xlErrors 16 "
         + "xlFillDefault 0 xlFillCopy 1 xlFillSeries 2 xlFillFormats 3 xlFillValues 4 xlFillDays 5 xlFillWeekdays 6 xlFillMonths 7 xlFillYears 8 xlLinearTrend 9 xlGrowthTrend 10 "
+        // Windows of macros: how they are shown and closed, keys, the colours of Windows, and what their controls can be set to
+        + "vbModeless 0 vbModal 1 vbFormControlMenu 0 vbFormCode 1 vbAppWindows 2 vbAppTaskManager 3 "
+        + "vbKeyLButton 1 vbKeyRButton 2 vbKeyCancel 3 vbKeyMButton 4 vbKeyBack 8 vbKeyTab 9 vbKeyClear 12 vbKeyReturn 13 vbKeyShift 16 vbKeyControl 17 vbKeyMenu 18 vbKeyPause 19 vbKeyCapital 20 vbKeyEscape 27 vbKeySpace 32 vbKeyPageUp 33 "
+        + "vbKeyPageDown 34 vbKeyEnd 35 vbKeyHome 36 vbKeyLeft 37 vbKeyUp 38 vbKeyRight 39 vbKeyDown 40 vbKeySelect 41 vbKeyPrint 42 vbKeyExecute 43 vbKeySnapshot 44 vbKeyInsert 45 vbKeyDelete 46 vbKeyHelp 47 vbKeyNumlock 144 vbKeyMultiply 106 "
+        + "vbKeyAdd 107 vbKeySeparator 108 vbKeySubtract 109 vbKeyDecimal 110 vbKeyDivide 111 vbKeyA 65 vbKeyB 66 vbKeyC 67 vbKeyD 68 vbKeyE 69 vbKeyF 70 vbKeyG 71 vbKeyH 72 vbKeyI 73 vbKeyJ 74 vbKeyK 75 vbKeyL 76 vbKeyM 77 vbKeyN 78 vbKeyO 79 "
+        + "vbKeyP 80 vbKeyQ 81 vbKeyR 82 vbKeyS 83 vbKeyT 84 vbKeyU 85 vbKeyV 86 vbKeyW 87 vbKeyX 88 vbKeyY 89 vbKeyZ 90 vbKey0 48 vbKey1 49 vbKey2 50 vbKey3 51 vbKey4 52 vbKey5 53 vbKey6 54 vbKey7 55 vbKey8 56 vbKey9 57 vbKeyNumpad0 96 "
+        + "vbKeyNumpad1 97 vbKeyNumpad2 98 vbKeyNumpad3 99 vbKeyNumpad4 100 vbKeyNumpad5 101 vbKeyNumpad6 102 vbKeyNumpad7 103 vbKeyNumpad8 104 vbKeyNumpad9 105 vbKeyF1 112 vbKeyF2 113 vbKeyF3 114 vbKeyF4 115 vbKeyF5 116 vbKeyF6 117 vbKeyF7 118 "
+        + "vbKeyF8 119 vbKeyF9 120 vbKeyF10 121 vbKeyF11 122 vbKeyF12 123 vbKeyF13 124 vbKeyF14 125 vbKeyF15 126 vbKeyF16 127 "
+        + "vbScrollBars -2147483648 vbDesktop -2147483647 vbActiveTitleBar -2147483646 vbInactiveTitleBar -2147483645 vbMenuBar -2147483644 vbWindowBackground -2147483643 vbWindowFrame -2147483642 vbMenuText -2147483641 vbWindowText -2147483640 "
+        + "vbTitleBarText -2147483639 vbActiveBorder -2147483638 vbInactiveBorder -2147483637 vbApplicationWorkspace -2147483636 vbHighlight -2147483635 vbHighlightText -2147483634 vbButtonFace -2147483633 vbButtonShadow -2147483632 "
+        + "vbGrayText -2147483631 vbButtonText -2147483630 vbInactiveCaptionText -2147483629 vb3DHighlight -2147483628 vb3DDKShadow -2147483627 vb3DLight -2147483626 vbInfoText -2147483625 vbInfoBackground -2147483624 vb3DFace -2147483633 "
+        + "vb3DShadow -2147483632 "
+        + "fmDropEffectNone 0 fmDropEffectCopy 1 fmDropEffectMove 2 fmDropEffectCopyOrMove 3 fmActionCut 0 fmActionCopy 1 fmActionPaste 2 fmActionDragDrop 3 fmModeInherit -2 fmModeOn -1 fmModeOff 0 fmMousePointerDefault 0 fmMousePointerArrow 1 "
+        + "fmMousePointerCross 2 fmMousePointerIBeam 3 fmMousePointerSizeNESW 6 fmMousePointerSizeNS 7 fmMousePointerSizeNWSE 8 fmMousePointerSizeWE 9 fmMousePointerUpArrow 10 fmMousePointerHourGlass 11 fmMousePointerNoDrop 12 "
+        + "fmMousePointerAppStarting 13 fmMousePointerHelp 14 fmMousePointerSizeAll 15 fmMousePointerCustom 99 fmScrollBarsNone 0 fmScrollBarsHorizontal 1 fmScrollBarsVertical 2 fmScrollBarsBoth 3 fmScrollActionNoChange 0 fmScrollActionLineUp 1 "
+        + "fmScrollActionLineDown 2 fmScrollActionPageUp 3 fmScrollActionPageDown 4 fmScrollActionBegin 5 fmScrollActionEnd 6 _fmScrollActionAbsoluteChange 7 fmScrollActionPropertyChange 8 fmScrollActionControlRequest 9 "
+        + "fmScrollActionFocusRequest 10 fmCycleAllForms 0 fmCycleCurrentForm 2 fmZOrderFront 0 fmZOrderBack 1 fmBorderStyleNone 0 fmBorderStyleSingle 1 fmTextAlignLeft 1 fmTextAlignCenter 2 fmTextAlignRight 3 fmAlignmentLeft 0 fmAlignmentRight 1 "
+        + "fmBackStyleTransparent 0 fmBackStyleOpaque 1 fmVerticalScrollBarSideRight 0 fmVerticalScrollBarSideLeft 1 fmLayoutEffectNone 0 fmLayoutEffectInitiate 1 _fmLayoutEffectRespond 2 fmSpecialEffectFlat 0 fmSpecialEffectRaised 1 "
+        + "fmSpecialEffectSunken 2 fmSpecialEffectEtched 3 fmSpecialEffectBump 6 fmDragStateEnter 0 fmDragStateLeave 1 fmDragStateOver 2 fmPictureSizeModeClip 0 fmPictureSizeModeStretch 1 fmPictureSizeModeZoom 3 fmPictureAlignmentTopLeft 0 "
+        + "fmPictureAlignmentTopRight 1 fmPictureAlignmentCenter 2 fmPictureAlignmentBottomLeft 3 fmPictureAlignmentBottomRight 4 fmButtonEffectFlat 0 fmButtonEffectSunken 2 fmOrientationAuto -1 fmOrientationVertical 0 fmOrientationHorizontal 1 "
+        + "fmPicturePositionLeftTop 0 fmPicturePositionLeftCenter 1 fmPicturePositionLeftBottom 2 fmPicturePositionRightTop 3 fmPicturePositionRightCenter 4 fmPicturePositionRightBottom 5 fmPicturePositionAboveLeft 6 "
+        + "fmPicturePositionAboveCenter 7 fmPicturePositionAboveRight 8 fmPicturePositionBelowLeft 9 fmPicturePositionBelowCenter 10 fmPicturePositionBelowRight 11 fmPicturePositionCenter 12 fmDisplayStyleText 1 fmDisplayStyleList 2 "
+        + "fmDisplayStyleCombo 3 fmDisplayStyleCheckBox 4 fmDisplayStyleOptionButton 5 fmDisplayStyleToggle 6 fmDisplayStyleDropList 7 fmShowDropButtonWhenNever 0 fmShowDropButtonWhenFocus 1 fmShowDropButtonWhenAlways 2 fmMultiSelectSingle 0 "
+        + "fmMultiSelectMulti 1 fmMultiSelectExtended 2 fmListStylePlain 0 fmListStyleOption 1 fmEnterFieldBehaviorSelectAll 0 fmEnterFieldBehaviorRecallSelection 1 fmDragBehaviorDisabled 0 fmDragBehaviorEnabled 1 fmMatchEntryFirstLetter 0 "
+        + "fmMatchEntryComplete 1 fmMatchEntryNone 2 fmDropButtonStylePlain 0 fmDropButtonStyleArrow 1 fmDropButtonStyleEllipsis 2 fmDropButtonStyleReduce 3 fmStyleDropDownCombo 0 fmStyleDropDownList 2 fmTabOrientationTop 0 "
+        + "fmTabOrientationBottom 1 fmTabOrientationLeft 2 fmTabOrientationRight 3 fmTabStyleTabs 0 fmTabStyleButtons 1 fmTabStyleNone 2 fmIMEModeNoControl 0 fmIMEModeOn 1 fmIMEModeOff 2 fmIMEModeDisable 3 fmIMEModeHiragana 4 fmIMEModeKatakana 5 "
+        + "fmIMEModeKatakanaHalf 6 fmIMEModeAlphaFull 7 fmIMEModeAlpha 8 fmIMEModeHangulFull 9 fmIMEModeHangul 10 fmIMEModeHanziFull 11 fmIMEModeHanzi 12 fmTransitionEffectNone 0 fmTransitionEffectCoverUp 1 fmTransitionEffectCoverRightUp 2 "
+        + "fmTransitionEffectCoverRight 3 fmTransitionEffectCoverRightDown 4 fmTransitionEffectCoverDown 5 fmTransitionEffectCoverLeftDown 6 fmTransitionEffectCoverLeft 7 fmTransitionEffectCoverLeftUp 8 fmTransitionEffectPushUp 9 "
+        + "fmTransitionEffectPushRight 10 fmTransitionEffectPushDown 11 fmTransitionEffectPushLeft 12 "
         // The rest
         + "xlCalculationAutomatic -4105 xlCalculationManual -4135 xlCalculationSemiautomatic 2 xlA1 1 xlR1C1 -4150 xlSheetVisible -1 xlSheetHidden 0 xlSheetVeryHidden 2 xlWorksheet -4167 xlChart -4109 xlMinimized -4140 xlMaximized -4137 xlNormal -4143 xlDefault -4143 xlWait 2 xlBeep -1 "
         + "xlErrDiv0 2007 xlErrNA 2042 xlErrName 2029 xlErrNull 2000 xlErrNum 2036 xlErrRef 2023 xlErrValue 2015");
@@ -72,16 +101,24 @@ internal static class VbaErrors
         (17, "Can't perform requested operation", "A kért művelet nem végezhető el"),
         (20, "Resume without error", "Resume utasítás hiba nélkül"),
         (28, "Out of stack space", "Az eljárások túl mélyen hívják egymást"),
+        (70, "Permission denied", "Ehhez itt nincs mód: a lista cellákból készül"),
         (91, "Object variable or With block variable not set", "A változóban nincs objektum"),
         (92, "For loop not initialized", "A For ciklus nincs előkészítve"),
         (94, "Invalid use of Null", "A Null érték itt nem használható"),
+        (361, "Can't load or unload this object", "Ezt nem lehet betölteni vagy bezárni"),
+        (380, "Invalid property value", "Ilyen értéket ez nem vehet fel"),
+        (381, "Invalid property array index", "Nincs ilyen sora vagy oszlopa a listának"),
+        (400, "Form already displayed; can't show modally", "Ez az ablak már nyitva van"),
+        (401, "Can't show non-modal form when modal form is displayed", "Amíg egy ablak válaszra vár, mellé nem nyitható másik, amelyik nem vár"),
         (424, "Object required", "Itt egy objektumra van szükség"),
         (438, "Object doesn't support this property or method", "Az objektumnak nincs ilyen tulajdonsága vagy művelete"),
         (448, "Named argument not found", "Nincs ilyen nevű argumentum"),
         (449, "Argument not optional", "Egy kötelező argumentum hiányzik"),
+        (444, "Method not applicable in this context", "Itt ez a művelet nem végezhető el"),
         (450, "Wrong number of arguments or invalid property assignment", "Nem jó az argumentumok száma"),
         (451, "Object is not a collection", "Az objektum nem gyűjtemény"),
         (457, "This key is already associated with an element of this collection", "Ilyen kulcsú elem már van a gyűjteményben"),
+        (2110, "Can't move focus to the control because it is invisible, not enabled, or of a type that does not accept the focus.", "A billentyűzet nem vihető oda: nem látszik, nem használható, vagy nem olyan fajta"),
         (1004, "Application-defined or object-defined error", "A művelet ezekkel a cellákkal vagy ezzel az értékkel nem végezhető el"),
     ];
 

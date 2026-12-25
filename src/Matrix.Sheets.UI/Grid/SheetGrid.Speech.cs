@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Matrix.Common.Localization;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Slicers;
 
 namespace Matrix.Sheets.UI.Grid;
 
@@ -48,9 +49,10 @@ public sealed partial class SheetGrid
         RowHead,
         Cell,
         Picture,
+        Slice,
     }
 
-    /// <summary>What a part stands for; pictures have their number in Row.</summary>
+    /// <summary>What a part stands for; pictures have their number in Row. In a slicer Col is the item, or below zero one of its buttons (<see cref="SlicePart"/>).</summary>
     private readonly record struct PartKey(PartKind Kind, int Row, int Col);
 
     /// <summary>The part of the sheet at a point of this element.</summary>
@@ -59,6 +61,10 @@ public sealed partial class SheetGrid
         if (_vm is null || !Sheet.IsWorksheet || !new Rect(RenderSize).Contains(p))
         {
             return null;
+        }
+        if (SliceAt(p) is var (slicer, box, _))
+        {
+            return SliceKey(slicer, box);
         }
         if (PictureAt(p) is { } hit)
         {
@@ -77,6 +83,23 @@ public sealed partial class SheetGrid
         return p.X < _rowHead ? new PartKey(PartKind.RowHead, _rows[row].Index, 0) : col < 0 ? null : CellKey(_rows[row].Index, _cols[col].Index);
     }
 
+    private static PartKey SliceKey(PictureInfo slicer, SliceBox box) => new(PartKind.Slice, slicer.Drawing.Index, box.Part == SlicePart.Item ? box.Index : -(int)box.Part);
+
+    /// <summary>What can be pressed in a slicer, as a part; null when it is not seen at the moment.</summary>
+    private (PictureInfo Info, SliceBox Box)? SliceOf(PartKey key) => PictureOf(key) is { Slicer: not null } info && SlicerOf(info) is var (picture, _) && picture.Boxes.FirstOrDefault(b => SliceKey(info, b) == key) is { Part: not SlicePart.None } box ? (info, box) : null;
+
+    /// <summary>Tells a screen reader what is chosen in a slicer now.</summary>
+    internal void SaySlicer(SlicerView slicer)
+    {
+        LastTold = SpokenSlicer(slicer);
+        if (AutomationPeer.ListenerExists(AutomationEvents.Notification) && UIElementAutomationPeer.CreatePeerForElement(this) is { } peer)
+        {
+            Say(peer, LastTold);
+        }
+    }
+
+    private string SpokenSlicer(SlicerView slicer) => slicer.Slicer.Caption + ": " + slicer.Info.Said(Sheet.Book.Culture);
+
     /// <summary>Of cells merged into one the upper left stands for all.</summary>
     private PartKey CellKey(int row, int col) => Sheet.MergeAt(row, col) is { } m ? new PartKey(PartKind.Cell, m.Row1, m.Col1) : new PartKey(PartKind.Cell, row, col);
 
@@ -93,6 +116,8 @@ public sealed partial class SheetGrid
                 return _rows.FindIndex(r => r.Index == key.Row) is >= 0 and var j ? new Rect(_rowStrip, _rows[j].At, _rowHead - _rowStrip, _rows[j].Size) : null;
             case PartKind.Picture:
                 return PictureOf(key) is { } picture && RectOf(picture) is { } at ? Rect.Intersect(at, new Rect(RenderSize)) : null;
+            case PartKind.Slice:
+                return SliceOf(key) is var (info, box) && RectOf(info, box) is { } inside ? Rect.Intersect(inside, new Rect(RenderSize)) : null;
             default:
                 return RectOf(key.Row, key.Col) is { } r ? Rect.Intersect(r, new Rect(RenderSize)) : null;
         }
@@ -169,6 +194,10 @@ public sealed partial class SheetGrid
                 foreach (var p in grid._vm!.PicturesOf(grid.Sheet))
                 {
                     Add(new PartKey(PartKind.Picture, p.Drawing.Index, 0));
+                    foreach (var box in grid.SlicerOf(p)?.Picture.Boxes ?? [])
+                    {
+                        Add(SliceKey(p, box));
+                    }
                 }
                 Add(ActiveKey);
                 foreach (var key in _asked)
@@ -341,7 +370,7 @@ public sealed partial class SheetGrid
         {
             PartKind.Cell => AutomationControlType.DataItem,
             PartKind.Picture => Picture is { IsButton: true } ? AutomationControlType.Button : AutomationControlType.Image,
-            PartKind.Corner => AutomationControlType.Button,
+            PartKind.Corner or PartKind.Slice => AutomationControlType.Button,
             _ => AutomationControlType.HeaderItem,
         };
 
@@ -359,6 +388,7 @@ public sealed partial class SheetGrid
             PartKind.Cell => A1.Cell(key.Row, key.Col),
             PartKind.ColumnHead => A1.Col(key.Col),
             PartKind.RowHead => (key.Row + 1).ToString(CultureInfo.InvariantCulture),
+            PartKind.Slice => $"Slice{key.Row}.{key.Col}",
             _ => key.Kind + key.Row.ToString(CultureInfo.InvariantCulture),
         };
 
@@ -374,9 +404,26 @@ public sealed partial class SheetGrid
                 PartKind.Cell => IsActive ? Vm.SpokenPlace : Vm.SpokenCell(key.Row, key.Col),
                 PartKind.ColumnHead => ColumnName(),
                 PartKind.RowHead => Loc.F("Speech_Row", key.Row + 1),
-                PartKind.Picture => Picture is { } p ? p.Label : "",
+                PartKind.Picture => Picture is { Slicer: { } slicer } ? Grid.SpokenSlicer(slicer) : Picture is { } p ? p.Label : "",
+                PartKind.Slice => SliceName(),
                 _ => Loc.Get("Speech_All"),
             };
+        }
+
+        /// <summary>An item of a slicer with whether it is chosen, or what a button of it does.</summary>
+        private string SliceName()
+        {
+            if (Grid.SliceOf(key) is not var (picture, box))
+            {
+                return "";
+            }
+            var info = picture.Slicer!.Info;
+            if (box.Part != SlicePart.Item)
+            {
+                return box.Part == SlicePart.Level ? Loc.F("Slicer_LevelNow", Loc.Get("Slicer_" + info.Slicer.Level)) : box.Part == SlicePart.Several && info.Several ? Loc.Get("Slicer_SeveralOn") : Loc.Get(box.Part == SlicePart.On ? "Slicer_Forward" : "Slicer_" + box.Part);
+            }
+            var (name, on, data) = info.IsTimeline ? (info.Time[box.Index].Above + " " + info.Time[box.Index].Name, info.Time[box.Index].IsOn, true) : (SlicerInfo.NameOf(info.Items[box.Index]), info.Items[box.Index].IsOn, info.Items[box.Index].HasData);
+            return name.Trim() + ", " + Loc.Get(on ? "Slicer_On" : "Slicer_Off") + (data ? "" : ", " + Loc.Get("Slicer_NoData"));
         }
 
         /// <summary>The column with the name it has in the list the user is in.</summary>
@@ -421,7 +468,7 @@ public sealed partial class SheetGrid
 
         protected override bool IsControlElementCore() => true;
 
-        protected override bool IsContentElementCore() => key.Kind is PartKind.Cell or PartKind.Picture;
+        protected override bool IsContentElementCore() => key.Kind is PartKind.Cell or PartKind.Picture or PartKind.Slice;
 
         protected override bool IsEnabledCore() => Grid.IsEnabled;
 
@@ -447,15 +494,18 @@ public sealed partial class SheetGrid
             PatternInterface.SelectionItem => IsCell || key.Kind == PartKind.Picture ? this : null,
             PatternInterface.ScrollItem => IsCell || key.Kind == PartKind.Picture ? this : null,
             PatternInterface.Invoke => IsCell ? null : this,
-            PatternInterface.ExpandCollapse => IsCell && IsThere && (Matrix.Sheets.Editing.Editor.FilterAt(_sheet, key.Row, key.Col) is not null || _sheet.Checks.At(key.Row, key.Col) is { HasArrow: true }) ? this : null,
+            PatternInterface.ExpandCollapse => IsCell && IsThere && (Matrix.Sheets.Editing.Editor.FilterAt(_sheet, key.Row, key.Col) is not null || _sheet.Checks.At(key.Row, key.Col) is { HasArrow: true } || Vm.PivotFoldAt(key.Row, key.Col) is not null) ? this : null,
             _ => null,
         };
+
+        /// <summary>Something lies over the sheet, a question or a window of a macro, or work is going on: as with the mouse, nothing can be done with it then.</summary>
+        private bool IsShut => Vm.Shell.HasDialog || Vm.Shell.IsBusy || Vm.Shell.IsCovered;
 
         /// <summary>What is being typed is finished first; when that cannot be, nothing happens.</summary>
         private bool Choose(bool add)
         {
             MustBeThere();
-            if (!Vm.FinishTyping())
+            if (IsShut || !Vm.FinishTyping())
             {
                 return false;
             }
@@ -546,7 +596,7 @@ public sealed partial class SheetGrid
             // Pressing a button may take long, or ask something: whoever has pressed it is not to wait for that.
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
-                if (!IsThere || Vm.Shell.HasDialog || Vm.Shell.IsBusy || !Vm.FinishTyping())
+                if (!IsThere || IsShut || !Vm.FinishTyping())
                 {
                     return;
                 }
@@ -561,6 +611,9 @@ public sealed partial class SheetGrid
                     case PartKind.RowHead:
                         Grid.Place.Select(new Area(key.Row, 0, key.Row, A1.MaxCols - 1));
                         break;
+                    case PartKind.Slice when Grid.SliceOf(key) is var (info, box):
+                        Grid.PressSlice(info, box);
+                        return;
                     case PartKind.Picture when Picture is { } p:
                         Vm.ChoosePicture(p);
                         if (p.IsButton)
@@ -573,10 +626,29 @@ public sealed partial class SheetGrid
             });
         }
 
-        ExpandCollapseState IExpandCollapseProvider.ExpandCollapseState => IsActive && Grid._editor.IsOpened ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+        ExpandCollapseState IExpandCollapseProvider.ExpandCollapseState => Vm.PivotFoldAt(key.Row, key.Col) is { } group ? group.Folded ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded : IsActive && Grid._editor.IsOpened ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+
+        /// <summary>Folds a group of a pivot table; false when the cell is none.</summary>
+        private bool FoldGroup(bool fold)
+        {
+            if (Vm.PivotFoldAt(key.Row, key.Col) is not { } group)
+            {
+                return false;
+            }
+            if (group.Folded != fold && Choose(add: false))
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Vm.FoldPivot(key.Row, key.Col));
+            }
+            return true;
+        }
 
         void IExpandCollapseProvider.Expand()
         {
+            MustBeThere();
+            if (FoldGroup(false))
+            {
+                return;
+            }
             if (Choose(add: false))
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Grid.Press(Key.Down, ModifierKeys.Alt));
@@ -586,6 +658,10 @@ public sealed partial class SheetGrid
         void IExpandCollapseProvider.Collapse()
         {
             MustBeThere();
+            if (FoldGroup(true))
+            {
+                return;
+            }
             if (IsActive && Grid._editor.IsOpened)
             {
                 Grid._editor.Cancel();

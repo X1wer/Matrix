@@ -58,7 +58,7 @@ public static partial class FunctionTable
         Add("FVSCHEDULE", "KJÉ", 2, 2, "nr", F, (e, a) =>
         {
             var l = new List<double>();
-            return Numbers(e, [a[1]], l) is { } error ? error : l.Aggregate(N(a, 0), (v, r) => v * (1 + r));
+            return OnlyNumbers(e, [a[1]], l) is { } error ? error : l.Aggregate(N(a, 0), (v, r) => v * (1 + r));
         });
 
         Add("NPV", "NMÉ", 2, Many, "n|r", F, (e, a) =>

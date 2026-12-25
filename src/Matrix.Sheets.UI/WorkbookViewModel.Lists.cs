@@ -81,7 +81,7 @@ public sealed partial class WorkbookViewModel
         ImportSettingsCommand = new RelayCommand(OpenImportSettings, () => CanReadAgain);
         GroupCommand = With(w => Group(w as string));
         UngroupCommand = With(w => Ungroup(w as string));
-        FoldCommand = new RelayCommand(on => FoldHere((bool)on!), on => IsWorksheet && GroupHere((bool)on!) is not null);
+        FoldCommand = new RelayCommand(on => FoldHere((bool)on!), on => IsWorksheet && (GroupHere((bool)on!) is not null || PivotFoldAt(Place.Active.Row, Place.Active.Col) is { } group && group.Folded != (bool)on!));
         FoldAllCommand = new RelayCommand(on => FoldAll((bool)on!), _ => IsWorksheet && (_sheet.RowOutline.Depth > 0 || _sheet.ColumnOutline.Depth > 0));
     }
 
@@ -127,6 +127,14 @@ public sealed partial class WorkbookViewModel
 
     private void FoldHere(bool fold)
     {
+        if (PivotFoldAt(Place.Active.Row, Place.Active.Col) is { } pivot)
+        {
+            if (pivot.Folded != fold)
+            {
+                FoldPivot(Place.Active.Row, Place.Active.Col);
+            }
+            return;
+        }
         if (GroupHere(fold) is { } group)
         {
             Fold(group, fold);

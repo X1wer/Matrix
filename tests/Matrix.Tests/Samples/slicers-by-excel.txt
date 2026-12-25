@@ -1,0 +1,1051 @@
+click	rows Shop=*
+click	rows Group=Fun;Hats
+click	above Shop=Corner;Market
+click	only Group=Hats;Rent
+click	line Day line@2026-01-01..2026-03-31
+click	line Kind=x
+click	months Day line@2025-11-01..2025-11-30
+click	months Kind=x
+click	one Shop=Market;Corner
+click	table Shop=Mall
+phase	sli
+seen	slicer|rows Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|1|1
+seen	item|Fun|0|1
+seen	item|Travel|0|1
+seen	item|Hats|0|0
+seen	item|Rent|1|0
+seen	slicer|rows Shop|Shop
+seen	item|Market|1|1
+seen	item|Mall|0|1
+seen	item|Corner|0|1
+seen	slicer|above Shop|Shop
+seen	item|Corner|0|1
+seen	item|Mall|1|1
+seen	item|Market|0|1
+seen	slicer|only Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|0|1
+seen	item|Fun|0|1
+seen	item|Hats|1|1
+seen	item|Rent|0|1
+seen	item|Travel|0|1
+seen	line|line Day line|2025-10-01|2025-12-31|35
+seen	slicer|line Kind|Kind
+seen	item|x|1|1
+seen	item|y|1|1
+seen	line|months Day line|2025-10-01|2026-02-28|35
+seen	slicer|months Kind|Kind
+seen	item|x|1|1
+seen	item|y|1|1
+seen	slicer|one Shop|Shop
+seen	item|Corner|0|1
+seen	item|Mall|1|1
+seen	item|Market|0|1
+seen	slicer|table Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|1|1
+seen	item|Fun|1|1
+seen	item|Hats|0|1
+seen	item|Rent|0|1
+seen	item|Travel|0|1
+seen	slicer|table Shop|Shop
+seen	item|Corner|1|1
+seen	item|Mall|1|1
+seen	item|Market|1|1
+seen	slicer|table Day|Day
+seen	item|2025-10-04|1|1
+seen	item|2025-10-15|1|1
+seen	item|2025-10-26|1|1
+seen	item|2025-11-13|1|1
+seen	item|2025-11-17|1|1
+seen	item|2025-11-24|1|1
+seen	item|2025-12-05|1|1
+seen	item|2025-12-16|1|1
+seen	item|2025-12-20|1|1
+seen	item|2026-01-18|1|1
+seen	item|2026-03-03|1|1
+seen	item|2026-03-18|1|1
+seen	item|2026-03-29|1|1
+seen	item|2026-04-09|1|1
+seen	item|2026-04-16|1|1
+seen	item|2026-04-27|1|1
+seen	item|2026-05-01|1|1
+seen	item|2026-05-23|1|1
+seen	item|2026-06-25|1|1
+seen	item|2026-07-06|1|1
+seen	item|2026-07-17|1|1
+seen	item|2026-08-30|1|1
+seen	item|2026-09-10|1|1
+seen	item|2026-09-21|1|1
+seen	item|2025-09-01|1|0
+seen	item|2025-09-08|1|0
+seen	item|2025-09-12|1|0
+seen	item|2025-09-19|1|0
+seen	item|2025-09-23|1|0
+seen	item|2025-09-30|1|0
+seen	item|2025-10-11|1|0
+seen	item|2025-10-22|1|0
+seen	item|2025-11-02|1|0
+seen	item|2025-11-06|1|0
+seen	item|2025-11-28|1|0
+seen	item|2025-12-09|1|0
+seen	item|2025-12-27|1|0
+seen	item|2025-12-31|1|0
+seen	item|2026-01-07|1|0
+seen	item|2026-01-11|1|0
+seen	item|2026-01-22|1|0
+seen	item|2026-01-29|1|0
+seen	item|2026-02-02|1|0
+seen	item|2026-02-09|1|0
+seen	item|2026-02-13|1|0
+seen	item|2026-02-20|1|0
+seen	item|2026-02-24|1|0
+seen	item|2026-03-07|1|0
+seen	item|2026-03-14|1|0
+seen	item|2026-03-25|1|0
+seen	item|2026-04-05|1|0
+seen	item|2026-04-20|1|0
+seen	item|2026-05-08|1|0
+seen	item|2026-05-12|1|0
+seen	item|2026-06-03|1|0
+seen	item|2026-06-14|1|0
+seen	item|2026-07-28|1|0
+seen	item|2026-08-08|1|0
+seen	item|2026-08-19|1|0
+seen	item|2026-10-02|1|0
+hidden	table	2,3,4,8,10,11,13,14,15,16,17,18,19,23,25,27,28,32,33,34,38,39,40,41,42,43,44,49,50,52,53,54,56,57,58,61
+cell	rows	B6	s	V1 Amount
+cell	rows	C6	s	Oszlopcímkék
+cell	rows	B7	s	Sorcímkék
+cell	rows	C7	s	x
+cell	rows	D7	s	y
+cell	rows	E7	s	Végösszeg
+cell	rows	B8	s	Food
+cell	rows	C8	n	6756
+cell	rows	D8	n	19063
+cell	rows	E8	n	25819
+cell	rows	B9	s	Végösszeg
+cell	rows	C9	n	6756
+cell	rows	D9	n	19063
+cell	rows	E9	n	25819
+cell	above	B4	s	Shop
+cell	above	C4	s	Mall
+cell	above	C6	s	Oszlopcímkék
+cell	above	C7	s	x
+cell	above	E7	s	y
+cell	above	G7	s	Összes V1 Amount
+cell	above	H7	s	Összes V2 Pieces
+cell	above	B8	s	Sorcímkék
+cell	above	C8	s	V1 Amount
+cell	above	D8	s	V2 Pieces
+cell	above	E8	s	V1 Amount
+cell	above	F8	s	V2 Pieces
+cell	above	B9	s	Clothes
+cell	above	C9	n	3415
+cell	above	D9	n	6
+cell	above	E9	n	22491
+cell	above	F9	n	5
+cell	above	G9	n	25906
+cell	above	H9	n	11
+cell	above	B10	s	Food
+cell	above	C10	n	16476
+cell	above	D10	n	10
+cell	above	E10	n	35426
+cell	above	F10	n	8
+cell	above	G10	n	51902
+cell	above	H10	n	18
+cell	above	B11	s	Fun
+cell	above	C11	n	19891
+cell	above	D11	n	12
+cell	above	E11	n	5638
+cell	above	F11	n	4
+cell	above	G11	n	25529
+cell	above	H11	n	16
+cell	above	B12	s	Rent
+cell	above	C12	n	23232
+cell	above	D12	n	6
+cell	above	E12	n	1946
+cell	above	F12	n	5
+cell	above	G12	n	25178
+cell	above	H12	n	11
+cell	above	B13	s	Travel
+cell	above	C13	n	2310
+cell	above	D13	n	2
+cell	above	E13	n	12117
+cell	above	F13	n	8
+cell	above	G13	n	14427
+cell	above	H13	n	10
+cell	above	B14	s	Végösszeg
+cell	above	C14	n	65324
+cell	above	D14	n	36
+cell	above	E14	n	77618
+cell	above	F14	n	30
+cell	above	G14	n	142942
+cell	above	H14	n	66
+cell	only	B6	s	Sorcímkék
+cell	only	C6	s	V1 Amount
+cell	only	B7	s	Corner
+cell	only	C7	n	4169
+cell	only	B8	s	Végösszeg
+cell	only	C8	n	4169
+cell	line	B6	s	V1 Amount
+cell	line	C6	s	Oszlopcímkék
+cell	line	B7	s	Sorcímkék
+cell	line	C7	s	x
+cell	line	D7	s	y
+cell	line	E7	s	Végösszeg
+cell	line	B8	s	Clothes
+cell	line	C8	n	23609
+cell	line	D8	n	17668
+cell	line	E8	n	41277
+cell	line	B9	s	Corner
+cell	line	C9	n	14994
+cell	line	E9	n	14994
+cell	line	B10	s	Mall
+cell	line	D10	n	4910
+cell	line	E10	n	4910
+cell	line	B11	s	Market
+cell	line	C11	n	8615
+cell	line	D11	n	12758
+cell	line	E11	n	21373
+cell	line	B12	s	Food
+cell	line	C12	n	16476
+cell	line	D12	n	7120
+cell	line	E12	n	23596
+cell	line	B13	s	Mall
+cell	line	C13	n	16476
+cell	line	E13	n	16476
+cell	line	B14	s	Market
+cell	line	D14	n	7120
+cell	line	E14	n	7120
+cell	line	B15	s	Fun
+cell	line	C15	n	10548
+cell	line	D15	n	12030
+cell	line	E15	n	22578
+cell	line	B16	s	Corner
+cell	line	C16	n	4897
+cell	line	D16	n	17230
+cell	line	E16	n	22127
+cell	line	B17	s	Mall
+cell	line	C17	n	5651
+cell	line	D17	n	5638
+cell	line	E17	n	11289
+cell	line	B18	s	Market
+cell	line	D18	n	-10838
+cell	line	E18	n	-10838
+cell	line	B19	s	Rent
+cell	line	C19	n	9343
+cell	line	E19	n	9343
+cell	line	B20	s	Corner
+cell	line	C20	n	9343
+cell	line	E20	n	9343
+cell	line	B21	s	Travel
+cell	line	D21	n	6392
+cell	line	E21	n	6392
+cell	line	B22	s	Market
+cell	line	D22	n	6392
+cell	line	E22	n	6392
+cell	line	B23	s	Végösszeg
+cell	line	C23	n	59976
+cell	line	D23	n	43210
+cell	line	E23	n	103186
+cell	months	B6	s	V1 Amount
+cell	months	C6	s	Oszlopcímkék
+cell	months	B7	s	Sorcímkék
+cell	months	C7	s	x
+cell	months	D7	s	y
+cell	months	E7	s	Végösszeg
+cell	months	B8	s	2025
+cell	months	C8	n	59976
+cell	months	D8	n	43210
+cell	months	E8	n	103186
+cell	months	B9	s	okt
+cell	months	C9	n	19440
+cell	months	D9	n	7120
+cell	months	E9	n	26560
+cell	months	B10	s	nov
+cell	months	C10	n	29988
+cell	months	D10	n	14994
+cell	months	E10	n	44982
+cell	months	B11	s	dec
+cell	months	C11	n	10548
+cell	months	D11	n	21096
+cell	months	E11	n	31644
+cell	months	B12	s	2026
+cell	months	C12	n	13860
+cell	months	D12	n	9240
+cell	months	E12	n	23100
+cell	months	B13	s	jan
+cell	months	C13	n	9517
+cell	months	D13	n	6102
+cell	months	E13	n	15619
+cell	months	B14	s	febr
+cell	months	C14	n	4343
+cell	months	D14	n	3138
+cell	months	E14	n	7481
+cell	months	B15	s	Végösszeg
+cell	months	C15	n	73836
+cell	months	D15	n	52450
+cell	months	E15	n	126286
+cell	one	B6	s	V1 Amount
+cell	one	C6	s	Oszlopcímkék
+cell	one	B7	s	Sorcímkék
+cell	one	C7	s	x
+cell	one	D7	s	y
+cell	one	E7	s	Végösszeg
+cell	one	B8	s	Clothes
+cell	one	C8	n	3415
+cell	one	D8	n	22491
+cell	one	E8	n	25906
+cell	one	B9	s	Food
+cell	one	C9	n	16476
+cell	one	D9	n	35426
+cell	one	E9	n	51902
+cell	one	B10	s	Fun
+cell	one	C10	n	19891
+cell	one	D10	n	5638
+cell	one	E10	n	25529
+cell	one	B11	s	Rent
+cell	one	C11	n	23232
+cell	one	D11	n	1946
+cell	one	E11	n	25178
+cell	one	B12	s	Travel
+cell	one	C12	n	2310
+cell	one	D12	n	12117
+cell	one	E12	n	14427
+cell	one	B13	s	Végösszeg
+cell	one	C13	n	65324
+cell	one	D13	n	77618
+cell	one	E13	n	142942
+cell	other	B6	s	Sorcímkék
+cell	other	C6	s	Number of
+cell	other	B7	s	x
+cell	other	C7	n	36
+cell	other	B8	s	y
+cell	other	C8	n	30
+cell	other	B9	s	Végösszeg
+cell	other	C9	n	66
+cell	deleted	B6	s	V1 Amount
+cell	deleted	C6	s	Oszlopcímkék
+cell	deleted	B7	s	Sorcímkék
+cell	deleted	C7	s	x
+cell	deleted	D7	s	y
+cell	deleted	E7	s	Végösszeg
+cell	deleted	B8	s	Clothes
+cell	deleted	C8	n	43600
+cell	deleted	D8	n	57363
+cell	deleted	E8	n	100963
+cell	deleted	B9	s	Food
+cell	deleted	C9	n	24060
+cell	deleted	D9	n	60504
+cell	deleted	E9	n	84564
+cell	deleted	B10	s	Fun
+cell	deleted	C10	n	37472
+cell	deleted	D10	n	20806
+cell	deleted	E10	n	58278
+cell	deleted	B11	s	Hats
+cell	deleted	C11	n	4169
+cell	deleted	E11	n	4169
+cell	deleted	B12	s	Rent
+cell	deleted	C12	n	34508
+cell	deleted	D12	n	1946
+cell	deleted	E12	n	36454
+cell	deleted	B13	s	Travel
+cell	deleted	C13	n	10722
+cell	deleted	D13	n	32021
+cell	deleted	E13	n	42743
+cell	deleted	B14	s	Végösszeg
+cell	deleted	C14	n	154531
+cell	deleted	D14	n	172640
+cell	deleted	E14	n	327171
+phase	sli-click
+seen	slicer|rows Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|0|1
+seen	item|Fun|1|1
+seen	item|Hats|1|1
+seen	item|Rent|0|1
+seen	item|Travel|0|1
+seen	slicer|rows Shop|Shop
+seen	item|Market|1|1
+seen	item|Mall|1|1
+seen	item|Corner|1|1
+seen	slicer|above Shop|Shop
+seen	item|Corner|1|1
+seen	item|Mall|0|1
+seen	item|Market|1|1
+seen	slicer|only Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|0|1
+seen	item|Fun|0|1
+seen	item|Hats|1|1
+seen	item|Rent|1|1
+seen	item|Travel|0|1
+seen	line|line Day line|2026-01-01|2026-03-31|35
+seen	slicer|line Kind|Kind
+seen	item|x|1|1
+seen	item|y|0|1
+seen	line|months Day line|2025-11-01|2025-11-30|35
+seen	slicer|months Kind|Kind
+seen	item|x|1|1
+seen	item|y|0|1
+seen	slicer|one Shop|Shop
+seen	item|Corner|1|1
+seen	item|Mall|0|1
+seen	item|Market|1|1
+seen	slicer|table Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|1|1
+seen	item|Fun|1|1
+seen	item|Rent|0|1
+seen	item|Travel|0|1
+seen	item|Hats|0|0
+seen	slicer|table Shop|Shop
+seen	item|Corner|0|1
+seen	item|Mall|1|1
+seen	item|Market|0|1
+seen	slicer|table Day|Day
+seen	item|2025-10-15|1|1
+seen	item|2025-11-24|1|1
+seen	item|2025-12-05|1|1
+seen	item|2025-12-20|1|1
+seen	item|2026-03-03|1|1
+seen	item|2026-04-16|1|1
+seen	item|2026-04-27|1|1
+seen	item|2026-07-06|1|1
+seen	item|2026-09-21|1|1
+seen	item|2025-09-01|1|0
+seen	item|2025-09-08|1|0
+seen	item|2025-09-12|1|0
+seen	item|2025-09-19|1|0
+seen	item|2025-09-23|1|0
+seen	item|2025-09-30|1|0
+seen	item|2025-10-04|1|0
+seen	item|2025-10-11|1|0
+seen	item|2025-10-22|1|0
+seen	item|2025-10-26|1|0
+seen	item|2025-11-02|1|0
+seen	item|2025-11-06|1|0
+seen	item|2025-11-13|1|0
+seen	item|2025-11-17|1|0
+seen	item|2025-11-28|1|0
+seen	item|2025-12-09|1|0
+seen	item|2025-12-16|1|0
+seen	item|2025-12-27|1|0
+seen	item|2025-12-31|1|0
+seen	item|2026-01-07|1|0
+seen	item|2026-01-11|1|0
+seen	item|2026-01-18|1|0
+seen	item|2026-01-22|1|0
+seen	item|2026-01-29|1|0
+seen	item|2026-02-02|1|0
+seen	item|2026-02-09|1|0
+seen	item|2026-02-13|1|0
+seen	item|2026-02-20|1|0
+seen	item|2026-02-24|1|0
+seen	item|2026-03-07|1|0
+seen	item|2026-03-14|1|0
+seen	item|2026-03-18|1|0
+seen	item|2026-03-25|1|0
+seen	item|2026-03-29|1|0
+seen	item|2026-04-05|1|0
+seen	item|2026-04-09|1|0
+seen	item|2026-04-20|1|0
+seen	item|2026-05-01|1|0
+seen	item|2026-05-08|1|0
+seen	item|2026-05-12|1|0
+seen	item|2026-05-23|1|0
+seen	item|2026-06-03|1|0
+seen	item|2026-06-14|1|0
+seen	item|2026-06-25|1|0
+seen	item|2026-07-17|1|0
+seen	item|2026-07-28|1|0
+seen	item|2026-08-08|1|0
+seen	item|2026-08-19|1|0
+seen	item|2026-08-30|1|0
+seen	item|2026-09-10|1|0
+seen	item|2026-10-02|1|0
+hidden	table	2,3,4,5,7,8,9,10,11,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,31,32,33,34,35,36,38,39,40,41,42,43,44,45,48,49,50,51,52,53,54,56,57,58,61
+cell	rows	B6	s	V1 Amount
+cell	rows	C6	s	Oszlopcímkék
+cell	rows	B7	s	Sorcímkék
+cell	rows	C7	s	x
+cell	rows	D7	s	y
+cell	rows	E7	s	Végösszeg
+cell	rows	B8	s	Fun
+cell	rows	C8	n	37472
+cell	rows	D8	n	20806
+cell	rows	E8	n	58278
+cell	rows	B9	s	Hats
+cell	rows	C9	n	4169
+cell	rows	E9	n	4169
+cell	rows	B10	s	Végösszeg
+cell	rows	C10	n	41641
+cell	rows	D10	n	20806
+cell	rows	E10	n	62447
+cell	above	B4	s	Shop
+cell	above	C4	s	(Több tétel)
+cell	above	C6	s	Oszlopcímkék
+cell	above	C7	s	x
+cell	above	E7	s	y
+cell	above	G7	s	Összes V1 Amount
+cell	above	H7	s	Összes V2 Pieces
+cell	above	B8	s	Sorcímkék
+cell	above	C8	s	V1 Amount
+cell	above	D8	s	V2 Pieces
+cell	above	E8	s	V1 Amount
+cell	above	F8	s	V2 Pieces
+cell	above	B9	s	Clothes
+cell	above	C9	n	40185
+cell	above	D9	n	19
+cell	above	E9	n	34872
+cell	above	F9	n	32
+cell	above	G9	n	75057
+cell	above	H9	n	51
+cell	above	B10	s	Food
+cell	above	C10	n	7584
+cell	above	D10	n	17
+cell	above	E10	n	25078
+cell	above	F10	n	7
+cell	above	G10	n	32662
+cell	above	H10	n	24
+cell	above	B11	s	Fun
+cell	above	C11	n	17581
+cell	above	D11	n	10
+cell	above	E11	n	15168
+cell	above	F11	n	23
+cell	above	G11	n	32749
+cell	above	H11	n	33
+cell	above	B12	s	Hats
+cell	above	C12	n	4169
+cell	above	D12	n	5
+cell	above	G12	n	4169
+cell	above	H12	n	5
+cell	above	B13	s	Rent
+cell	above	C13	n	11276
+cell	above	D13	n	10
+cell	above	G13	n	11276
+cell	above	H13	n	10
+cell	above	B14	s	Travel
+cell	above	C14	n	8412
+cell	above	D14	n	13
+cell	above	E14	n	19904
+cell	above	F14	n	13
+cell	above	G14	n	28316
+cell	above	H14	n	26
+cell	above	B15	s	Végösszeg
+cell	above	C15	n	89207
+cell	above	D15	n	74
+cell	above	E15	n	95022
+cell	above	F15	n	75
+cell	above	G15	n	184229
+cell	above	H15	n	149
+cell	only	B6	s	Sorcímkék
+cell	only	C6	s	V1 Amount
+cell	only	B7	s	Corner
+cell	only	C7	n	15445
+cell	only	B8	s	Mall
+cell	only	C8	n	25178
+cell	only	B9	s	Végösszeg
+cell	only	C9	n	40623
+cell	line	B6	s	V1 Amount
+cell	line	C6	s	Oszlopcímkék
+cell	line	B7	s	Sorcímkék
+cell	line	C7	s	x
+cell	line	D7	s	Végösszeg
+cell	line	B8	s	Clothes
+cell	line	C8	n	4620
+cell	line	D8	n	4620
+cell	line	B9	s	Corner
+cell	line	C9	n	1205
+cell	line	D9	n	1205
+cell	line	B10	s	Mall
+cell	line	C10	n	3415
+cell	line	D10	n	3415
+cell	line	B11	s	Fun
+cell	line	C11	n	12684
+cell	line	D11	n	12684
+cell	line	B12	s	Corner
+cell	line	C12	n	12684
+cell	line	D12	n	12684
+cell	line	B13	s	Hats
+cell	line	C13	n	4169
+cell	line	D13	n	4169
+cell	line	B14	s	Corner
+cell	line	C14	n	4169
+cell	line	D14	n	4169
+cell	line	B15	s	Rent
+cell	line	C15	n	1933
+cell	line	D15	n	1933
+cell	line	B16	s	Corner
+cell	line	C16	n	1933
+cell	line	D16	n	1933
+cell	line	B17	s	Travel
+cell	line	C17	n	-8792
+cell	line	D17	n	-8792
+cell	line	B18	s	Corner
+cell	line	C18	n	-11479
+cell	line	D18	n	-11479
+cell	line	B19	s	Market
+cell	line	C19	n	2687
+cell	line	D19	n	2687
+cell	line	B20	s	Végösszeg
+cell	line	C20	n	14614
+cell	line	D20	n	14614
+cell	months	B6	s	V1 Amount
+cell	months	C6	s	Oszlopcímkék
+cell	months	B7	s	Sorcímkék
+cell	months	C7	s	x
+cell	months	D7	s	Végösszeg
+cell	months	B8	s	2025
+cell	months	C8	n	29988
+cell	months	D8	n	29988
+cell	months	B9	s	nov
+cell	months	C9	n	29988
+cell	months	D9	n	29988
+cell	months	B10	s	Végösszeg
+cell	months	C10	n	29988
+cell	months	D10	n	29988
+cell	one	B6	s	V1 Amount
+cell	one	C6	s	Oszlopcímkék
+cell	one	B7	s	Sorcímkék
+cell	one	C7	s	x
+cell	one	D7	s	y
+cell	one	E7	s	Végösszeg
+cell	one	B8	s	Clothes
+cell	one	C8	n	40185
+cell	one	D8	n	34872
+cell	one	E8	n	75057
+cell	one	B9	s	Food
+cell	one	C9	n	7584
+cell	one	D9	n	25078
+cell	one	E9	n	32662
+cell	one	B10	s	Fun
+cell	one	C10	n	17581
+cell	one	D10	n	15168
+cell	one	E10	n	32749
+cell	one	B11	s	Hats
+cell	one	C11	n	4169
+cell	one	E11	n	4169
+cell	one	B12	s	Rent
+cell	one	C12	n	11276
+cell	one	E12	n	11276
+cell	one	B13	s	Travel
+cell	one	C13	n	8412
+cell	one	D13	n	19904
+cell	one	E13	n	28316
+cell	one	B14	s	Végösszeg
+cell	one	C14	n	89207
+cell	one	D14	n	95022
+cell	one	E14	n	184229
+cell	other	B6	s	Sorcímkék
+cell	other	C6	s	Number of
+cell	other	B7	s	x
+cell	other	C7	n	74
+cell	other	B8	s	y
+cell	other	C8	n	75
+cell	other	B9	s	Végösszeg
+cell	other	C9	n	149
+cell	deleted	B6	s	V1 Amount
+cell	deleted	C6	s	Oszlopcímkék
+cell	deleted	B7	s	Sorcímkék
+cell	deleted	C7	s	x
+cell	deleted	D7	s	y
+cell	deleted	E7	s	Végösszeg
+cell	deleted	B8	s	Clothes
+cell	deleted	C8	n	43600
+cell	deleted	D8	n	57363
+cell	deleted	E8	n	100963
+cell	deleted	B9	s	Food
+cell	deleted	C9	n	24060
+cell	deleted	D9	n	60504
+cell	deleted	E9	n	84564
+cell	deleted	B10	s	Fun
+cell	deleted	C10	n	37472
+cell	deleted	D10	n	20806
+cell	deleted	E10	n	58278
+cell	deleted	B11	s	Hats
+cell	deleted	C11	n	4169
+cell	deleted	E11	n	4169
+cell	deleted	B12	s	Rent
+cell	deleted	C12	n	34508
+cell	deleted	D12	n	1946
+cell	deleted	E12	n	36454
+cell	deleted	B13	s	Travel
+cell	deleted	C13	n	10722
+cell	deleted	D13	n	32021
+cell	deleted	E13	n	42743
+cell	deleted	B14	s	Végösszeg
+cell	deleted	C14	n	154531
+cell	deleted	D14	n	172640
+cell	deleted	E14	n	327171
+phase	sli-after
+seen	slicer|rows Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|1|1
+seen	item|Fun|0|1
+seen	item|Travel|0|1
+seen	item|Zoo|0|1
+seen	item|Hats|0|0
+seen	item|Rent|1|0
+seen	slicer|rows Shop|Shop
+seen	item|Market|1|1
+seen	item|Mall|0|1
+seen	item|Corner|0|1
+seen	item|Yard|0|0
+seen	slicer|above Shop|Shop
+seen	item|Corner|0|1
+seen	item|Mall|1|1
+seen	item|Market|0|1
+seen	item|Yard|0|1
+seen	slicer|only Group|Group
+seen	item|Clothes|1|1
+seen	item|Food|1|1
+seen	item|Fun|1|1
+seen	item|Rent|1|1
+seen	item|Travel|1|1
+seen	item|Zoo|1|1
+seen	item|Hats|1|0
+seen	slicer|line Kind|Kind
+seen	item|x|1|1
+seen	item|y|1|1
+seen	slicer|months Kind|Kind
+seen	item|x|1|1
+seen	item|y|1|1
+seen	slicer|one Shop|Shop
+seen	item|Corner|0|1
+seen	item|Mall|1|1
+seen	item|Market|0|1
+seen	item|Yard|0|1
+seen	slicer|table Group|Group
+seen	item|Clothes|0|1
+seen	item|Food|1|1
+seen	item|Fun|1|1
+seen	item|Hats|0|1
+seen	item|Rent|0|1
+seen	item|Travel|0|1
+seen	slicer|table Shop|Shop
+seen	item|Corner|1|1
+seen	item|Mall|1|1
+seen	item|Market|1|1
+seen	slicer|table Day|Day
+seen	item|2025-10-04|1|1
+seen	item|2025-10-15|1|1
+seen	item|2025-10-26|1|1
+seen	item|2025-11-13|1|1
+seen	item|2025-11-17|1|1
+seen	item|2025-11-24|1|1
+seen	item|2025-12-05|1|1
+seen	item|2025-12-16|1|1
+seen	item|2025-12-20|1|1
+seen	item|2026-01-18|1|1
+seen	item|2026-03-03|1|1
+seen	item|2026-03-18|1|1
+seen	item|2026-03-29|1|1
+seen	item|2026-04-09|1|1
+seen	item|2026-04-16|1|1
+seen	item|2026-04-27|1|1
+seen	item|2026-05-01|1|1
+seen	item|2026-05-23|1|1
+seen	item|2026-06-25|1|1
+seen	item|2026-07-06|1|1
+seen	item|2026-07-17|1|1
+seen	item|2026-08-30|1|1
+seen	item|2026-09-10|1|1
+seen	item|2026-09-21|1|1
+seen	item|2025-09-01|1|0
+seen	item|2025-09-08|1|0
+seen	item|2025-09-12|1|0
+seen	item|2025-09-19|1|0
+seen	item|2025-09-23|1|0
+seen	item|2025-09-30|1|0
+seen	item|2025-10-11|1|0
+seen	item|2025-10-22|1|0
+seen	item|2025-11-02|1|0
+seen	item|2025-11-06|1|0
+seen	item|2025-11-28|1|0
+seen	item|2025-12-09|1|0
+seen	item|2025-12-27|1|0
+seen	item|2025-12-31|1|0
+seen	item|2026-01-07|1|0
+seen	item|2026-01-11|1|0
+seen	item|2026-01-22|1|0
+seen	item|2026-01-29|1|0
+seen	item|2026-02-02|1|0
+seen	item|2026-02-09|1|0
+seen	item|2026-02-13|1|0
+seen	item|2026-02-20|1|0
+seen	item|2026-02-24|1|0
+seen	item|2026-03-07|1|0
+seen	item|2026-03-14|1|0
+seen	item|2026-03-25|1|0
+seen	item|2026-04-05|1|0
+seen	item|2026-04-20|1|0
+seen	item|2026-05-08|1|0
+seen	item|2026-05-12|1|0
+seen	item|2026-06-03|1|0
+seen	item|2026-06-14|1|0
+seen	item|2026-07-28|1|0
+seen	item|2026-08-08|1|0
+seen	item|2026-08-19|1|0
+seen	item|2026-10-02|1|0
+seen	line|line Day line|2025-10-01|2025-12-31|35
+seen	line|months Day line|2025-10-01|2026-02-28|35
+hidden	table	2,3,4,8,10,11,13,14,15,16,17,18,19,23,25,27,28,32,33,34,38,39,40,41,42,43,44,49,50,52,53,54,56,57,58,61
+cell	rows	B6	s	V1 Amount
+cell	rows	C6	s	Oszlopcímkék
+cell	rows	B7	s	Sorcímkék
+cell	rows	C7	s	x
+cell	rows	D7	s	y
+cell	rows	E7	s	Végösszeg
+cell	rows	B8	s	Food
+cell	rows	C8	n	6756
+cell	rows	D8	n	19063
+cell	rows	E8	n	25819
+cell	rows	B9	s	Végösszeg
+cell	rows	C9	n	6756
+cell	rows	D9	n	19063
+cell	rows	E9	n	25819
+cell	above	B4	s	Shop
+cell	above	C4	s	Mall
+cell	above	C6	s	Oszlopcímkék
+cell	above	C7	s	x
+cell	above	E7	s	y
+cell	above	G7	s	Összes V1 Amount
+cell	above	H7	s	Összes V2 Pieces
+cell	above	B8	s	Sorcímkék
+cell	above	C8	s	V1 Amount
+cell	above	D8	s	V2 Pieces
+cell	above	E8	s	V1 Amount
+cell	above	F8	s	V2 Pieces
+cell	above	B9	s	Clothes
+cell	above	C9	n	3415
+cell	above	D9	n	6
+cell	above	E9	n	22491
+cell	above	F9	n	5
+cell	above	G9	n	25906
+cell	above	H9	n	11
+cell	above	B10	s	Food
+cell	above	C10	n	16476
+cell	above	D10	n	10
+cell	above	E10	n	35426
+cell	above	F10	n	8
+cell	above	G10	n	51902
+cell	above	H10	n	18
+cell	above	B11	s	Fun
+cell	above	C11	n	19891
+cell	above	D11	n	12
+cell	above	E11	n	5638
+cell	above	F11	n	4
+cell	above	G11	n	25529
+cell	above	H11	n	16
+cell	above	B12	s	Rent
+cell	above	C12	n	23232
+cell	above	D12	n	6
+cell	above	E12	n	1946
+cell	above	F12	n	5
+cell	above	G12	n	25178
+cell	above	H12	n	11
+cell	above	B13	s	Travel
+cell	above	C13	n	2310
+cell	above	D13	n	2
+cell	above	E13	n	12117
+cell	above	F13	n	8
+cell	above	G13	n	14427
+cell	above	H13	n	10
+cell	above	B14	s	Végösszeg
+cell	above	C14	n	65324
+cell	above	D14	n	36
+cell	above	E14	n	77618
+cell	above	F14	n	30
+cell	above	G14	n	142942
+cell	above	H14	n	66
+cell	only	B6	s	Sorcímkék
+cell	only	C6	s	V1 Amount
+cell	only	B7	s	Corner
+cell	only	C7	n	90473
+cell	only	B8	s	Mall
+cell	only	C8	n	142942
+cell	only	B9	s	Market
+cell	only	C9	n	172079
+cell	only	B10	s	Yard
+cell	only	C10	n	9356
+cell	only	B11	s	Végösszeg
+cell	only	C11	n	414850
+cell	line	B6	s	V1 Amount
+cell	line	C6	s	Oszlopcímkék
+cell	line	B7	s	Sorcímkék
+cell	line	C7	s	x
+cell	line	D7	s	y
+cell	line	E7	s	Végösszeg
+cell	line	B8	s	Clothes
+cell	line	C8	n	23609
+cell	line	D8	n	17668
+cell	line	E8	n	41277
+cell	line	B9	s	Corner
+cell	line	C9	n	14994
+cell	line	E9	n	14994
+cell	line	B10	s	Mall
+cell	line	D10	n	4910
+cell	line	E10	n	4910
+cell	line	B11	s	Market
+cell	line	C11	n	8615
+cell	line	D11	n	12758
+cell	line	E11	n	21373
+cell	line	B12	s	Food
+cell	line	C12	n	16476
+cell	line	D12	n	7120
+cell	line	E12	n	23596
+cell	line	B13	s	Mall
+cell	line	C13	n	16476
+cell	line	E13	n	16476
+cell	line	B14	s	Market
+cell	line	D14	n	7120
+cell	line	E14	n	7120
+cell	line	B15	s	Fun
+cell	line	C15	n	10548
+cell	line	D15	n	14994
+cell	line	E15	n	25542
+cell	line	B16	s	Corner
+cell	line	C16	n	4897
+cell	line	E16	n	4897
+cell	line	B17	s	Mall
+cell	line	C17	n	5651
+cell	line	D17	n	5638
+cell	line	E17	n	11289
+cell	line	B18	s	Yard
+cell	line	D18	n	9356
+cell	line	E18	n	9356
+cell	line	B19	s	Rent
+cell	line	C19	n	9343
+cell	line	E19	n	9343
+cell	line	B20	s	Corner
+cell	line	C20	n	9343
+cell	line	E20	n	9343
+cell	line	B21	s	Travel
+cell	line	D21	n	6392
+cell	line	E21	n	6392
+cell	line	B22	s	Market
+cell	line	D22	n	6392
+cell	line	E22	n	6392
+cell	line	B23	s	Zoo
+cell	line	D23	n	-10838
+cell	line	E23	n	-10838
+cell	line	B24	s	Market
+cell	line	D24	n	-10838
+cell	line	E24	n	-10838
+cell	line	B25	s	Végösszeg
+cell	line	C25	n	59976
+cell	line	D25	n	35336
+cell	line	E25	n	95312
+cell	months	B6	s	V1 Amount
+cell	months	C6	s	Oszlopcímkék
+cell	months	B7	s	Sorcímkék
+cell	months	C7	s	x
+cell	months	D7	s	y
+cell	months	E7	s	Végösszeg
+cell	months	B8	s	2025
+cell	months	C8	n	59976
+cell	months	D8	n	35336
+cell	months	E8	n	95312
+cell	months	B9	s	okt
+cell	months	C9	n	19440
+cell	months	D9	n	7120
+cell	months	E9	n	26560
+cell	months	B10	s	nov
+cell	months	C10	n	29988
+cell	months	D10	n	7120
+cell	months	E10	n	37108
+cell	months	B11	s	dec
+cell	months	C11	n	10548
+cell	months	D11	n	21096
+cell	months	E11	n	31644
+cell	months	B12	s	2026
+cell	months	C12	n	13860
+cell	months	D12	n	9240
+cell	months	E12	n	23100
+cell	months	B13	s	jan
+cell	months	C13	n	9517
+cell	months	D13	n	6102
+cell	months	E13	n	15619
+cell	months	B14	s	febr
+cell	months	C14	n	4343
+cell	months	D14	n	3138
+cell	months	E14	n	7481
+cell	months	B15	s	Végösszeg
+cell	months	C15	n	73836
+cell	months	D15	n	44576
+cell	months	E15	n	118412
+cell	one	B6	s	V1 Amount
+cell	one	C6	s	Oszlopcímkék
+cell	one	B7	s	Sorcímkék
+cell	one	C7	s	x
+cell	one	D7	s	y
+cell	one	E7	s	Végösszeg
+cell	one	B8	s	Clothes
+cell	one	C8	n	3415
+cell	one	D8	n	22491
+cell	one	E8	n	25906
+cell	one	B9	s	Food
+cell	one	C9	n	16476
+cell	one	D9	n	35426
+cell	one	E9	n	51902
+cell	one	B10	s	Fun
+cell	one	C10	n	19891
+cell	one	D10	n	5638
+cell	one	E10	n	25529
+cell	one	B11	s	Rent
+cell	one	C11	n	23232
+cell	one	D11	n	1946
+cell	one	E11	n	25178
+cell	one	B12	s	Travel
+cell	one	C12	n	2310
+cell	one	D12	n	12117
+cell	one	E12	n	14427
+cell	one	B13	s	Végösszeg
+cell	one	C13	n	65324
+cell	one	D13	n	77618
+cell	one	E13	n	142942
+cell	other	B6	s	Sorcímkék
+cell	other	C6	s	Number of
+cell	other	B7	s	x
+cell	other	C7	n	36
+cell	other	B8	s	y
+cell	other	C8	n	30
+cell	other	B9	s	Végösszeg
+cell	other	C9	n	66
+cell	deleted	B6	s	V1 Amount
+cell	deleted	C6	s	Oszlopcímkék
+cell	deleted	B7	s	Sorcímkék
+cell	deleted	C7	s	x
+cell	deleted	D7	s	y
+cell	deleted	E7	s	Végösszeg
+cell	deleted	B8	s	Clothes
+cell	deleted	C8	n	43600
+cell	deleted	D8	n	57363
+cell	deleted	E8	n	100963
+cell	deleted	B9	s	Food
+cell	deleted	C9	n	24060
+cell	deleted	D9	n	60504
+cell	deleted	E9	n	84564
+cell	deleted	B10	s	Fun
+cell	deleted	C10	n	37472
+cell	deleted	D10	n	31644
+cell	deleted	E10	n	69116
+cell	deleted	B11	s	Rent
+cell	deleted	C11	n	34508
+cell	deleted	D11	n	1946
+cell	deleted	E11	n	36454
+cell	deleted	B12	s	Travel
+cell	deleted	C12	n	14891
+cell	deleted	D12	n	119700
+cell	deleted	E12	n	134591
+cell	deleted	B13	s	Zoo
+cell	deleted	D13	n	-10838
+cell	deleted	E13	n	-10838
+cell	deleted	B14	s	Végösszeg
+cell	deleted	C14	n	154531
+cell	deleted	D14	n	260319
+cell	deleted	E14	n	414850

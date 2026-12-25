@@ -11,6 +11,7 @@ using Matrix.Sheets.Forms;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Pivots;
+using Matrix.Sheets.Slicers;
 using Matrix.Sheets.Templates;
 using Matrix.Sheets.Vba.Run;
 using Xunit;
@@ -66,8 +67,9 @@ public class LongRunTests(ITestOutputHelper output)
     {
         var start = (seed % 3) switch
         {
-            0 => VbaSample.Running(),
-            1 => FullSample.Build(true),
+            // Its old button is only sketched, and Excel takes the file for damaged.
+            0 when ExcelFiles.Folder is null => VbaSample.Running(),
+            0 or 1 => FullSample.Build(true),
             _ => XlsxWriter.Write(Template.All[seed / 3 % Template.All.Count].Make(Hu, Today)),
         };
         var book = Open(start);
@@ -97,6 +99,9 @@ public class LongRunTests(ITestOutputHelper output)
         ed.AddQuery(book.FindTable("Bizonylat")!, new RecordQuery([new("Szám"), new("Név", "Ki")], [new(new("Város", "Ki"), QueryTest.Equal, "Pécs")]), "Pécsiek", "Kik pécsiek?");
 
         ed.AddPivot(ed.PivotSourceOf(ed.ListAt(costs, Calc.Range("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Columns = [new PivotBy(0, PivotUnit.Quarters)], Values = [new PivotAsk(3)] }, "Negyedévek");
+        ed.AddSlicer(book.FindTable("Bizonylat")!, "Ki", Place(8, 6));
+        ed.AddSlicer(book.Sheets.SelectMany(s => s.Pivots.All).Last(), "Dátum", true, Place(12, 1));
+        ed.AddSlicer(book.Sheets.SelectMany(s => s.Pivots.All).Last(), "Bolt", false, Place(12, 7));
         ed.AddSummary(ed.ListAt(costs, Calc.Range("A1")), new SummaryPlan(1, GroupUnit.Value, 3, TotalKind.Sum), "Összesen");
         var grouped = ed.DuplicateSheet(costs).Copy;
         ed.RenameSheet(grouped, "Csoportok");
@@ -137,6 +142,8 @@ public class LongRunTests(ITestOutputHelper output)
             all.AddRange(s.Rules.All.Select(r => $"{name}rule {r.Kind} {string.Join(' ', r.Areas.Select(A1.Range))}"));
             all.AddRange(s.Checks.All.Select(r => $"{name}check {r.Kind} {string.Join(' ', r.Areas.Select(A1.Range))}"));
             all.AddRange(s.Pivots.All.Select(p => $"{name}pivot {p.Name} {A1.Range(p.Full)}"));
+            all.AddRange(book.Slicers.On(s).Select(w => $"{name}slicer {w.Name} {w.Caption} {w.Columns} {w.Level} {w.Cache.Field} {w.Cache.IsFalling} {w.Cache.HidesEmpties} {w.Cache.Chosen} {string.Join(',', w.Cache.Pivots.Select(p => p.Name))}{w.Cache.Table?.Name} "
+                + string.Join(' ', new Editor(book).SliceItems(w.Cache).Select(i => (i.HasData ? "" : "~") + (i.IsOn ? $"[{i.Name}]" : i.Name)))).Order());
             all.AddRange(s.Spills.OrderBy(x => x.Key).Select(x => $"{name}spill {x.Key} {Shown(s.ValueAt((int)(x.Key >> 14), (int)(x.Key & 16383)))}"));
         }
         all.AddRange(book.Names.Where(n => !n.Name.StartsWith("_xlnm._FilterDatabase", StringComparison.OrdinalIgnoreCase)).Select(n => $"name {n.Name} {n.Text}").Order());
@@ -206,12 +213,45 @@ public class LongRunTests(ITestOutputHelper output)
             }
         }
 
+        /// <summary>By one or two columns, with results shown in any way the panel offers.</summary>
+        private PivotPlan AnyPlan(int columns)
+        {
+            var (first, second) = (random.Next(Math.Min(3, columns)), random.Next(Math.Min(4, columns)));
+            PivotBy By(int column) => random.Next(5) switch { 0 => new(column, PivotUnit.Days, 7), 1 => new(column, PivotUnit.Ranges, 500), 2 => new(column, PivotUnit.Months), _ => new(column) };
+            return new PivotPlan
+            {
+                Rows = first == second || Rarely(2) ? [By(first)] : [new(first), By(second)], Values = [new(Math.Min(3, columns - 1), Any([PivotFunction.Sum, PivotFunction.Count]), Any([PivotShow.Plain, PivotShow.Plain, PivotShow.PercentOfTotal, PivotShow.RunningTotal, PivotShow.DifferenceFrom, PivotShow.RankDescending]))],
+                LargestFirst = Rarely(3), Top = Rarely(4) ? new PivotTop(1 + random.Next(4), Rarely(3)) : null,
+            };
+        }
+
         private void Pivot(Action<PivotTable> act)
         {
             if (Book.Sheets.SelectMany(s => s.Pivots.All).ToList() is { Count: > 0 } all)
             {
                 act(Any(all));
             }
+        }
+
+        private void Sliced(Action<Slicer> act)
+        {
+            if (Book.Slicers.All.ToList() is { Count: > 0 } all)
+            {
+                act(Any(all));
+            }
+        }
+
+        private void Slice(Slicer w)
+        {
+            if (w.IsTimeline)
+            {
+                var (from, to) = w.Cache.Bounds ?? (46023, 46387);
+                var first = from + random.Next((int)(to - from) + 1);
+                Ed.SliceDays(w, Rarely(4) ? null : (first, first + random.Next(120)));
+                return;
+            }
+            var items = Ed.SliceItems(w.Cache);
+            Ed.Slice(w, Rarely(4) || items.Count == 0 ? null : [.. items.Where((_, i) => i == 0 || Rarely(3)).Select(i => i.Name)]);
         }
 
         private string NewName(string name) => name + random.Next(1000);
@@ -224,7 +264,7 @@ public class LongRunTests(ITestOutputHelper output)
             var to = AnySheet();
             var at = $" at {s.Name}!{A1.Range(a)}";
             (string, Action) Do(string what, Action act) => (what + at, act);
-            return random.Next(64) switch
+            return random.Next(76) switch
             {
                 0 => Do("insert rows", () => Ed.InsertRows(s, a.Row1, a.Rows)),
                 1 => Do("delete rows", () => Ed.DeleteRows(s, a.Row1, a.Rows)),
@@ -276,13 +316,18 @@ public class LongRunTests(ITestOutputHelper output)
                 45 when Rarely(3) => Do("pivot", () =>
                 {
                     var source = Ed.PivotSourceOf(AnyList(s));
-                    Ed.AddPivot(source, new PivotPlan { Rows = [new PivotBy(random.Next(source.Names.Count))], Values = [new PivotAsk(Math.Min(3, source.Names.Count - 1), Any([PivotFunction.Sum, PivotFunction.Count]))] }, NewName("Kim "));
+                    Ed.AddPivot(source, AnyPlan(source.Names.Count), NewName("Kim "), Rarely(3) ? (s, new CellPos(random.Next(8), Math.Min(200, s.UsedArea.Col2 + 2))) : null);
                 }),
                 46 or 47 => Do("refresh pivot", () => Pivot(p => Ed.RefreshPivot(p))),
-                48 => Do("change pivot", () => Pivot(p =>
+                48 when Rarely(2) => Do("change pivot", () => Pivot(p => Ed.ChangePivot(p, AnyPlan(Ed.SourceOf(p).Names.Count)))),
+                48 => Do("fold pivot", () => Pivot(p =>
                 {
-                    var columns = Ed.SourceOf(p).Names.Count;
-                    Ed.ChangePivot(p, new PivotPlan { Rows = [new PivotBy(random.Next(Math.Min(3, columns)))], Values = [new PivotAsk(Math.Min(3, columns - 1))], LargestFirst = Rarely(2) });
+                    var folds = Enumerable.Range(p.Body.Row1, Math.Min(60, p.Body.Rows)).Select(r => Ed.PivotFoldAt(p, r, p.Body.Col1)).OfType<PivotFold>().ToList();
+                    if (folds.Count > 0)
+                    {
+                        var fold = Any([.. folds]);
+                        Ed.FoldPivot(p, fold.Field, Rarely(3) ? null : fold.Item, !fold.Folded);
+                    }
                 })),
                 49 when Rarely(4) => Do("plain pivot", () => Pivot(p => Ed.MakePivotPlain(p))),
                 50 => Do("form", () => Table(t => Ed.SetForm(t, [.. t.Columns.Reverse().Select(c => new FieldLayout(c) { Label = Rarely(2) ? "Mező" : "" })]))),
@@ -302,6 +347,16 @@ public class LongRunTests(ITestOutputHelper output)
                 57 when Book.Recordings.FirstOrDefault(r => r.Macro is not null) is { Macro: { } m } => Do("macro", () => new MacroRunner(Ed, MacroProgram.Read(m.Text, m.Language, Book), s, [a], null).RunAll()),
                 58 when VbaProgram.Find(Book, "Összesít") is { } v => Do("Excel macro", () => new VbaRunner(Ed, VbaProgram.Read(Book, v.Module, v.Procedure), s, [a]).RunAll(_ => null)),
                 59 => Do("replace", () => Ed.ReplaceAll(s, new FindOptions(Any(["Rezsi", "V-0", "1"])), Any(["Számla", "2", "V-1"]))),
+                62 when Rarely(2) => Do("new slicer", () => Table(t => Ed.AddSlicer(t, Any(t.Columns), Place(a.Row1, 8 + random.Next(4))))),
+                62 or 63 => Do("new pivot slicer", () => Pivot(p =>
+                {
+                    var f = Any(Ed.SliceFields(p));
+                    Ed.AddSlicer(p, f.Name, f.HasDays && !Rarely(3), Place(a.Row1, 6 + random.Next(4)));
+                })),
+                >= 64 and < 70 => Do("slice", () => Sliced(w => Slice(w))),
+                70 => Do("slicer look", () => Sliced(w => Ed.SetSlicerLook(w, new SlicerLook { Caption = Any(_texts), Columns = random.Next(1, 4), IsFalling = Rarely(2), HidesEmpties = Rarely(2), Level = Any([TimeLevel.Days, TimeLevel.Quarters]) }))),
+                71 => Do("connect slicer", () => Sliced(w => Ed.ConnectSlicer(w, [.. Ed.SliceTables(w.Cache).Where(t => t.IsOn || Rarely(2)).Select(t => t.Table)]))),
+                72 when Rarely(4) => Do("delete slicer", () => Sliced(Ed.DeleteSlicer)),
                 60 or 61 => Do("formula", () => Ed.SetInput(s, a.Row1, a.Col1, Any(_formulas))),
                 _ => Do("type", () => Ed.SetInput(s, a.Row1, a.Col1, Any(_texts), true)),
             };
@@ -345,6 +400,10 @@ public class LongRunTests(ITestOutputHelper output)
             {
                 Assert.Fail(Told(e.ToString()));
             }
+            // Excel would not open such a file.
+            var over = book.Tables.SelectMany(t => t.Sheet.Merges.Concat(t.Sheet.FilterArea is { } f ? [f] : []).Concat(book.Tables.Where(o => o != t && o.Sheet == t.Sheet).Select(o => o.Area))
+                .Where(x => x.Overlaps(t.Area)).Select(x => $"{t.Sheet.Name}: {A1.Range(x)} – {t.Name} {A1.Range(t.Area)}")).ToList();
+            Assert.True(over.Count == 0, Told("something lies over a table: " + string.Join("; ", over)));
             var after = Calc.State(book);
             var made = book.Package;
             if (book.History.Position != position)

@@ -67,6 +67,14 @@ public sealed class Printer
                 break;
             case UnaryNode u:
                 _sb.Append(u.Op);
+                if (_syntax.File && u.Op == '+' && u.Arg is AreaNode { Shape: AreaShape.Rows, Sheet: null })
+                {
+                    // Excel would read +2:3 as the number +2 and then not know what to do with the rest.
+                    _sb.Append('(');
+                    Write(u.Arg);
+                    _sb.Append(')');
+                    break;
+                }
                 Write(u.Arg);
                 break;
             case PercentNode p:
@@ -313,27 +321,28 @@ public sealed class Printer
         {
             return true;
         }
-        // R1C1 style names and the logical values.
-        return name.ToUpperInvariant() is "R" or "C" or "RC" or "TRUE" or "FALSE" or "IGAZ" or "HAMIS"
-            || System.Text.RegularExpressions.Regex.IsMatch(name, @"^[Rr]\d*[Cc]\d*$");
+        // What begins like a reference of the other style (C3PO), and the logical values.
+        return name.ToUpperInvariant() is "TRUE" or "FALSE" or "IGAZ" or "HAMIS" || ExcelRules.LooksLikeOtherStyle(name);
+    }
+
+    /// <summary>The name of a table's column as it stands between brackets.</summary>
+    internal static string ColumnName(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in name)
+        {
+            if (ch is '[' or ']' or '#' or '\'' or '@')
+            {
+                sb.Append('\'');
+            }
+            sb.Append(ch);
+        }
+        return sb.ToString();
     }
 
     private void WriteTable(TableNode t)
     {
         _sb.Append(t.Table);
-        static string Esc(string c)
-        {
-            var sb = new StringBuilder();
-            foreach (var ch in c)
-            {
-                if (ch is '[' or ']' or '#' or '\'' or '@')
-                {
-                    sb.Append('\'');
-                }
-                sb.Append(ch);
-            }
-            return sb.ToString();
-        }
         var hu = _syntax.Hungarian;
         if (t.Items == TableItems.ThisRow && !_syntax.File)
         {
@@ -341,7 +350,7 @@ public sealed class Printer
             if (t.FirstColumn is not null)
             {
                 var simple = t.FirstColumn == t.LastColumn && t.FirstColumn.All(char.IsLetterOrDigit);
-                _sb.Append(simple ? Esc(t.FirstColumn) : t.FirstColumn == t.LastColumn ? $"[{Esc(t.FirstColumn)}]" : $"[{Esc(t.FirstColumn)}]:[{Esc(t.LastColumn!)}]");
+                _sb.Append(simple ? ColumnName(t.FirstColumn) : t.FirstColumn == t.LastColumn ? $"[{ColumnName(t.FirstColumn)}]" : $"[{ColumnName(t.FirstColumn)}]:[{ColumnName(t.LastColumn!)}]");
             }
             _sb.Append(']');
             return;
@@ -376,7 +385,7 @@ public sealed class Printer
         }
         else if (items.Count == 0 && t.FirstColumn == t.LastColumn)
         {
-            _sb.Append('[').Append(Esc(t.FirstColumn!)).Append(']');
+            _sb.Append('[').Append(ColumnName(t.FirstColumn!)).Append(']');
         }
         else if (items.Count == 1 && t.FirstColumn is null)
         {
@@ -387,7 +396,7 @@ public sealed class Printer
             var pieces = items.Select(i => $"[{i}]").ToList();
             if (t.FirstColumn is not null)
             {
-                pieces.Add(t.FirstColumn == t.LastColumn ? $"[{Esc(t.FirstColumn)}]" : $"[{Esc(t.FirstColumn)}]:[{Esc(t.LastColumn!)}]");
+                pieces.Add(t.FirstColumn == t.LastColumn ? $"[{ColumnName(t.FirstColumn)}]" : $"[{ColumnName(t.FirstColumn)}]:[{ColumnName(t.LastColumn!)}]");
             }
             _sb.Append('[').Append(string.Join(_syntax.File ? ',' : _syntax.Argument, pieces)).Append(']');
         }

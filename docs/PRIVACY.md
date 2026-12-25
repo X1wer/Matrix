@@ -19,6 +19,8 @@ In the folder `%LOCALAPPDATA%\Matrix`, for your Windows account only:
 
 These copies also hold the content of your spreadsheets, without encryption. If others use the computer with your account, they can open them, too.
 
+**If you give the file a password,** its copies are made with this password as well. Those made before stay without one: if need be, delete them from the folder of the kept copies. The program writes the password itself down nowhere, and knows it only while the file is open; so it cannot tell you a forgotten one.
+
 ### What is in the saved file?
 
 What you have written into it. Other data in an Excel file you opened (such as the name of its author) are left in it unchanged. If you send the file to someone, they can see these as well, and the hidden rows and sheets, too.

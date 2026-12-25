@@ -19,6 +19,8 @@ A `%LOCALAPPDATA%\Matrix` mappában, csak a te Windows-fiókodban:
 
 Ezek a másolatok a táblázataid tartalmát is tartalmazzák, titkosítás nélkül. Ha a számítógépet más is használja a te fiókoddal, ő is meg tudja nyitni őket.
 
+**Ha a fájlnak jelszót adsz,** a másolatai is ezzel a jelszóval készülnek. Ami azelőtt készült, jelszó nélkül marad: ha kell, töröld a megőrzött példányok mappájából. Magát a jelszót a program sehová nem írja le, csak addig tudja, amíg a fájl nyitva van; elfelejtett jelszót ezért nem tud megmondani.
+
 ### Mi van a mentett fájlban?
 
 Az, amit beleírtál. A megnyitott Excel-fájlban lévő egyéb adatokat (például a készítő nevét) a program változatlanul benne hagyja. Ha elküldöd a fájlt valakinek, ő ezeket is láthatja, a rejtett sorokat és munkalapokat is.

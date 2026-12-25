@@ -70,7 +70,7 @@ public partial class HelpTests
 
     /// <summary>What has been changed in one language has been changed in the other.</summary>
     [Theory]
-    [InlineData("MANUAL", 26)]
+    [InlineData("MANUAL", 28)]
     [InlineData("PRIVACY", 1)]
     [InlineData("DISCLAIMER", 1)]
     public void BothLanguagesHaveTheSameParts(string name, int chapters)
@@ -169,7 +169,7 @@ public partial class HelpTests
     [InlineData("en", "en-US")]
     public void TheDatesAndNumbersAreTaken(string language, string culture)
     {
-        var typing = Read("MANUAL", language)[4].Blocks;
+        var typing = Read("MANUAL", language)[5].Blocks;
         List<string> Codes(int number) => [.. typing.Where(b => b.Text.Contains("Ctrl+,") || b.Text.Contains("15%") || b.Text.Contains("06123")).ElementAt(number).Cells[0].Where(r => r.Code).Select(r => r.Text)];
         var c = new Calc(culture);
         Assert.Equal(3, Codes(0).Count);

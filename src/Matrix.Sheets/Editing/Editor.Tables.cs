@@ -1142,6 +1142,12 @@ public sealed partial class Editor
         CheckCells(sheet, area);
         Do("undo.tableSize", sheet, area, () =>
         {
+            if (sheet.FilterArea is { } list && list.Overlaps(area))
+            {
+                // As when a table is made: the filter of the sheet cannot lie over it.
+                ShowRows(sheet, list);
+                PutFilter(sheet, null, null);
+            }
             if (table.Filter is not null)
             {
                 // Rows that leave the table must not stay hidden, and the others are filtered again below.

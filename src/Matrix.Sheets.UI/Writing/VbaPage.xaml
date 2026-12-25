@@ -38,13 +38,22 @@
       <s:OpenButton x:Name="ListButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" Padding="12,4" FontSize="18" Margin="0,0,10,8" AutomationProperties.Name="{l:T Vba_List}">
         <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE8FD;" Size="20" /><TextBlock Text="{l:T Vba_List}" Margin="10,0,0,0" /></StackPanel>
       </s:OpenButton>
-      <DockPanel Margin="0,0,12,8">
+      <DockPanel x:Name="SearchPart" Margin="0,0,12,8">
         <TextBlock x:Name="SearchLabel" Style="{StaticResource Body}" Text="{l:T Vba_Search}" VerticalAlignment="Center" Margin="2,0,10,0" />
         <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Width="230" MaxLength="200" ToolTip="{l:T Vba_SearchHint}" AutomationProperties.Name="{l:T Vba_Search}" />
         <Button x:Name="PreviousButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" MinWidth="46" Margin="6,0,0,0" ToolTip="{l:T Vba_Previous}" AutomationProperties.Name="{l:T Vba_Previous}"><s:Symbol Glyph="&#xE70E;" Size="18" /></Button>
         <Button x:Name="NextButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" MinWidth="46" ToolTip="{l:T Vba_Next}" AutomationProperties.Name="{l:T Vba_Next}"><s:Symbol Glyph="&#xE70D;" Size="18" /></Button>
         <TextBlock x:Name="SearchCount" FontSize="17" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource MxTextBrush}" s:Live.Setting="Polite" />
       </DockPanel>
+      <s:StateButton x:Name="LookButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" Padding="12,4" FontSize="18" Margin="0,0,4,8" Visibility="Collapsed" ToolTip="{l:T VbaLook_ShowHint}" AutomationProperties.Name="{l:T VbaLook_Show}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE737;" Size="20" /><TextBlock Text="{l:T VbaLook_Show}" Margin="10,0,0,0" /></StackPanel>
+      </s:StateButton>
+      <s:StateButton x:Name="PartsButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" Padding="12,4" FontSize="18" Margin="0,0,4,8" Visibility="Collapsed" ToolTip="{l:T VbaLook_List}" AutomationProperties.Name="{l:T VbaLook_List}">
+        <TextBlock Text="{l:T VbaLook_Items}" />
+      </s:StateButton>
+      <s:StateButton x:Name="CodeButton" Style="{StaticResource Tool}" Focusable="True" MinHeight="46" Padding="12,4" FontSize="18" Margin="0,0,12,8" Visibility="Collapsed" ToolTip="{l:T VbaLook_CodeHint}" AutomationProperties.Name="{l:T VbaLook_Code}">
+        <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE943;" Size="20" /><TextBlock Text="{l:T VbaLook_Code}" Margin="10,0,0,0" /></StackPanel>
+      </s:StateButton>
       <Button x:Name="CopyButton" Style="{StaticResource SecondaryButton}" MinHeight="46" Padding="14,4" Margin="0,0,0,8" ToolTip="{l:T Vba_CopyHint}" AutomationProperties.Name="{l:T Vba_Copy}">
         <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE8C8;" Size="20" /><TextBlock x:Name="CopyText" Text="{l:T Vba_Copy}" Margin="10,0,0,0" /></StackPanel>
       </Button>
@@ -61,13 +70,14 @@
       </DockPanel>
     </Border>
     <Grid Grid.Row="3">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition x:Name="Beside" Width="0" /></Grid.ColumnDefinitions>
       <ListBox x:Name="Items" Style="{StaticResource BigList}" Width="330" Margin="0,0,12,0" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{l:T Vba_List}" />
       <Border x:Name="Overview" Grid.Column="1" Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="2" CornerRadius="6">
         <ScrollViewer x:Name="OverviewScroll" VerticalScrollBarVisibility="Auto" Focusable="True" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{l:T Vba_Overview}">
           <StackPanel x:Name="OverviewList" Margin="18,12" />
         </ScrollViewer>
       </Border>
+      <ContentControl x:Name="LookPlace" Grid.Column="1" Focusable="False" Visibility="Collapsed" />
       <w:CodeBox x:Name="Code" Grid.Column="1" Visibility="Collapsed" />
     </Grid>
   </Grid>

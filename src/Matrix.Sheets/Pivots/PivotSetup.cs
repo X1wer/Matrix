@@ -11,75 +11,13 @@ namespace Matrix.Sheets.Pivots;
 /// <summary>What is worked out from the values of a group; the names are those of the file.</summary>
 public enum PivotFunction { Sum, Count, Average, Max, Min, Product, CountNums, StdDev, StdDevp, Var, Varp }
 
-/// <summary>How the days of a column are put together.</summary>
-public enum PivotUnit { Months, Quarters, Years }
+/// <summary>In what way a result is shown: as it is, or beside other results of the table.</summary>
+public enum PivotShow
+{
+    Plain, PercentOfTotal, PercentOfColumn, PercentOfRow, PercentOfParentRow, PercentOfParentColumn, PercentOfParent, DifferenceFrom, PercentOf, PercentDifferenceFrom, RunningTotal, PercentOfRunningTotal, RankAscending, RankDescending, Index,
+}
 
 public enum PivotOrder { Manual, Ascending, Descending }
-
-/// <summary>Days put together by month, quarter or year. The first and the last item are for days before and after the limits.</summary>
-internal sealed class PivotGroup
-{
-    public required PivotUnit Unit { get; init; }
-
-    /// <summary>The cache field with the days.</summary>
-    public required int Base { get; init; }
-
-    public required IReadOnlyList<string> Captions { get; init; }
-
-    /// <summary>The first and the last day, as numbers.</summary>
-    public required double Start { get; init; }
-
-    public required double End { get; init; }
-
-    public bool AutoStart { get; init; } = true;
-
-    public bool AutoEnd { get; init; } = true;
-
-    /// <summary>Which of the captions a day belongs to.</summary>
-    public int Of(double day, bool date1904)
-    {
-        if (day < Start)
-        {
-            return 0;
-        }
-        if (day > End)
-        {
-            return Captions.Count - 1;
-        }
-        var (year, month, _) = Serial.Date(day + (date1904 ? Serial.Offset1904 : 0));
-        if (Unit != PivotUnit.Years)
-        {
-            return Unit == PivotUnit.Months ? month : (month + 2) / 3;
-        }
-        var name = year.ToString(CultureInfo.InvariantCulture);
-        for (var i = 1; i < Captions.Count - 1; i++)
-        {
-            if (Captions[i] == name)
-            {
-                return i;
-            }
-        }
-        throw new EditRefusedException("pivot.cannot.groups");
-    }
-
-    /// <summary>The captions for data that reaches from one day to another.</summary>
-    public static PivotGroup Make(PivotUnit unit, int field, double first, double last, bool date1904, CultureInfo culture, PivotGroup? before = null)
-    {
-        double start = before is { AutoStart: false } ? before.Start : Math.Floor(first), end = before is { AutoEnd: false } ? before.End : Math.Floor(last) + 1;
-        var by = date1904 ? Serial.Offset1904 : 0;
-        string Day(double serial) => NumberFormat.For(BuiltInFormats.ShortDate).Format(Math.Floor(serial), culture, date1904).Text;
-        var middle = unit switch
-        {
-            // Those the file has are kept, whatever language they are in.
-            PivotUnit.Months => before is { Unit: PivotUnit.Months } ? before.Captions.Skip(1).SkipLast(1) : Enumerable.Range(1, 12).Select(m => culture.DateTimeFormat.GetMonthName(m)),
-            PivotUnit.Quarters => before is { Unit: PivotUnit.Quarters } ? before.Captions.Skip(1).SkipLast(1) : Enumerable.Range(1, 4).Select(q => culture.TwoLetterISOLanguageName == "hu" ? $"{q}. negyedév" : $"Qtr{q}"),
-            _ => Years(Serial.Date(start + by).Year, Serial.Date((before is { AutoEnd: false } ? end : Math.Floor(last)) + by).Year),
-        };
-        return new PivotGroup { Unit = unit, Base = field, Captions = ["<" + Day(start), .. middle, ">" + Day(end)], Start = start, End = end, AutoStart = before?.AutoStart ?? true, AutoEnd = before?.AutoEnd ?? true };
-
-        static IEnumerable<string> Years(int from, int to) => Enumerable.Range(from, Math.Max(1, to - from + 1)).Select(y => y.ToString(CultureInfo.InvariantCulture));
-    }
-}
 
 /// <summary>An item of a field in the order the table shows them; <see cref="Item"/> is its number among the values.</summary>
 internal sealed record PivotEntry(int Item)
@@ -94,7 +32,19 @@ internal sealed record PivotEntry(int Item)
 
     /// <summary>What the user calls it.</summary>
     public string? Caption { get; init; }
+
+    /// <summary>Worked out from other items; no row of the data has it.</summary>
+    public bool Calculated { get; init; }
 }
+
+/// <summary>By which results the items of a field are sorted: those of a value, in the total or in one column (or row) only.</summary>
+/// <param name="At">The fields across and the places of their items on the way to that column.</param>
+internal sealed record PivotSort(int Value, IReadOnlyList<(int Field, int Place)> At);
+
+/// <summary>An item worked out from others of its field.</summary>
+/// <param name="Item">Its number among the values of the field.</param>
+/// <param name="Parts">For each name in the formula the number of the item it means.</param>
+internal sealed record PivotCalculatedItem(int Field, int Item, PivotFormula Formula, IReadOnlyList<int> Parts);
 
 /// <summary>A field: a column of the data, or its days put together.</summary>
 internal sealed record PivotField
@@ -108,8 +58,11 @@ internal sealed record PivotField
     /// <summary>What it is called in the table.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The column of the data; for days put together that of the days.</summary>
+    /// <summary>The column of the data; for days put together that of the days, for a calculated field -1.</summary>
     public required int Column { get; init; }
+
+    /// <summary>What a calculated field is worked out from.</summary>
+    public PivotFormula? Formula { get; init; }
 
     public PivotGroup? Group { get; init; }
 
@@ -119,12 +72,32 @@ internal sealed record PivotField
 
     public bool SubtotalTop { get; init; } = true;
 
-    public bool Subtotal { get; init; } = true;
+    /// <summary>The usual one: the total that is worked out as the results are.</summary>
+    internal static readonly IReadOnlyList<PivotFunction?> UsualSubtotal = [null];
+
+    /// <summary>What stands under each group of the field; null is the usual total.</summary>
+    public IReadOnlyList<PivotFunction?> Subtotals { get; init; } = UsualSubtotal;
+
+    public bool Subtotal => Subtotals.Count > 0;
+
+    public bool HasOwnSubtotals => Subtotals.Any(f => f is not null);
+
+    /// <summary>What the total is called; a "?" in it stands for the name of the group.</summary>
+    public string? SubtotalCaption { get; init; }
+
+    /// <summary>An empty line follows each group.</summary>
+    public bool BlankLine { get; init; }
+
+    /// <summary>The name of the group stands in each of its lines.</summary>
+    public bool Repeats { get; init; }
+
+    /// <summary>Items without data are shown as well.</summary>
+    public bool ShowsAll { get; init; }
 
     public PivotOrder Order { get; init; }
 
-    /// <summary>Sorted by the results of one of the values, not by the names.</summary>
-    public int? ByValue { get; init; }
+    /// <summary>Sorted by results, not by the names.</summary>
+    public PivotSort? Sort { get; init; }
 
     /// <summary>With some items hidden, new ones are hidden as well.</summary>
     public bool HidesNew { get; init; }
@@ -134,13 +107,33 @@ internal sealed record PivotField
     /// <summary>How the days or numbers of a new field are written.</summary>
     public string? Format { get; init; }
 
+    /// <summary>The number of that format in the file, for one that comes from there.</summary>
+    public int? FormatNumber { get; init; }
+
     /// <summary>The next field goes into the same column, a little to the right.</summary>
     public bool SharesColumn => Compact && Outline;
 }
 
 internal sealed record PivotValue(int Field, string Name, PivotFunction Function, string? Format)
 {
+    /// <summary>The item before or after the one that is looked at.</summary>
+    public const int Previous = 1048828, Next = 1048829;
+
     public XElement? Xml { get; init; }
+
+    public PivotShow Show { get; init; }
+
+    /// <summary>The field along which it is compared or added up.</summary>
+    public int BaseField { get; init; }
+
+    /// <summary>The place of the item it is compared with, or <see cref="Previous"/> or <see cref="Next"/>.</summary>
+    public int BaseItem { get; init; }
+
+    /// <summary>Goes from item to item of a field.</summary>
+    public bool HasBase => Show is PivotShow.PercentOfParent or PivotShow.DifferenceFrom or PivotShow.PercentOf or PivotShow.PercentDifferenceFrom or PivotShow.RunningTotal or PivotShow.PercentOfRunningTotal or PivotShow.RankAscending or PivotShow.RankDescending;
+
+    /// <summary>Is held against one item.</summary>
+    public bool HasBaseItem => Show is PivotShow.DifferenceFrom or PivotShow.PercentOf or PivotShow.PercentDifferenceFrom;
 }
 
 /// <summary>A filter above the table; <see cref="Entry"/> is the one item it lets through, by its place.</summary>
@@ -150,7 +143,7 @@ internal sealed record PivotPage(int Field, int? Entry);
 /// Everything a pivot table says about itself, as far as this program understands it. Reading refuses, with the reason,
 /// whatever is not understood completely: such a table is shown and kept, but never worked out anew.
 /// </summary>
-internal sealed class PivotSetup
+internal sealed record PivotSetup
 {
     public required IReadOnlyList<PivotField> Fields { get; init; }
 
@@ -163,6 +156,44 @@ internal sealed class PivotSetup
 
     public required IReadOnlyList<PivotValue> Values { get; init; }
 
+    public IReadOnlyList<PivotFilter> Filters { get; init; } = [];
+
+    public IReadOnlyList<PivotCalculatedItem> CalculatedItems { get; init; } = [];
+
+    /// <summary>The names of the values stand down the side, not across.</summary>
+    public bool ValuesDown { get; init; }
+
+    /// <summary>Where the names of the values stand among the fields down or across; with one value they stand nowhere.</summary>
+    public int ValuesAt { get; init; }
+
+    /// <summary>The form of new fields, which tells how the first column is headed.</summary>
+    public bool Compact { get; init; } = true;
+
+    /// <summary>The names of the values take a line of their own, and share their column with what follows.</summary>
+    public bool ValuesOutline { get; init; }
+
+    public bool ValuesCompact { get; init; } = true;
+
+    /// <summary>The names of the fields are shown.</summary>
+    public bool Headings { get; init; } = true;
+
+    /// <summary>The form of Excel 2003, with a line for fields across even when there are none.</summary>
+    public bool Classic { get; init; }
+
+    public bool Several => Values.Count > 1;
+
+    /// <summary>What goes down or across, the names of the values (<see cref="PivotTable.Values"/>) among them.</summary>
+    public IReadOnlyList<int> Axis(bool down)
+    {
+        var fields = down ? Rows : Columns;
+        if (!Several || ValuesDown != down)
+        {
+            return fields;
+        }
+        var at = Math.Clamp(ValuesAt, 0, fields.Count);
+        return [.. fields.Take(at), PivotTable.Values, .. fields.Skip(at)];
+    }
+
     /// <summary>A column with the total of each row.</summary>
     public bool TotalColumn { get; init; } = true;
 
@@ -173,7 +204,7 @@ internal sealed class PivotSetup
     public bool ValuesRow { get; init; }
 
     /// <summary>Shown where a group has no data.</summary>
-    public string? MissingText { get; init; }
+    public CellValue Missing { get; init; }
 
     /// <summary>Shown in place of errors.</summary>
     public string? ErrorText { get; init; }
@@ -187,24 +218,30 @@ internal sealed class PivotSetup
         "rowHeaderCaption", "colHeaderCaption", "grandTotalCaption", "errorCaption", "showError", "missingCaption", "showMissing", "rowGrandTotals", "colGrandTotals", "dataPosition", "pageStyle", "pivotTableStyle",
         "vacatedStyle", "tag", "asteriskTotals", "showItems", "editData", "disableFieldList", "showCalcMbrs", "visualTotals", "showMultipleLabel", "showDataDropDown", "showDrill", "printDrill",
         "showMemberPropertyTips", "showDataTips", "enableWizard", "enableDrill", "enableFieldProperties", "preserveFormatting", "customListSort", "published", "immersive", "chartFormat", "showDropZones",
-        "showEmptyRow", "showEmptyCol", "mdxSubqueries", "fieldListSortAscending",
+        "showEmptyRow", "showEmptyCol", "mdxSubqueries", "fieldListSortAscending", "dataOnRows", "gridDropZones", "showHeaders",
     ];
 
     // Settings that change the picture in a way this program does not do; the value is the one that is all right.
-    private static readonly Dictionary<string, bool> TableFlags = new() { ["dataOnRows"] = false, ["gridDropZones"] = false, ["showHeaders"] = true, ["mergeItem"] = false, ["pageOverThenDown"] = false, ["subtotalHiddenItems"] = false };
+    private static readonly Dictionary<string, bool> TableFlags = new() { ["mergeItem"] = false, ["pageOverThenDown"] = false, ["subtotalHiddenItems"] = false };
 
     private static readonly HashSet<string> FieldAttributes =
     [
         "name", "axis", "dataField", "subtotalCaption", "showDropDowns", "hiddenLevel", "uniqueMemberProperty", "compact", "allDrilled", "numFmtId", "outline", "subtotalTop", "dragToRow", "dragToCol", "dragToPage", "dragToData",
         "dragOff", "multipleItemSelectionAllowed", "showAll", "insertPageBreak", "includeNewItemsInFilter", "itemPageCount", "sortType", "dataSourceSort", "nonAutoSortDefault", "defaultSubtotal", "showPropCell", "showPropTip",
-        "showPropAsCaption", "defaultAttributeDrillState", "topAutoShow",
+        "showPropAsCaption", "defaultAttributeDrillState", "topAutoShow", "measureFilter", "insertBlankRow", "sumSubtotal", "countASubtotal", "avgSubtotal", "maxSubtotal", "minSubtotal", "productSubtotal", "countSubtotal", "stdDevSubtotal",
+        "stdDevPSubtotal", "varSubtotal", "varPSubtotal",
     ];
 
-    private static readonly HashSet<string> FieldFlags =
+    private static readonly Dictionary<string, bool> FieldFlags = new() { ["autoShow"] = false, ["hideNewItems"] = false, ["serverField"] = false };
+
+    /// <summary>The names of the subtotals in the file, in the order in which they stand under a group.</summary>
+    private static readonly (string Name, PivotFunction Function)[] SubtotalNames =
     [
-        "insertBlankRow", "autoShow", "hideNewItems", "measureFilter", "serverField", "sumSubtotal", "countASubtotal", "avgSubtotal", "maxSubtotal", "minSubtotal", "productSubtotal", "countSubtotal", "stdDevSubtotal", "stdDevPSubtotal",
-        "varSubtotal", "varPSubtotal",
+        ("sum", PivotFunction.Sum), ("countA", PivotFunction.Count), ("avg", PivotFunction.Average), ("max", PivotFunction.Max), ("min", PivotFunction.Min), ("product", PivotFunction.Product), ("count", PivotFunction.CountNums),
+        ("stdDev", PivotFunction.StdDev), ("stdDevP", PivotFunction.StdDevp), ("var", PivotFunction.Var), ("varP", PivotFunction.Varp),
     ];
+
+    internal static string SubtotalName(PivotFunction? f) => f is { } own ? SubtotalNames.First(n => n.Function == own).Name : "default";
 
     private static readonly HashSet<string> CacheAttributes =
     [
@@ -212,11 +249,15 @@ internal sealed class PivotSetup
         "minRefreshableVersion", "recordCount", "upgradeOnRefresh", "supportSubquery", "supportAdvancedDrill",
     ];
 
-    private static string? Text(XElement? e, string name) => e?.Attributes().FirstOrDefault(a => a.Name.LocalName == name && !a.IsNamespaceDeclaration)?.Value;
+    internal static string Text(double n) => n.ToString("R", CultureInfo.InvariantCulture);
 
-    private static int? Number(XElement? e, string name) => int.TryParse(Text(e, name), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : null;
+    internal static string? Text(XElement? e, string name) => e?.Attributes().FirstOrDefault(a => a.Name.LocalName == name && !a.IsNamespaceDeclaration)?.Value;
 
-    private static bool Flag(XElement? e, string name, bool missing) => Text(e, name) is { } s ? s is "1" or "true" : missing;
+    internal static double? Real(XElement? e, string name) => double.TryParse(Text(e, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
+
+    internal static int? Number(XElement? e, string name) => int.TryParse(Text(e, name), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    internal static bool Flag(XElement? e, string name, bool missing) => Text(e, name) is { } s ? s is "1" or "true" : missing;
 
     private static EditRefusedException Cannot(string why, params object[] args) => new("pivot.cannot." + why, args);
 
@@ -245,10 +286,6 @@ internal sealed class PivotSetup
             throw Cannot("noData");
         }
         CheckCache(cache);
-        if (table.Package.MainPart is { } main && table.Package.Rels(main).Any(r => r.Kind is "slicerCache" or "timelineCache" && !r.External && table.Package.Xml(r.Target)?.Descendants().Any(e => e.Name.LocalName == "pivotTable" && Text(e, "name") == table.Name) == true))
-        {
-            throw Cannot("slicer");
-        }
         Check(xml, TableAttributes, TableFlags);
         if (Number(xml, "pageWrap") is > 0)
         {
@@ -258,14 +295,10 @@ internal sealed class PivotSetup
         {
             switch (e.Name.LocalName)
             {
-                case "location" or "pivotFields" or "rowFields" or "rowItems" or "colFields" or "colItems" or "pageFields" or "dataFields" or "formats" or "chartFormats" or "pivotTableStyleInfo":
+                case "location" or "pivotFields" or "rowFields" or "rowItems" or "colFields" or "colItems" or "pageFields" or "dataFields" or "formats" or "conditionalFormats" or "chartFormats" or "pivotTableStyleInfo" or "filters":
                     break;
-                case "filters":
-                    throw Cannot("filter");
-                case "conditionalFormats":
-                    throw Cannot("colours");
                 case "extLst":
-                    CheckExtensions(e, "pivotTableDefinition", ["hideValuesRow", "enableEdit", "fillDownLabelsDefault", "calculatedMembersInFilters", "autoUpdate", "altText", "altTextSummary"], "fillDownLabelsDefault", "enableEdit");
+                    CheckExtensions(e, "pivotTableDefinition", ["hideValuesRow", "enableEdit", "fillDownLabelsDefault", "calculatedMembersInFilters", "autoUpdate", "altText", "altTextSummary"], "enableEdit");
                     break;
                 default:
                     throw Cannot("setting", e.Name.LocalName);
@@ -278,12 +311,14 @@ internal sealed class PivotSetup
         {
             throw Cannot("setting", "pivotFields");
         }
+        // Items that no row has: they are worked out from others.
+        var calculated = (PivotData.Child(cache, "calculatedItems")?.Elements() ?? []).ToList();
         var fields = new List<PivotField>();
         var column = 0;
         for (var i = 0; i < cached.Count; i++)
         {
             var own = Flag(cached[i], "databaseField", true);
-            fields.Add(ReadField(table, i, described[i], cached, own ? column : -1));
+            fields.Add(ReadField(table, i, described[i], cached, own ? column : -1, calculated));
             column += own ? 1 : 0;
         }
         // By their names they are found in the list again.
@@ -291,16 +326,16 @@ internal sealed class PivotSetup
         {
             throw Cannot("items");
         }
-        // Days put together belong to the column with the days.
+        // Items put together belong to the column they stand in.
         for (var i = 0; i < fields.Count; i++)
         {
-            if (fields[i].Column < 0)
+            var f = fields[i];
+            if (f.Column < 0 && f.Formula is null)
             {
-                var f = fields[i];
-                var from = f.Group is { } g && g.Base >= 0 && g.Base < fields.Count && fields[g.Base].Column >= 0 ? fields[g.Base].Column : throw Cannot("calculated");
+                var from = f.Group is { } g && g.Base >= 0 && g.Base < fields.Count && fields[g.Base] is { Column: >= 0 } b && Flag(cached[g.Base], "databaseField", true) && (g.ByHand ? b.Group is null : true) ? b.Column : throw Cannot("calculated");
                 fields[i] = f with { Column = from };
             }
-            else if (fields[i].Group is { } own && own.Base != i)
+            else if (f.Group is { } own && own.Base != i)
             {
                 throw Cannot("items");
             }
@@ -309,18 +344,26 @@ internal sealed class PivotSetup
         List<int> Axis(string name) => [.. (table.Element(name)?.Elements() ?? []).Select(e => Number(e, "x") ?? 0)];
         List<int> rows = Axis("rowFields"), columns = Axis("colFields");
         var values = (table.Element("dataFields")?.Elements() ?? []).Select(e => ReadValue(table, e, fields)).ToList();
-        if (rows.Contains(PivotTable.Values) || columns.IndexOf(PivotTable.Values) is >= 0 and var at && at != columns.Count - 1 || values.Count > 1 != columns.Contains(PivotTable.Values))
+        if (values.Count == 0)
+        {
+            throw Cannot("noValues");
+        }
+        // With several values their names stand somewhere, too.
+        var down = rows.Contains(PivotTable.Values);
+        var at = (down ? rows : columns).IndexOf(PivotTable.Values);
+        if (down && columns.Contains(PivotTable.Values) || values.Count > 1 != at >= 0)
         {
             throw Cannot("valuesPlace");
         }
-        columns.Remove(PivotTable.Values);
-        if (rows.Count == 0 || values.Count == 0)
-        {
-            throw Cannot(rows.Count == 0 ? "noRows" : "noValues");
-        }
+        (down ? rows : columns).Remove(PivotTable.Values);
         if (rows.Concat(columns).Any(f => f < 0 || f >= fields.Count || fields[f].Entries.Count == 0) || rows.Concat(columns).Distinct().Count() != rows.Count + columns.Count)
         {
             throw Cannot("setting", "rowFields");
+        }
+        if (values.Any(v => fields[v.Field].Formula is not null) && rows.Concat(columns).Any(f => fields[f].HasOwnSubtotals))
+        {
+            // Excel itself leaves half of these totals empty.
+            throw Cannot("calculated");
         }
         var pages = new List<PivotPage>();
         foreach (var e in table.Element("pageFields")?.Elements() ?? [])
@@ -332,12 +375,80 @@ internal sealed class PivotSetup
             pages.Add(new PivotPage(f, Number(e, "item")));
         }
         var place = table.Element("location")!;
-        return new PivotSetup
+        var missing = Text(xml, "missingCaption");
+        var setup = new PivotSetup
         {
-            Fields = fields, Rows = rows, Columns = columns, Pages = pages, Values = values,
-            TotalColumn = Flag(xml, "rowGrandTotals", true), TotalRow = Flag(xml, "colGrandTotals", true), ValuesRow = values.Count > 1 && columns.Count == 0 && Number(place, "firstDataRow") == 2,
-            MissingText = Flag(xml, "showMissing", true) ? Text(xml, "missingCaption") : null, ErrorText = Flag(xml, "showError", false) ? Text(xml, "errorCaption") ?? "" : null,
+            Fields = fields, Rows = rows, Columns = columns, Pages = pages, Values = values, ValuesDown = down, ValuesAt = Math.Max(0, at), Compact = Flag(xml, "compact", true), ValuesCompact = Flag(xml, "compactData", true), ValuesOutline = Flag(xml, "outlineData", false),
+            Headings = Flag(xml, "showHeaders", true), Classic = Flag(xml, "gridDropZones", false),
+            TotalColumn = Flag(xml, "rowGrandTotals", true), TotalRow = Flag(xml, "colGrandTotals", true), ValuesRow = values.Count > 1 && columns.Count == 0 && !down && Number(place, "firstDataRow") == 2,
+            // Excel takes the text as if it were typed in: a dash alone is a nought.
+            Missing = !Flag(xml, "showMissing", true) || missing == "-" ? 0.0 : missing is not { Length: > 0 } ? CellValue.Empty : double.TryParse(missing, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : TableInfo.Unescape(missing),
+            ErrorText = Flag(xml, "showError", false) ? Text(xml, "errorCaption") ?? "" : null, Filters = [.. (table.Element("filters")?.Elements() ?? []).Select(PivotFilter.Read)],
         };
+        foreach (var f in setup.Filters)
+        {
+            // Only a timeline works on a field that stands neither in the rows nor in the columns.
+            if (f.Field < 0 || f.Field >= fields.Count || fields[f.Field].Column < 0 || !rows.Contains(f.Field) && !columns.Contains(f.Field) && !f.IsOfDays || f.Measure >= values.Count)
+            {
+                throw Cannot("filter");
+            }
+        }
+        if (fields.Any(f => f.Sort is { } sort && sort.Value >= values.Count))
+        {
+            throw Cannot("sorting");
+        }
+        setup = OnlySliced(table, setup);
+        return calculated.Count == 0 ? setup : setup with { CalculatedItems = ReadCalculatedItems(table, setup, cached, calculated) };
+    }
+
+    /// <summary>What fields leave out that are not shown only counts when a slicer or a timeline belongs to them.</summary>
+    private static PivotSetup OnlySliced(PivotTable table, PivotSetup setup)
+    {
+        bool IsPlaced(int f) => setup.Rows.Contains(f) || setup.Columns.Contains(f) || setup.Pages.Any(p => p.Field == f);
+        if (!setup.Fields.Any(f => !IsPlaced(f.Number) && f.Entries.Any(e => e.Hidden)) && setup.Filters.All(f => IsPlaced(f.Field)))
+        {
+            return setup;
+        }
+        var (byItem, byDay) = Slicers.BookSlicers.FieldsOf(table.Package, table.Sheet.SheetId, table.Name);
+        return setup with
+        {
+            Fields = [.. setup.Fields.Select(f => IsPlaced(f.Number) || byItem.Contains(f.Source) || !f.Entries.Any(e => e.Hidden) ? f : f with { Entries = [.. f.Entries.Select(e => e with { Hidden = false })] })],
+            Filters = [.. setup.Filters.Where(f => IsPlaced(f.Field) || byDay.Contains(setup.Fields[f.Field].Source))],
+        };
+    }
+
+    /// <summary>The formulas of items that are worked out from others, in the order in which Excel works them out.</summary>
+    private static List<PivotCalculatedItem> ReadCalculatedItems(PivotTable table, PivotSetup setup, List<XElement> cached, List<XElement> elements)
+    {
+        var all = new List<PivotCalculatedItem>();
+        foreach (var e in elements)
+        {
+            if (Number(e, "field") is not null || e.Elements().ToList() is not [var area] || area.Elements().ToList() is not [var references] || references.Elements().ToList() is not [var reference] || reference.Elements().ToList() is not [var x]
+                || Number(reference, "field") is not { } field || field < 0 || field >= cached.Count || Number(x, "v") is not { } item)
+            {
+                throw Cannot("calculated");
+            }
+            var names = (PivotData.Child(cached[field], "sharedItems")?.Elements() ?? []).Select(i => TableInfo.Unescape(Text(i, "v") ?? "")).ToList();
+            var own = TableInfo.Unescape(Text(cached[field], "name") ?? "");
+            var formula = PivotFormula.Read(TableInfo.Unescape(Text(e, "formula") ?? ""), n => string.Equals(n, own, StringComparison.OrdinalIgnoreCase));
+            var parts = formula?.Names.Select(n => n.Item is null ? -1 : names.FindIndex(i => string.Equals(i, n.Item, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (parts is null || parts.Contains(-1) || item < 0 || item >= names.Count)
+            {
+                throw Cannot("calculated");
+            }
+            // Where the table does not show the field, its items change nothing.
+            if (setup.Rows.Contains(field) || setup.Columns.Contains(field))
+            {
+                all.Add(new PivotCalculatedItem(field, item, formula!, parts));
+            }
+            else if (setup.Pages.Any(p => p.Field == field) || setup.Fields.Any(f => f.Group is not null && f.Column == setup.Fields[field].Column))
+            {
+                throw Cannot("calculated");
+            }
+        }
+        // Averages of such items would be anything but averages, and totals of their own were never seen with them.
+        return all.Count > 0 && (setup.Values.Any(v => setup.Fields[v.Field].Formula is null && v.Function is not (PivotFunction.Sum or PivotFunction.Count or PivotFunction.CountNums or PivotFunction.Max or PivotFunction.Min)) || setup.Fields.Any(f => f.HasOwnSubtotals || f.ShowsAll))
+            ? throw Cannot("calculated") : all;
     }
 
     private static void CheckCache(XElement cache)
@@ -354,7 +465,7 @@ internal sealed class PivotSetup
         }
         foreach (var e in cache.Elements())
         {
-            if (e.Name.LocalName is "calculatedItems" or "calculatedMembers")
+            if (e.Name.LocalName == "calculatedMembers")
             {
                 throw Cannot("calculated");
             }
@@ -362,7 +473,7 @@ internal sealed class PivotSetup
             {
                 CheckExtensions(e, "pivotCacheDefinition", ["pivotCacheId", "slicerData", "supportSubqueryNonVisual", "supportSubqueryCalcMem", "supportAddCalcMems"], "");
             }
-            else if (e.Name.LocalName is not ("cacheSource" or "cacheFields"))
+            else if (e.Name.LocalName is not ("cacheSource" or "cacheFields" or "calculatedItems"))
             {
                 throw Cannot("setting", e.Name.LocalName);
             }
@@ -375,7 +486,7 @@ internal sealed class PivotSetup
         foreach (var e in list.Elements().Elements())
         {
             // The newest ones describe the picture of the table once more (for its cached values and rich values).
-            if (e.Name.LocalName is "pivotTableDefinition16" or "pivotCacheDefinition16" or "pivotTableUISettings" or "pivotCacheRichInfo" or "pivotVersions" or "pivotCacheAutoRefresh")
+            if (e.Name.LocalName is "pivotTableDefinition16" or "pivotCacheDefinition16" or "pivotTableUISettings" or "pivotCacheRichInfo" or "pivotVersions" or "pivotCacheAutoRefresh" or "cacheVersionInfo" or "dataSourceClean")
             {
                 continue;
             }
@@ -386,12 +497,18 @@ internal sealed class PivotSetup
         }
     }
 
-    private static PivotField ReadField(PivotTable table, int number, XElement e, List<XElement> cached, int column)
+    private static PivotField ReadField(PivotTable table, int number, XElement e, List<XElement> cached, int column, List<XElement> calculated)
     {
         var cache = cached[number];
-        if (Text(cache, "formula") is not null)
+        PivotFormula? formula = null;
+        if (Text(cache, "formula") is { } text)
         {
-            throw Cannot("calculated");
+            bool IsField(string name) => cached.Any(c => string.Equals(TableInfo.Unescape(Text(c, "name") ?? ""), name, StringComparison.OrdinalIgnoreCase));
+            formula = column < 0 && Text(e, "axis") is null ? PivotFormula.Read(TableInfo.Unescape(text), IsField) : null;
+            if (formula is null || formula.Names.Any(n => n.Item is not null))
+            {
+                throw Cannot("calculated");
+            }
         }
         foreach (var x in cache.Elements())
         {
@@ -402,105 +519,120 @@ internal sealed class PivotSetup
         }
         var source = TableInfo.Unescape(Text(cache, "name") ?? "");
         var name = Text(e, "name") is { Length: > 0 } own ? TableInfo.Unescape(own) : source;
-        var group = PivotData.Child(cache, "fieldGroup") is { } g ? ReadGroup(g, number, table) : null;
-        if (column < 0 && group is null)
+        var group = PivotData.Child(cache, "fieldGroup") is { } g ? PivotGroup.Read(g, number, table, (Number(g, "base") ?? number) is >= 0 and var from && from < cached.Count ? PivotData.Child(cached[from], "sharedItems") : null) : null;
+        if (column < 0 && group is null && formula is null)
         {
             throw Cannot("calculated");
         }
         var axis = Text(e, "axis");
-        if (axis is null)
+        if (axis is null && PivotData.Child(e, "items") is null)
         {
-            // Of a field that is not shown nothing matters, but for a filter that could still be at work.
-            return new PivotField { Number = number, Source = source, Name = name, Column = column, Group = group, Compact = Flag(e, "compact", true), Outline = Flag(e, "outline", true) };
+            // Of a field that is not shown nothing matters. One that lists its items all the same has to go on listing all there are.
+            return new PivotField { Number = number, Source = source, Name = name, Column = column, Group = group, Formula = formula, FormatNumber = Number(e, "numFmtId"), Compact = Flag(e, "compact", true), Outline = Flag(e, "outline", true) };
         }
-        Check(e, FieldAttributes, FieldFlags.ToDictionary(f => f, _ => false));
-        if (Flag(e, "showAll", true) && axis is "axisRow" or "axisCol")
+        if (axis is not null)
         {
-            throw Cannot("showAll", name);
+            Check(e, FieldAttributes, FieldFlags);
         }
-        int? byValue = null;
+        PivotSort? sort = null;
+        var repeats = false;
         foreach (var x in e.Elements())
         {
             switch (x.Name.LocalName)
             {
                 case "items":
                     break;
+                case "autoSortScope" when axis is null:
+                    break;
                 case "autoSortScope":
-                    byValue = ReadSort(x);
+                    sort = ReadSort(x, number);
                     break;
                 case "extLst":
-                    CheckExtensions(x, "pivotField", ["fillDownLabels", "ignore"], "fillDownLabels");
+                    CheckExtensions(x, "pivotField", ["fillDownLabels", "ignore"], "ignore");
+                    repeats = x.Descendants().Any(y => y.Name.LocalName == "pivotField" && Flag(y, "fillDownLabels", false));
                     break;
                 default:
                     throw Cannot("setting", x.Name.LocalName);
             }
         }
-        var count = group?.Captions.Count ?? PivotData.Child(cache, "sharedItems")?.Elements().Count() ?? 0;
+        var count = group?.Items.Count ?? PivotData.Child(cache, "sharedItems")?.Elements().Count() ?? 0;
+        // Marked in the cache, for all tables that share it.
+        var made = group is not null || calculated.Count == 0 ? [] : (PivotData.Child(cache, "sharedItems")?.Elements() ?? []).Select((x, i) => (x, i)).Where(p => Flag(p.x, "f", false)).Select(p => p.i).ToHashSet();
+        var subtotals = new List<PivotFunction?>();
         var entries = new List<PivotEntry>();
-        var last = false;
         foreach (var x in PivotData.Child(e, "items")?.Elements() ?? [])
         {
             if (Text(x, "t") is { } type && type != "data")
             {
-                last = type == "default" ? true : throw Cannot("subtotals", name);
+                subtotals.Add(type == "default" ? null : SubtotalNames.Where(n => n.Name == type).Select(n => (PivotFunction?)n.Function).FirstOrDefault() ?? throw Cannot("subtotals", name));
                 continue;
             }
             var item = Number(x, "x");
-            if (last || item is null && Text(x, "x") is not null || (item ?? -1) < 0 || item >= count || Flag(x, "f", false) || x.Attributes().Any(a => a.Name.LocalName is not ("n" or "t" or "h" or "s" or "sd" or "f" or "m" or "c" or "x" or "d" or "e")))
+            if (subtotals.Count > 0 || item is null && Text(x, "x") is not null || (item ?? -1) < 0 || item >= count || Flag(x, "f", false) != made.Contains(item ?? -1) || x.Attributes().Any(a => a.Name.LocalName is not ("n" or "t" or "h" or "s" or "sd" or "f" or "m" or "c" or "x" or "d" or "e")))
             {
                 throw Cannot("setting", "items");
             }
-            entries.Add(new PivotEntry(item!.Value) { Hidden = Flag(x, "h", false), Missing = Flag(x, "m", false), Folded = !Flag(x, "sd", true), Caption = Text(x, "n") is { } n ? TableInfo.Unescape(n) : null });
+            entries.Add(new PivotEntry(item!.Value) { Hidden = Flag(x, "h", false), Missing = Flag(x, "m", false), Folded = !Flag(x, "sd", true), Caption = Text(x, "n") is { } n ? TableInfo.Unescape(n) : null, Calculated = made.Contains(item.Value) });
         }
         if (entries.Select(x => x.Item).Distinct().Count() != entries.Count)
         {
             throw Cannot("setting", "items");
         }
+        // What the field says about its totals and what is listed among its items have to be the same.
+        if (subtotals.Distinct().Count() != subtotals.Count || subtotals.Count > 1 && subtotals.Contains(null) || SubtotalNames.Any(n => Flag(e, n.Name + "Subtotal", false) != subtotals.Contains(n.Function)))
+        {
+            throw Cannot("subtotals", name);
+        }
         return new PivotField
         {
-            Number = number, Source = source, Name = name, Column = column, Group = group, Compact = Flag(e, "compact", true), Outline = Flag(e, "outline", true), SubtotalTop = Flag(e, "subtotalTop", true),
-            Subtotal = Flag(e, "defaultSubtotal", true), Order = Text(e, "sortType") switch { "ascending" => PivotOrder.Ascending, "descending" => PivotOrder.Descending, _ => PivotOrder.Manual }, ByValue = byValue,
+            Number = number, Source = source, Name = name, Column = column, Group = group, Formula = formula, FormatNumber = Number(e, "numFmtId"), Compact = Flag(e, "compact", true), Outline = Flag(e, "outline", true), SubtotalTop = Flag(e, "subtotalTop", true),
+            Subtotals = subtotals.Count == 0 && Flag(e, "defaultSubtotal", true) ? PivotField.UsualSubtotal : subtotals, SubtotalCaption = Text(e, "subtotalCaption") is { Length: > 0 } called ? TableInfo.Unescape(called) : null,
+            BlankLine = Flag(e, "insertBlankRow", false), Repeats = repeats, ShowsAll = Flag(e, "showAll", true) && axis is "axisRow" or "axisCol",
+            Order = Text(e, "sortType") switch { "ascending" => PivotOrder.Ascending, "descending" => PivotOrder.Descending, _ => PivotOrder.Manual }, Sort = sort,
             HidesNew = !Flag(e, "includeNewItemsInFilter", false), Entries = entries,
         };
     }
 
-    /// <summary>Sorted by the total of one of the values; by the results of a single column is not understood.</summary>
-    private static int ReadSort(XElement scope)
+    /// <summary>Sorted by the results of one of the values: the totals, or those of one row or column.</summary>
+    private static PivotSort ReadSort(XElement scope, int number)
     {
-        var references = scope.Elements().FirstOrDefault(e => e.Name.LocalName == "pivotArea")?.Elements().FirstOrDefault(e => e.Name.LocalName == "references")?.Elements().ToList() ?? [];
-        return references is [var one] && Text(one, "field") is "4294967294" or "-2" && one.Elements().Where(e => e.Name.LocalName == "x").ToList() is [var x] ? Number(x, "v") ?? 0 : throw Cannot("sorting");
-    }
-
-    private static PivotGroup ReadGroup(XElement e, int number, PivotTable table)
-    {
-        var range = PivotData.Child(e, "rangePr");
-        var unit = Text(range, "groupBy") switch { "months" => PivotUnit.Months, "quarters" => PivotUnit.Quarters, "years" => PivotUnit.Years, _ => (PivotUnit?)null };
-        var captions = (PivotData.Child(e, "groupItems")?.Elements() ?? []).Select(x => TableInfo.Unescape(Text(x, "v") ?? "")).ToList();
-        if (captions.Skip(1).SkipLast(1).Distinct(StringComparer.Ordinal).Count() < captions.Count - 2)
+        int? value = null;
+        var at = new List<(int, int)>();
+        foreach (var r in PivotData.Child(PivotData.Child(scope, "pivotArea"), "references")?.Elements() ?? [])
         {
-            // Two years of the same name could not be told apart once the table is worked out anew.
-            throw Cannot("items");
+            var places = r.Elements().Where(e => e.Name.LocalName == "x").Select(e => Number(e, "v") ?? 0).ToList();
+            if (Text(r, "field") is "4294967294" or "-2")
+            {
+                value = value is null && places is [var one] ? one : throw Cannot("sorting");
+            }
+            else if ((Number(r, "field") ?? throw Cannot("sorting")) is var field && field != number)
+            {
+                at.Add(places.Count == 1 && !Flag(r, "byPosition", false) && !Flag(r, "relative", false) ? (field, places[0]) : throw Cannot("sorting"));
+            }
+            else if (places.Count > 0)
+            {
+                throw Cannot("sorting");
+            }
         }
-        if (unit is null || PivotData.Child(e, "discretePr") is not null || PivotData.ReadDate(Text(range, "startDate")) is not { } start || PivotData.ReadDate(Text(range, "endDate")) is not { } end
-            || captions.Count < 3 || unit == PivotUnit.Months && captions.Count != 14 || unit == PivotUnit.Quarters && captions.Count != 6)
-        {
-            // A group the user has put together by hand, steps of numbers, days, hours.
-            throw Cannot("groups");
-        }
-        var by = table.Sheet.Book.Date1904 ? Serial.Offset1904 : 0;
-        return new PivotGroup { Unit = unit.Value, Base = Number(e, "base") ?? number, Captions = captions, Start = start - by, End = end - by, AutoStart = Flag(range, "autoStart", true), AutoEnd = Flag(range, "autoEnd", true) };
+        return new PivotSort(value is >= 0 ? value.Value : throw Cannot("sorting"), at);
     }
 
     private static PivotValue ReadValue(PivotTable table, XElement e, List<PivotField> fields)
     {
-        if (Number(e, "fld") is not { } f || f < 0 || f >= fields.Count || fields[f].Column < 0 || !Enum.TryParse<PivotFunction>(Text(e, "subtotal") ?? "sum", ignoreCase: true, out var function))
+        if (Number(e, "fld") is not { } f || f < 0 || f >= fields.Count || fields[f].Column < 0 && fields[f].Formula is null || !Enum.TryParse<PivotFunction>(Text(e, "subtotal") ?? "sum", ignoreCase: true, out var function))
         {
             throw Cannot("setting", "dataFields");
         }
-        if ((Text(e, "showDataAs") ?? "normal") != "normal" || e.Elements().Any(x => x.Name.LocalName != "extLst" || x.Descendants().Any(y => y.Name.LocalName == "dataField")))
+        // The newer ways of showing a result are told in an extension, for older versions would not know them.
+        var newer = e.Elements().Where(x => x.Name.LocalName == "extLst").Descendants().Where(x => x.Name.LocalName == "dataField").ToList();
+        var way = newer.Count == 0 ? Text(e, "showDataAs") : newer.Count == 1 && !newer[0].Attributes().Any(a => !a.IsNamespaceDeclaration && a.Name.LocalName != "pivotShowAs") ? Text(newer[0], "pivotShowAs") : "?";
+        var show = way switch
         {
-            throw Cannot("percent", Text(e, "name") ?? fields[f].Name);
-        }
-        return new PivotValue(f, TableInfo.Unescape(Text(e, "name") ?? fields[f].Name), function, Number(e, "numFmtId") is { } id ? table.Sheet.Book.Styles.FormatOf(id) : null) { Xml = e };
+            null or "normal" => PivotShow.Plain, "difference" => PivotShow.DifferenceFrom, "percent" => PivotShow.PercentOf, "percentDiff" => PivotShow.PercentDifferenceFrom, "runTotal" => PivotShow.RunningTotal, "percentOfRow" => PivotShow.PercentOfRow, "percentOfCol" => PivotShow.PercentOfColumn,
+            "percentOfTotal" => PivotShow.PercentOfTotal, "index" => PivotShow.Index, "percentOfParent" => PivotShow.PercentOfParent, "percentOfParentRow" => PivotShow.PercentOfParentRow, "percentOfParentCol" => PivotShow.PercentOfParentColumn, "percentOfRunningTotal" => PivotShow.PercentOfRunningTotal,
+            "rankAscending" => PivotShow.RankAscending, "rankDescending" => PivotShow.RankDescending, _ => throw Cannot("percent", Text(e, "name") ?? fields[f].Name),
+        };
+        var value = new PivotValue(f, TableInfo.Unescape(Text(e, "name") ?? fields[f].Name), function, Number(e, "numFmtId") is { } id ? table.Sheet.Book.Styles.FormatOf(id) : null) { Xml = e, Show = show, BaseField = Number(e, "baseField") ?? -1, BaseItem = Number(e, "baseItem") ?? 0 };
+        return value.HasBase && (value.BaseField < 0 || value.BaseField >= fields.Count) || e.Elements().Any(x => x.Name.LocalName != "extLst") ? throw Cannot("percent", value.Name) : value;
     }
 }

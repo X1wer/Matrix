@@ -77,7 +77,7 @@ internal sealed partial class UiTest
     private void Usable(string what)
     {
         var now = Focused as UIElement;
-        var part = Shell.HasDialog ? (FrameworkElement)((ScrollViewer)_window.FindName("DialogScroll")).Content : Shell.IsDocumentShown ? View.SidePanel : (FrameworkElement)_window.FindName("PageHost");
+        var part = Shell.HasDialog ? (FrameworkElement)((ScrollViewer)_window.FindName("DialogScroll")).Content : Shell.IsCovered ? Stage : Shell.IsDocumentShown ? View.SidePanel : (FrameworkElement)_window.FindName("PageHost");
         Speaks(part, what);
         ByKeys(part, what);
         now?.Focus();
@@ -100,6 +100,8 @@ internal sealed partial class UiTest
         var wanted = All<Control>(part).Where(Counts).ToList();
         // What a list holds is reached with the arrows.
         wanted.RemoveAll(c => Above<ListBoxItem>(c) is not null);
+        // On the window of a macro words are only something to press when there is a macro behind them, and F4 does what the arrow of a box does.
+        wanted.RemoveAll(c => c is Matrix.Sheets.UI.Writing.FormWords { IsPressable: false } || NameOf(c) == Loc.Get("VbaForm_OpenList"));
         var start = wanted.FirstOrDefault(c => c.Focusable && c.IsTabStop);
         if (start is null)
         {

@@ -18,7 +18,7 @@ public class DamageTests
         OpenProblem Problem(byte[] b) => Assert.Throws<FileOpenException>(() => XlsxReader.Read(b, Hu)).Problem;
         Assert.Equal(OpenProblem.Empty, Problem([]));
         Assert.Equal(OpenProblem.NotKnown, Problem("hello world"u8.ToArray()));
-        Assert.Equal(OpenProblem.OldFormat, Problem([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0]));
+        Assert.Equal(OpenProblem.NotKnown, Problem([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0]));
         var good = FullSample.Build();
         Assert.Equal(OpenProblem.Damaged, Problem(good[..(good.Length / 2)]));
         // Parts with broken pieces: either it opens, or it says why not; nothing else may happen.

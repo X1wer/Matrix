@@ -207,7 +207,7 @@ public sealed partial class CellEditor
     private void Dress()
     {
         var s = Session!.Sheet.BaseLook(Session.Row, Session.Col);
-        Box.FontFamily = new FontFamily(s.FontName + ", Calibri, Carlito, Segoe UI");
+        Box.FontFamily = FontNames.Family(s.FontName);
         Box.FontSize = Math.Max(9, s.FontSize * TextMaker.Point * Vm.Place.Zoom);
         Box.FontWeight = s.Bold ? FontWeights.Bold : FontWeights.Normal;
         Box.FontStyle = s.Italic ? FontStyles.Italic : FontStyles.Normal;

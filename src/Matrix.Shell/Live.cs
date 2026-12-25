@@ -24,6 +24,25 @@ public static class Live
 
     public static void SetSetting(DependencyObject element, AutomationLiveSetting value) => element.SetValue(SettingProperty, value);
 
+    /// <summary>A text that appears far from where the user is looking, such as the reason for a refusal: the page is moved so that it is seen.</summary>
+    public static readonly DependencyProperty IsShownAtOnceProperty = DependencyProperty.RegisterAttached("IsShownAtOnce", typeof(bool), typeof(Live), new PropertyMetadata(false, (d, e) =>
+    {
+        if (d is FrameworkElement element && e.NewValue is true)
+        {
+            element.IsVisibleChanged += (_, _) =>
+            {
+                if (element.IsVisible)
+                {
+                    element.Dispatcher.BeginInvoke(() => element.BringIntoView(), System.Windows.Threading.DispatcherPriority.Input);
+                }
+            };
+        }
+    }));
+
+    public static bool GetIsShownAtOnce(DependencyObject element) => (bool)element.GetValue(IsShownAtOnceProperty);
+
+    public static void SetIsShownAtOnce(DependencyObject element, bool value) => element.SetValue(IsShownAtOnceProperty, value);
+
     /// <summary>What was told last, for the automated tests.</summary>
     public static string LastTold { get; private set; } = "";
 

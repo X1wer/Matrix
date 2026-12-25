@@ -6,6 +6,7 @@ using Matrix.Sheets.Formats;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Pivots;
 
 namespace Matrix.Sheets.Editing;
 
@@ -228,6 +229,11 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.filterEmpty");
         }
+        if (table is null && Book.Tables.FirstOrDefault(t => t.Sheet == sheet && t.Area.Overlaps(area)) is { } near)
+        {
+            // Tables have filters of their own. With another one over them the file is damaged for Excel.
+            throw new EditRefusedException("refused.filterTable", near.Name);
+        }
         // It would hide rows of the results, totals among them; a pivot table has filters of its own.
         CheckPivots(sheet, area);
         Do("undo.filter", sheet, area, () => PutFilter(sheet, table, new XElement(Sheet.Ns + "autoFilter", new XAttribute("ref", A1.Range(area)))));
@@ -333,7 +339,7 @@ public sealed partial class Editor
             var e = new XElement(n + "filterColumn", new XAttribute("colId", column));
             if (choice.Values is { } values)
             {
-                e.Add(new XElement(n + "filters", choice.Blanks ? new XAttribute("blank", 1) : null, values.Select(v => new XElement(n + "filter", new XAttribute("val", v)))));
+                e.Add(new XElement(n + "filters", choice.Blanks ? new XAttribute("blank", 1) : null, FilterItems(sheet, area with { Row1 = area.Row1 + 1 }, column, values, n)));
             }
             else
             {
@@ -353,6 +359,15 @@ public sealed partial class Editor
         // An area whose list has grown since is filtered to its new end.
         var grown = table is null && area.Row2 < A1.MaxRows - 1 ? ListRegion(sheet, area) : area;
         var whole = table is null ? area with { Row2 = Math.Max(area.Row2, grown.Row2) } : area;
+        if (whole.Row2 > area.Row2)
+        {
+            // Not into a table or a pivot table below: those have filters of their own, and Excel takes a file with one over them for damaged.
+            var added = whole with { Row1 = area.Row2 + 1 };
+            foreach (var other in Book.Tables.Where(t => t.Sheet == sheet).Select(t => t.Area).Concat(PivotAreas(sheet)).Where(o => o.Overlaps(added)))
+            {
+                whole = whole with { Row2 = Math.Max(area.Row2, Math.Min(whole.Row2, other.Row1 - 1)) };
+            }
+        }
         filter.SetAttributeValue("ref", A1.Range(whole));
         Do("undo.filter", sheet, whole, () =>
         {
@@ -363,6 +378,36 @@ public sealed partial class Editor
         });
 
         string RuleText(string v) => InputParser.TryNumber(v, Book.Culture, Book.Date1904, out var number) ? Invariant(number) : v;
+    }
+
+    /// <summary>What a filter lets through, as Excel writes it: texts as they are shown, but days as days, for a day written as a text means nothing to Excel.</summary>
+    private IEnumerable<XElement> FilterItems(Sheet sheet, Area area, int column, IReadOnlyCollection<string> values, XNamespace n)
+    {
+        var wanted = values.ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var days = new Dictionary<string, HashSet<(int Year, int Month, int Day, int Seconds)>>(StringComparer.CurrentCultureIgnoreCase);
+        var texts = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (var (row, col, v) in Book.Calculator.ValuesIn(sheet, new Area(area.Row1, area.Col1 + column, area.Row2, area.Col1 + column)))
+        {
+            if (v.IsNumber && PivotData.IsDateFormat(Book.Styles[sheet.StyleAt(row, col)].Format) && (Book.Date1904 ? v.Number + Serial.Offset1904 : v.Number) is >= 1 and < Serial.Max + 1 and var serial && Shown(sheet, row, col) is var text && wanted.Contains(text))
+            {
+                var (y, m, d) = Serial.Date(serial);
+                (days.TryGetValue(text, out var known) ? known : days[text] = []).Add((y, m, d, (int)Math.Round((serial - Math.Floor(serial)) * 86400)));
+            }
+            else if (v.IsText && wanted.Contains(v.Text))
+            {
+                // The same day, but written as a text.
+                texts.Add(v.Text);
+            }
+        }
+        foreach (var v in values.Where(v => !days.ContainsKey(v) || texts.Contains(v)))
+        {
+            yield return new XElement(n + "filter", new XAttribute("val", v));
+        }
+        foreach (var (y, m, d, s) in days.Values.SelectMany(d => d).Distinct().Order())
+        {
+            yield return new XElement(n + "dateGroupItem", new XAttribute("year", y), new XAttribute("month", m), new XAttribute("day", d),
+                s == 0 ? null : new object[] { new XAttribute("hour", s / 3600), new XAttribute("minute", s / 60 % 60), new XAttribute("second", s % 60) }, new XAttribute("dateTimeGrouping", s == 0 ? "day" : "second"));
+        }
     }
 
     /// <summary>Every row is seen again; the filter buttons stay.</summary>

@@ -23,6 +23,183 @@ internal sealed partial class UiTest
         await Part("its cells", PivotCells);
         await Part("pivot tables in files", PivotFiles);
         await Part("looks of pivot tables", PivotLooksSeen);
+        await Part("more than adding up", PivotShowing);
+        await Part("folding groups", PivotFolding);
+        await Part("pivot tables of Excel", PivotsOfExcel);
+    }
+
+    private Point FoldButton(string cell)
+    {
+        A1.TryRange(cell, out var a);
+        var r = View.Grid.RectOf(a.Row1, a.Col1)!.Value;
+        return new Point(r.Right - 8, r.Bottom - 8);
+    }
+
+    private async Task PivotShowing()
+    {
+        await NewBook();
+        Fill("A1", Costs);
+        Go("B4");
+        Book.PivotCommand.Execute(null);
+        await Settle();
+        var line = PivotPanel.Values.Single();
+        Same("ahogy van", line.Show?.Text, "a result is shown as it is at first");
+        Check(!line.Shows.Any(s => s.Text.Contains("oszlopának", StringComparison.Ordinal)), "without columns nothing is said of them");
+        Pick(line.Shows, "az egésznek hány százaléka", o => line.Show = o);
+        await Settle();
+        Same("Kategória|Összeg / Összeg %/Autó|37,5%/Étel|25,0%/Lakás|37,5%/Végösszeg|100,0%", Texts(PivotPanel.Sketch), "parts of the whole");
+        PressPanel("Számoljon mást is");
+        await Settle();
+        PivotPanel.PutValue(1, new PivotAsk(3, PivotFunction.Sum, PivotShow.RunningTotal));
+        await Settle();
+        Same("Autó|37,5%|15000", Texts(PivotPanel.Sketch).Replace(" ", "", StringComparison.Ordinal).Split('/')[^4], "and beside them a running total");
+        await Shot("pivot-shows-new", WholePanel);
+        Pick(PivotPanel.Tops, "csak a 3 legnagyobb", o => PivotPanel.Top = o);
+        Pick(PivotPanel.Tops, "mind", o => PivotPanel.Top = o);
+        PivotPanel.PutValue(1, null);
+
+        // Beside the list, on the same sheet.
+        Same("új munkalapra|erre a munkalapra, a lista mellé", string.Join('|', PivotPanel.Goals.Select(g => g.Text)), "where it can go");
+        Pick(PivotPanel.Goals, "erre a munkalapra, a lista mellé", o => PivotPanel.Goal = o);
+        await Settle();
+        PressPanel("Elkészítem");
+        await Settle(300);
+        Same((1, "F1"), (Book.Book.Sheets.Count, A1.Cell(Book.Place.Active.Row, Book.Place.Active.Col)), "it is made beside the list");
+        Same("Kategória|Összeg / Összeg %/Autó|37,5%/Étel|25,0%/Lakás|37,5%/Végösszeg|100,0%", Seen("F1:G5"), "the parts are there");
+        Check(Shell.Toast?.Contains("Munka1", StringComparison.Ordinal) == true, "it is said where: " + Shell.Toast);
+        Check(PivotPanel is { IsTable: true, CanArrange: true, IsOld: false }, "the panel is about it");
+        await Shot("pivot-beside");
+        Pick(PivotPanel.Tops, "csak a 3 legnagyobb", o => PivotPanel.Top = o);
+        PivotPanel.Top = new Option<PivotTop?>(new PivotTop(1), "");
+        await Told();
+        Check(Seen("F2:G5").StartsWith("Autó|50,0%/Lakás|50,0%/Végösszeg|100,0%", StringComparison.Ordinal), "only the largest; of two of the same size none is left out: " + Seen("F2:G5"));
+        Same("csak a 1 legnagyobb", PivotPanel.Top?.Text, "the choice that is no usual one is offered, too");
+        Pick(PivotPanel.Tops, "mind", o => PivotPanel.Top = o);
+        await Told();
+        // By ranges of the amounts, how many there are.
+        Pick(PivotPanel.Rows[0].Columns, "Összeg", o => PivotPanel.Rows[0].Column = o);
+        await Told();
+        Check(PivotPanel.Rows[0].HasUnits && PivotPanel.Rows[0].Unit?.Text == "minden szám külön", "a few numbers stand by themselves");
+        Check(PivotPanel.Rows[0].Units.Count is >= 3 and <= 7, "ranges are offered: " + string.Join(", ", PivotPanel.Rows[0].Units.Select(u => u.Text)));
+        PivotPanel.Rows[0].Unit = PivotPanel.Rows[0].Units.First(u => u.Value.Step == 5000);
+        await Told();
+        Same("0-4999|5000-9999|10000-15000|Végösszeg", string.Join('|', Seen("F2:F5").Split('/')), "ranges of 5000");
+        await Shot("pivot-ranges");
+        Pick(PivotPanel.Rows[0].Columns, "Dátum", o => PivotPanel.Rows[0].Column = o);
+        PivotPanel.Rows[0].Unit = PivotPanel.Rows[0].Units.First(u => u.Text == "hetente");
+        await Told();
+        Check(Shown("F1") == "Hét" && Shown("F2").Contains(" - ", StringComparison.Ordinal), "weeks: " + Shown("F2"));
+        Usable("the panel of a pivot table with everything on it");
+        foreach (var (theme, percent) in new[] { (ThemeChoice.Dark, 100), (ThemeChoice.Light, 250) })
+        {
+            host.Settings.Update(s => (s.TextScale, s.Theme) = (percent / 100.0, theme));
+            Appearance.ApplyTheme(theme);
+            await Settle(300);
+            await Shot($"pivot-shows-{theme}-{percent}".ToLowerInvariant(), WholePanel);
+            Whole(View.SidePanel, $"the panel of a pivot table, {theme} {percent}");
+        }
+        host.Settings.Update(s => (s.TextScale, s.Theme) = (1, ThemeChoice.Light));
+        Appearance.ApplyTheme(ThemeChoice.Light);
+        await Settle(300);
+    }
+
+    private async Task PivotFolding()
+    {
+        await NewBook();
+        Fill("A1", Costs);
+        Go("B4");
+        Book.PivotCommand.Execute(null);
+        PivotPanel.PutBy(false, 1, 2);
+        PivotPanel.MakeCommand.Execute(null);
+        await Told();
+        Book.ClosePanel();
+        await Settle();
+        var whole = Seen("A3:C15");
+        Same("Autó", Shown("A4"), "groups with something below them");
+        Check(Book.PivotFoldAt(3, 0) is { Folded: false } && Book.PivotFoldAt(3, 1) is null && Book.PivotFoldAt(4, 0) is null, "only their names fold");
+        await Shot("pivot-fold-buttons");
+        View.Grid.Press(FoldButton("A4"), false, 1, ModifierKeys.None);
+        await Told();
+        Same("Autó||15 000/Étel|Bolt", Seen("A4:C4") + "/" + Seen("A5:B5"), "a press on the button folds it away");
+        Check(Book.PivotFoldAt(3, 0) is { Folded: true } && Shell.Toast?.Contains("Autó", StringComparison.Ordinal) == true, "it is said: " + Shell.Toast);
+        Check(Book.OldPivotText is null, "the numbers are still those of the list");
+        Check(Book.SpokenCell(3, 0).Contains("becsukott csoport", StringComparison.Ordinal), "a screen reader hears of it: " + Book.SpokenCell(3, 0));
+        await Shot("pivot-folded");
+        Go("A4");
+        View.Grid.Press(Key.Right, ModifierKeys.Alt | ModifierKeys.Shift);
+        await Told();
+        Same(whole, Seen("A3:C15"), "Alt, Shift and the arrow open it again");
+        View.Grid.Press(Key.Right, ModifierKeys.Alt | ModifierKeys.Shift);
+        await Told();
+        Same(whole, Seen("A3:C15"), "a second time nothing happens");
+        View.Grid.Press(Key.Left, ModifierKeys.Alt | ModifierKeys.Shift);
+        await Told();
+        Check(Book.PivotFoldAt(3, 0) is { Folded: true }, "the other arrow folds it");
+        var at = View.Grid.RectOf(3, 0)!.Value;
+        View.Grid.Press(new Point(at.X + 6, at.Y + 6), false, 1, ModifierKeys.None);
+        View.Grid.Press(new Point(at.X + 6, at.Y + 6), false, 2, ModifierKeys.None);
+        await Told();
+        Same(whole, Seen("A3:C15"), "two clicks on the name open it");
+        var items = Ribbon.CellMenu(Book).Items.OfType<MenuItem>().ToList();
+        Check(items.Any(i => i.Header?.ToString() == "Csoport becsukása") && items.Any(i => i.Header?.ToString() == "Minden csoport kinyitása"), "the right button offers it");
+        items.First(i => i.Header?.ToString() == "Minden csoport becsukása").Command.Execute("all");
+        await Told();
+        Same("Autó||15 000/Étel||10 000/Lakás||15 000/Végösszeg||40 000", Seen("A4:C7"), "all of them at once");
+        Shell.SaveCommand.CanExecute(null);
+        Shell.UndoCommand.Execute(null);
+        await Told();
+        Same(whole, Seen("A3:C15"), "one step back");
+        host.Settings.Update(s => (s.TextScale, s.Theme) = (2.5, ThemeChoice.Dark));
+        Appearance.ApplyTheme(ThemeChoice.Dark);
+        await Settle(300);
+        await Shot("pivot-fold-250");
+        host.Settings.Update(s => (s.TextScale, s.Theme) = (1, ThemeChoice.Light));
+        Appearance.ApplyTheme(ThemeChoice.Light);
+        await Settle(300);
+    }
+
+    private async Task PivotsOfExcel()
+    {
+        var source = Path.Combine(host.Paths.DataDir, "pivots-excel.xlsx");
+        Check(File.Exists(source), "the sample is there");
+        var path = Path.Combine(OutDir, "pivots-excel.xlsx");
+        File.Copy(source, path, true);
+        await NewBook();
+        await Shell.OpenAsync(path);
+        await Settle(400);
+        Check(Book.Notice is null, "all of them are understood: " + Book.Notice);
+        foreach (var name in new[] { "parts", "colours", "closed", "said again", "ranges" })
+        {
+            Book.Show(Book.Book.FindSheet(name)!);
+            await Settle();
+            await Shot("pivot-excel-" + name.Replace(' ', '-'));
+            Check(Book.OldPivotText is null, name + " is up to date");
+        }
+        Book.Show(Book.Book.Sheets[0]);
+        Go("D3");
+        Type("99999");
+        Book.Show(Book.Book.FindSheet("field")!);
+        await Told();
+        Check(Book.OldPivotText is not null, "a calculated field gets old like any other");
+        Go("B8");
+        Book.PivotCommand.Execute(null);
+        await Told();
+        Check(PivotPanel is { IsOld: true, IsOnlyFresh: true, Reason: null }, "the panel can only refresh it");
+        await Shot("pivot-excel-panel");
+        PressPanel("Frissítés");
+        await Told();
+        Check(Book.OldPivotText is null && PivotPanel.TableReason is null, "and does");
+        Book.Show(Book.Book.FindSheet("closed")!);
+        await Told();
+        Book.RefreshOldCommand.Execute(null);
+        await Told();
+        Check(Book.PivotFoldAt(12, 1) is null || Book.OldPivotText is null, "refreshed, too");
+        Shell.SaveCommand.Execute(null);
+        await Until(() => IsFree && !Book.Book.History.IsDirty, "saved");
+        await NewBook();
+        await Shell.OpenAsync(path);
+        await Settle(300);
+        Check(Book.Notice is null && Book.Book.Sheets.SelectMany(s => s.Pivots.All).All(t => t.IsUnderstood), "opened again all are understood");
     }
 
     private PivotPanel PivotPanel => (PivotPanel)Book.Panel!;
@@ -133,7 +310,8 @@ internal sealed partial class UiTest
         Same("Kategória|Összeg / Összeg/Autó|15 000/Étel|10 000/Lakás|15 000/Végösszeg|40 000", Seen("A3:B7"), "made");
         PivotPanel.LargestFirst = true;
         await Told();
-        Same("Autó|15 000/Lakás|15 000/Étel|10 000", Seen("A4:B6"), "the largest first");
+        // As in Excel: the very same order backwards, so of two equal ones the last comes first.
+        Same("Lakás|15 000/Autó|15 000/Étel|10 000", Seen("A4:B6"), "the largest first");
         Pick(PivotPanel.Across[0].Columns, "Dátum", o => PivotPanel.Across[0].Column = o);
         await Told();
         await Shot("pivot-across");
@@ -170,7 +348,7 @@ internal sealed partial class UiTest
         Pick(PivotPanel.FilterColumns, "Bolt", o => PivotPanel.FilterColumn = o);
         PivotPanel.Items.First(i => i.Text == "Gáz").IsOn = false;
         await Told();
-        Same("Bolt|(Több elem)", Seen("A1:B1"), "a filter above the table");
+        Same("Bolt|(Több tétel)", Seen("A1:B1"), "a filter above the table");
         Same("Végösszeg|31 000", Seen("A7:B7"), "the total follows");
         await Shot("pivot-filter");
         PressPanel("Ne szűrjön eszerint");

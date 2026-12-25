@@ -29,6 +29,9 @@ public sealed record FunctionInfo(string Name, string Hungarian, int Min, int Ma
 
     public bool SeesErrors => Signature.StartsWith('!');
 
+    /// <summary>Of several cells only the first one counts, wherever the formula stands.</summary>
+    public bool TakesFirst => Name is "N" or "T";
+
     private readonly string _fixed = Signature.TrimStart('!').Split('|')[0];
     private readonly string _repeat = Signature.Contains('|') ? Signature.Split('|')[1] : "";
 

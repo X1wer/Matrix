@@ -365,7 +365,8 @@ public sealed class XlsxWriter
     {
         var used = _package.Rels(_main).Where(r => r.Kind == "worksheet").SelectMany(s => _package.Rels(s.Target)).Where(r => r.Kind == "pivotTable")
             .SelectMany(p => _package.Rels(p.Target)).Where(r => r.Kind == "pivotCacheDefinition").Select(r => r.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (_package.Rels(_main).Any(r => r.Kind is "slicerCache" or "timelineCache"))
+        // A slicer that filters nothing at the moment still shows the items of such a copy.
+        if (_package.Rels(_main).Any(r => r.Kind is "slicerCache" or "timelineCache" && !r.External && _package.Xml(r.Target) is { } slicer && slicer.Descendants().Any(e => e.Name.LocalName is "tabular" or "state") && !slicer.Descendants().Any(e => e.Name.LocalName == "pivotTable")))
         {
             return;
         }
@@ -945,7 +946,7 @@ public sealed class XlsxWriter
             w.WriteAttributeString("cm", Text(_dynamicMark));
         }
         Rest(w, s, cell.Extra?.Attributes);
-        WriteValue(w, ns, cell.Value, cell.Extra?.Rich, cell.Formula is { } f ? () => WriteFormula(w, s, ns, row, col, f) : null);
+        WriteValue(w, ns, cell.Value, cell.Extra?.Rich, cell.Formula is { } f ? () => WriteFormula(w, s, ns, row, col, f, cell.Value) : null);
         foreach (var e in cell.Extra?.Elements ?? [])
         {
             e.WriteTo(w);
@@ -997,7 +998,7 @@ public sealed class XlsxWriter
         }
     }
 
-    private static void WriteFormula(XmlWriter w, Sheet s, string ns, int row, int col, Formula f)
+    private static void WriteFormula(XmlWriter w, Sheet s, string ns, int row, int col, Formula f, CellValue value)
     {
         w.WriteStartElement("f", ns);
         if (f.Kind is FormulaKind.Array or FormulaKind.Dynamic)
@@ -1005,6 +1006,12 @@ public sealed class XlsxWriter
             w.WriteAttributeString("t", "array");
             var area = f.Kind == FormulaKind.Array ? f.ArrayArea : f.Filled;
             w.WriteAttributeString("ref", A1.Range(area ?? Area.Of(row, col)));
+            if (value is { IsError: true, Error: ErrorCode.Spill } && f.Attributes?.Any(a => a.Name.LocalName is "ca" or "aca") != true)
+            {
+                // As Excel itself writes a formula that has no room.
+                w.WriteAttributeString("aca", "1");
+                w.WriteAttributeString("ca", "1");
+            }
         }
         Rest(w, s, f.Attributes);
         w.WriteString(OoxmlPackage.Proper(f.FileText(row, col)));

@@ -96,8 +96,14 @@ public readonly record struct ColumnRef(int At, string? Name = null);
 [JsonDerivedType(typeof(PivotStep), "pivot")]
 [JsonDerivedType(typeof(ChangePivotStep), "changePivot")]
 [JsonDerivedType(typeof(RefreshPivotsStep), "refreshPivots")]
+[JsonDerivedType(typeof(FoldPivotStep), "foldPivot")]
 [JsonDerivedType(typeof(DeletePivotStep), "deletePivot")]
 [JsonDerivedType(typeof(PlainPivotStep), "plainPivot")]
+[JsonDerivedType(typeof(AddSlicerStep), "addSlicer")]
+[JsonDerivedType(typeof(SliceStep), "slice")]
+[JsonDerivedType(typeof(SliceDaysStep), "sliceDays")]
+[JsonDerivedType(typeof(SlicerLookStep), "slicerLook")]
+[JsonDerivedType(typeof(ConnectSlicerStep), "connectSlicer")]
 [JsonDerivedType(typeof(SkippedStep), "skipped")]
 public abstract record MacroStep
 {

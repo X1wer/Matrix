@@ -458,6 +458,22 @@ public class ListTests
     }
 
     [Fact]
+    public void AFilteredListGrowsOnlyToTheTableBelow()
+    {
+        var c = new Calc();
+        c.Fill("A1", "Név|Összeg/a|1/b|2");
+        c.Fill("A6", "Kód|Ár/x|5/y|6");
+        c.Ed.MakeTable(c.S, Calc.Range("A6:B8"), true);
+        c.Ed.ToggleFilter(c.S, Calc.Range("A1"));
+        Assert.Equal(Calc.Range("A1:B3"), c.S.FilterArea);
+        c.Fill("A4", "c|3/a|4");
+        c.Ed.SetFilter(c.S, c.S.FilterArea!.Value, null, 0, new FilterChoice { Values = ["a"] });
+        Assert.Equal(Calc.Range("A1:B5"), c.S.FilterArea);
+        Assert.Equal([2, 3], c.S.Cells.Rows().Where(r => r.Data.Props.Hidden).Select(r => r.Row));
+        PreservationTests.AssertValid(XlsxWriter.Write(c.Book, XlsxKind.Workbook));
+    }
+
+    [Fact]
     public void RepeatsAreNotTakenOutOfSight()
     {
         var c = new Calc("hu-HU").Fill("A1", "Név|Hely/a|x/b|y/a|x/c|y");

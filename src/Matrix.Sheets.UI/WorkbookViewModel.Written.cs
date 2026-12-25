@@ -208,7 +208,7 @@ public sealed partial class WorkbookViewModel
         MacroRunner runner;
         try
         {
-            runner = new MacroRunner(Editor, program, _sheet, Place.Areas, new ScreenLayout(SheetView.Grid.Texts));
+            runner = new MacroRunner(Editor, program, _sheet, Place.Areas, Editor.Layout);
         }
         catch (EditRefusedException e)
         {

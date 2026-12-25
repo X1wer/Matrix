@@ -183,7 +183,7 @@ internal static partial class VbaClasses
             return true;
         }),
         Do("PasteSpecial Paste? Operation? SkipBlanks? Transpose?", (r, o, a) => r.PasteSpecial(Cells(o), Or(r, a[0], -4104), Or(r, a[1], VbaConstants.None), OrNo(r, a[2]), OrNo(r, a[3]))),
-        Do("Insert Shift? CopyOrigin?", (r, o, a) => r.Insert(Cells(o), a[0])),
+        Do("Insert Shift? CopyOrigin?", (r, o, a) => r.Insert(Cells(o), Or(r, a[1], 0) == 0 ? a[0] : throw VbaRunner.Unsupported("CopyOrigin"))),
         Do("Delete Shift?", (r, o, a) => r.Delete(Cells(o), a[0])),
         Do("AutoFill Destination Type?", (r, o, a) => r.Fill(Cells(o), a[0], Or(r, a[1], 0))),
         Do("FillDown", (r, o, _) => r.FillFrom(Cells(o), a => a with { Row2 = a.Row1 })),
@@ -195,7 +195,7 @@ internal static partial class VbaClasses
         Do("Sort Key1? Order1? Key2? Type? Order2? Key3? Order3? Header? OrderCustom? MatchCase? Orientation? SortMethod? DataOption1? DataOption2? DataOption3?", (r, o, a) =>
         {
             var c = Cells(o);
-            if (Or(r, a[10], 1) == 2 || Or(r, a[8], 1) > 1 || !IsLeft(a[3]) || OrNo(r, a[9]))
+            if (Or(r, a[10], 1) == 2 || Or(r, a[8], 1) > 1 || !IsLeft(a[3]) || OrNo(r, a[9]) || Or(r, a[12], 0) != 0 || Or(r, a[13], 0) != 0 || Or(r, a[14], 0) != 0)
             {
                 throw VbaRunner.Unsupported("Sort");
             }

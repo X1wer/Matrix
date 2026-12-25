@@ -288,8 +288,14 @@ internal sealed partial class UiTest
         Check(Form.Choices.IsOpen && Form.ChoiceList.Items.Count == 3, "the choices are open");
         await Shot("form-choices", (FrameworkElement)Form.Choices.Child);
         Check(Form.Escape() && !Form.Choices.IsOpen, "Escape closes them");
-        Click(Field("Hol lakik?").ChoicesButton);
-        await Settle(100);
+        // Such a list closes when the window of another program comes to the front in that moment.
+        var tries = 0;
+        for (; tries < 3 && !(Form.Choices.IsOpen && PresentationSource.FromVisual(Form.ChoiceList) is not null); tries++)
+        {
+            Click(Field("Hol lakik?").ChoicesButton);
+            await Settle(100);
+        }
+        Check(Form.Choices.IsOpen, $"the choices are open again ({tries})");
         Form.ChoiceList.SelectedIndex = 2;
         Press(Form.ChoiceList, Key.Enter);
         await Settle(100);

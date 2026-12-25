@@ -31,6 +31,9 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
     /// <summary>Draws the charts of the sheet in the same colours.</summary>
     public ChartPainter Charts => field ??= new ChartPainter(Texts, paper, ink, adapt);
 
+    /// <summary>Draws slicers and timelines in the same colours.</summary>
+    internal SlicerPainter Slicers => field ??= new SlicerPainter(Texts, paper, ink, adapt);
+
     // ---- Colours ----
 
     private static int Pack(Color c) => (c.R << 16) | (c.G << 8) | c.B;

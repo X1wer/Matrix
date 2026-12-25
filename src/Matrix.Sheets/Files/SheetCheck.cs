@@ -79,8 +79,8 @@ internal sealed class SheetCheck(Workbook book)
             var cell = own is not null && next < own.Count && own.ColAt(next) == col ? own.CellAt(next++) : null;
             if (cell is null or { IsBlank: true } && _sheet.Spills.Count > 0 && _sheet.Spills.ContainsKey(Sheet.Key(row, col)))
             {
-                // It shows a result of an array formula that stands in another cell.
-                if (!Same(cell?.Style ?? 0, cells[i].Style) || !XlsxWriter.SameValue(_sheet.ValueAt(row, col), cells[i].Constant))
+                // It shows a result of an array formula that stands in another cell. A file may leave the result out (then it was so before, too).
+                if (!Same(cell?.Style ?? 0, cells[i].Style) || !cells[i].Constant.IsEmpty && !XlsxWriter.SameValue(_sheet.ValueAt(row, col), cells[i].Constant))
                 {
                     throw Differs(row, col, "differs");
                 }

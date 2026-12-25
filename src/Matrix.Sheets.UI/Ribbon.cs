@@ -106,6 +106,9 @@ public sealed class Ribbon : StackPanel
     /// <summary>The lines of a list under a magnifying glass.</summary>
     private const string QueryIcon = "M3.5,4.5 H20.5 M3.5,9.5 H10 M3.5,14.5 H8.5 M3.5,19.5 H10 M15,9 A4.2,4.2 0 1 0 15.01,9 M18,16.5 L21,20";
 
+    /// <summary>A window with buttons below each other, one of them pressed.</summary>
+    private const string SlicerIcon = "M4.5,3.5 H19.5 V20.5 H4.5 Z M4.5,7.5 H19.5 M7.5,10.5 H16.5 M7.5,13.2 H16.5 V14.8 H7.5 Z M7.5,17.5 H16.5";
+
     /// <summary>A sheet of paper with names and what belongs to them.</summary>
     private const string FormIcon = "M4.5,3.5 H19.5 V20.5 H4.5 Z M7.5,7 H10 M12.5,7 H16.5 M7.5,11.5 H10 M12.5,11.5 H16.5 M7.5,16 H10 M12.5,16 H16.5";
 
@@ -684,7 +687,9 @@ public sealed class Ribbon : StackPanel
                     Tool(Ui.Glyph(0xE721), "Tool_FormSearchHint", vm.FormSearchCommand, label: "Tool_FormSearch"),
                     Tool(Ui.Lines(RelationsIcon), "Tool_RelationsHint", vm.RelationsCommand, label: "Tool_Relations"))),
             Row(
-                Rows(Tool(Ui.Lines(QueryIcon), "Tool_QueryHint", vm.QueryCommand, label: "Tool_Query")),
+                Rows(
+                    Tool(Ui.Lines(QueryIcon), "Tool_QueryHint", vm.QueryCommand, label: "Tool_Query"),
+                    Tool(Ui.Lines(SlicerIcon), "Tool_SlicerHint", vm.SlicerCommand, label: "Tool_Slicer")),
                 Tool(Ui.Lines(PivotIcon), "Tool_PivotHint", vm.PivotCommand, label: "Tool_Pivot", on: nameof(vm.IsInPivot), big: true)),
             // A group of its own: with the largest letters a group is not to be wider than a small window.
             Row(
@@ -836,7 +841,11 @@ public sealed class Ribbon : StackPanel
         if (vm.IsInPivot)
         {
             // Its cells are worked out: these are what can be done with it.
-            items.AddRange([Ui.Item("Menu_PivotRefresh", vm.PivotRefreshCommand, icon: Ui.Glyph(0xE72C)), Ui.Item("Menu_Pivot", vm.PivotCommand, icon: Ui.Lines(PivotIcon)), Ui.Item("Menu_PivotDelete", vm.PivotDeleteCommand, icon: Ui.Glyph(0xE74D)), null]);
+            if (vm.PivotFoldAt(vm.Place.Active.Row, vm.Place.Active.Col) is { } group)
+            {
+                items.AddRange([Ui.Item(group.Folded ? "Menu_PivotUnfold" : "Menu_PivotFold", vm.PivotFoldCommand, icon: Ui.Glyph(group.Folded ? 0xE710 : 0xE738)), Ui.Item("Menu_PivotFoldAll", vm.PivotFoldCommand, "all"), Ui.Item("Menu_PivotUnfoldAll", vm.PivotFoldCommand, "none"), null]);
+            }
+            items.AddRange([Ui.Item("Menu_PivotRefresh", vm.PivotRefreshCommand, icon: Ui.Glyph(0xE72C)), Ui.Item("Menu_Pivot", vm.PivotCommand, icon: Ui.Lines(PivotIcon)), Ui.Item("Menu_Slicer", vm.SlicerCommand, icon: Ui.Lines(SlicerIcon)), Ui.Item("Menu_PivotDelete", vm.PivotDeleteCommand, icon: Ui.Glyph(0xE74D)), null]);
         }
         if (vm.AreTableRows)
         {
@@ -846,7 +855,7 @@ public sealed class Ribbon : StackPanel
                 items.Add(Ui.Item("Menu_TableBelow", vm.TableRowsCommand, "below"));
             }
             items.Add(Ui.Item("Menu_TableDelete", vm.TableRowsCommand, "delete"));
-            items.AddRange([null, Ui.Item("Menu_Form", vm.FormCommand, icon: Ui.Lines(FormIcon)), Ui.Item("Menu_FormSearch", vm.FormSearchCommand, icon: Ui.Glyph(0xE721)), Ui.Item("Menu_Relations", vm.RelationsCommand, icon: Ui.Lines(RelationsIcon)), Ui.Item("Menu_Query", vm.QueryCommand, icon: Ui.Lines(QueryIcon))]);
+            items.AddRange([null, Ui.Item("Menu_Form", vm.FormCommand, icon: Ui.Lines(FormIcon)), Ui.Item("Menu_FormSearch", vm.FormSearchCommand, icon: Ui.Glyph(0xE721)), Ui.Item("Menu_Relations", vm.RelationsCommand, icon: Ui.Lines(RelationsIcon)), Ui.Item("Menu_Query", vm.QueryCommand, icon: Ui.Lines(QueryIcon)), Ui.Item("Menu_Slicer", vm.SlicerCommand, icon: Ui.Lines(SlicerIcon))]);
         }
         else if (!a.IsWholeCols)
         {
@@ -922,6 +931,16 @@ public sealed class Ribbon : StackPanel
                 Ui.Item("Button_Press", vm.PressButtonCommand, "once", "Enter", icon: Ui.Glyph(0xE768)), Ui.Item("Button_Steps", vm.ButtonStepsCommand, icon: Ui.Glyph(0xE8FD)), null,
                 Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), Ui.Item("Button_Place", vm.PicturesCommand, keys: "F2"), null,
                 Ui.Item("Button_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
+            ]);
+            return menu;
+        }
+        if (vm.ChosenPicture is { Slicer: { } slicer })
+        {
+            Fill(menu,
+            [
+                Ui.Item("Slicer_Clear", vm.ClearSlicerCommand, icon: Ui.Glyph(0xE71C)), Ui.Item("Menu_SlicerSet", vm.SlicerCommand, keys: "Enter", icon: Ui.Glyph(0xE713)), null,
+                Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), null,
+                Ui.Item(slicer.Slicer.IsTimeline ? "Slicer_DeleteTime" : "Slicer_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
             ]);
             return menu;
         }

@@ -36,8 +36,10 @@ public partial class MainWindow : Window
         vm.CloseWindow = Close;
         vm.PageShown += () => Dispatcher.BeginInvoke(() =>
         {
+            // While the page before it is still drawn, its button would seem to be on this one.
+            PageHost.UpdateLayout();
             // A page may have chosen something better itself.
-            if (!vm.IsDocumentShown && !vm.HasDialog && !HasFocus(PageHost))
+            if (!vm.IsDocumentShown && !vm.HasDialog && !vm.IsCovered && !HasFocus(PageHost))
             {
                 FocusFirst(PageHost);
                 // A page is read from its beginning, even if its first button stands at the end.
@@ -116,12 +118,12 @@ public partial class MainWindow : Window
                 dialog.CloseCommand.Execute(null);
                 e.Handled = true;
             }
-            else if ((e.IsRepeat || IsTooSoon && DialogField.Text == _asked) && e.Key is (Key.Enter or Key.Space))
+            else if ((e.IsRepeat || IsTooSoon && dialog.Field == _asked) && e.Key is (Key.Enter or Key.Space))
             {
                 // The key that led to the question is still held down, or was pressed twice: that is no answer.
                 e.Handled = true;
             }
-            else if (DialogField.IsKeyboardFocused)
+            else if (ReferenceEquals(e.OriginalSource, DialogField) || e.OriginalSource is Visual typed && DialogSecret.IsAncestorOf(typed))
             {
                 if (e.Key == Key.Enter)
                 {
@@ -140,6 +142,11 @@ public partial class MainWindow : Window
             {
                 e.Handled = true;
             }
+            return;
+        }
+        if (ViewModel.Cover is { } cover)
+        {
+            cover.OnKey(e);
             return;
         }
         if (e.Key == Key.F6 && Header.HasKeyboard && ViewModel.IsDocumentShown && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift && NextFromHeader is { } next)
@@ -166,14 +173,14 @@ public partial class MainWindow : Window
     protected override void OnDragOver(DragEventArgs e)
     {
         base.OnDragOver(e);
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && !ViewModel.HasDialog && !ViewModel.IsBusy ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && !ViewModel.HasDialog && !ViewModel.IsBusy && !ViewModel.IsCovered ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     protected override void OnDrop(DragEventArgs e)
     {
         base.OnDrop(e);
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && !ViewModel.HasDialog && !ViewModel.IsBusy)
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && !ViewModel.HasDialog && !ViewModel.IsBusy && !ViewModel.IsCovered)
         {
             ShellHost.Watch(OpenAllAsync([.. files.Take(8)]));
         }
@@ -198,6 +205,13 @@ public partial class MainWindow : Window
         if (ViewModel.HasDialog)
         {
             e.Cancel = true;
+            return;
+        }
+        if (ViewModel.Cover is { } cover)
+        {
+            // First what lies over the document, as with a window of its own.
+            e.Cancel = true;
+            cover.AskToClose();
             return;
         }
         var asked = ViewModel.MayCloseAsync();
@@ -238,9 +252,19 @@ public partial class MainWindow : Window
         {
             ArrangeHeader();
         }
+        if (e.PropertyName == nameof(ShellViewModel.IsCovered) && !ViewModel.IsCovered && !HasFocus(PageHost) && !HasFocus(HeaderBar))
+        {
+            // What had the keyboard is gone; the sheet gets it next, also when this is not the active window.
+            FocusManager.SetFocusedElement(this, null);
+        }
         if (e.PropertyName == nameof(ShellViewModel.Dialog) && ViewModel.HasDialog)
         {
             (_askedAt, _asked) = (Environment.TickCount64, ViewModel.Dialog!.Field);
+            if (ViewModel.Dialog is { HasSecret: true, Wrong: null })
+            {
+                // The dots are what the next question begins with; the user asks for the letters again.
+                DialogShow.IsChecked = false;
+            }
         }
         if (e.PropertyName == nameof(ShellViewModel.HasDialog))
         {
@@ -251,7 +275,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                if (!ViewModel.IsDocumentShown && _before is UIElement { IsVisible: true, IsEnabled: true } back)
+                if ((!ViewModel.IsDocumentShown || ViewModel.IsCovered) && _before is UIElement { IsVisible: true, IsEnabled: true } back)
                 {
                     // The page behind the question goes on where it was, or its keys would reach nobody.
                     back.Focus();
@@ -289,11 +313,19 @@ public partial class MainWindow : Window
         {
             return;
         }
+        if (dialog.HasSecret)
+        {
+            DialogSecret.Begin();
+            DialogSecret.BringIntoView();
+            ShowReason();
+            return;
+        }
         if (dialog.HasField)
         {
             DialogField.Focus();
             DialogField.SelectAll();
             DialogField.BringIntoView();
+            ShowReason();
             return;
         }
         var usual = dialog.Usual < 0 ? DialogClose
@@ -310,14 +342,37 @@ public partial class MainWindow : Window
         button.Focus();
     }
 
-    /// <summary>The keyboard is there, or will be as soon as the window is the active one again.</summary>
-    private bool HasFocus(UIElement within) => within.IsKeyboardFocusWithin || FocusManager.GetFocusedElement(this) is Visual focused && within.IsAncestorOf(focused);
+    /// <summary>With large letters the question does not fit into the window. Why it is asked again has to be seen, together with the field below it.</summary>
+    private void ShowReason()
+    {
+        if (DialogWrong.IsVisible)
+        {
+            DialogScroll.UpdateLayout();
+            DialogWrong.BringIntoView();
+        }
+    }
 
-    /// <summary>The keyboard starts on the first button of a new page or question (Tab moves on from there).</summary>
+    /// <summary>
+    /// The keyboard is there, or will be as soon as the window is the active one again. (IsKeyboardFocusWithin still says yes for a moment after the
+    /// button that had it is gone; a page that believed that was left without the keyboard.)
+    /// </summary>
+    private bool HasFocus(UIElement within) =>
+        Keyboard.FocusedElement is Visual now && within.IsAncestorOf(now) || FocusManager.GetFocusedElement(this) is Visual later && within.IsAncestorOf(later);
+
+    /// <summary>The keyboard starts on the first button, or field for a password, of a new page or question (Tab moves on from there).</summary>
     private static bool FocusFirst(UIElement within)
     {
         within.UpdateLayout();
-        return FindFirstFocusable(within)?.Focus() == true;
+        if (FindFirstFocusable(within) is not { } first)
+        {
+            return false;
+        }
+        if (!first.Focus())
+        {
+            // The window is not the active one. When it is again, the keyboard goes where this says, and not to what has just gone.
+            FocusManager.SetFocusedElement(FocusManager.GetFocusScope(first), first);
+        }
+        return true;
     }
 
     private static ScrollViewer? ScrollerOf(DependencyObject root)
@@ -338,6 +393,11 @@ public partial class MainWindow : Window
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
+            if (child is SecretField { IsVisible: true } secret)
+            {
+                // A page with a password is there for typing it.
+                return secret.Box;
+            }
             if (child is ButtonBase { Focusable: true, IsVisible: true, IsEnabled: true } button and not RepeatButton)
             {
                 return button;

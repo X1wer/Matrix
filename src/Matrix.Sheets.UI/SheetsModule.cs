@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using Matrix.Common.Files;
 using Matrix.Sheets.Files;
+using Matrix.Sheets.Files.Old;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Templates;
 using Matrix.Sheets.Vba;
@@ -43,9 +44,9 @@ public sealed class SheetsModule : IDocumentModule
 
     public string NewKey => "Doc_NewButton";
 
-    public IReadOnlyList<string> Extensions { get; } = [".xlsx", ".xlsm", ".xltx", ".xltm", ".csv", ".tsv", ".txt", ".xls", ".xlsb"];
+    public IReadOnlyList<string> Extensions { get; } = [".xlsx", ".xlsm", ".xltx", ".xltm", ".csv", ".tsv", ".txt", ".xls", ".xlt", ".xlsb"];
 
-    public IReadOnlyList<FileType> SaveTypes { get; } = [new(".xlsx", "File_Xlsx"), new(".xlsm", "File_Xlsm"), new(".csv", "File_Csv"), new(".tsv", "File_Tsv"), new(".xltx", "File_Xltx"), new(".xltm", "File_Xltm")];
+    public IReadOnlyList<FileType> SaveTypes { get; } = [new(".xlsx", "File_Xlsx", true), new(".xlsm", "File_Xlsm", true), new(".csv", "File_Csv"), new(".tsv", "File_Tsv"), new(".xltx", "File_Xltx", true), new(".xltm", "File_Xltm", true)];
 
     public static bool IsText(string path) => TextFiles.Contains(Path.GetExtension(path).ToLowerInvariant());
 
@@ -97,7 +98,8 @@ public sealed class SheetsModule : IDocumentModule
         var culture = Loc.Instance.Texts.Culture;
         if (!IsText(path))
         {
-            var book = XlsxReader.Read(content, culture);
+            // By what is in it: an old workbook may be called .xlsx, and a new one .xls.
+            var book = OldWorkbook.IsOne(content) ? OldWorkbook.Read(content, culture) : XlsxReader.Read(content, culture);
             // Looked through here already, where nobody waits for it: the notice about the file tells of them.
             VbaReport.Of(book);
             return book;

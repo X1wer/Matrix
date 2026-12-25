@@ -20,6 +20,20 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
 
         public VbaHead Head { get; } = head;
 
+        /// <summary>It is a class of its author's; a window is one, too.</summary>
+        public bool IsClass => Module.Kind is VbaModuleKind.Class or VbaModuleKind.Form;
+
+        /// <summary>What becomes of it when the macro runs; null as long as nothing needs it.</summary>
+        public VbaUserClass? Class { get; set; }
+
+        public ILookup<string, VbaTypeText> TypesByName { get; } = head.Types.ToLookup(t => t.Name, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The types that are used; null for one that is just being made.</summary>
+        public Dictionary<string, VbaShape?> Shapes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The variables each thing of the class has, as far as they are used.</summary>
+        public Dictionary<string, Field> Fields { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         public ILookup<string, VbaProcedure> Procedures { get; } = module.Procedures.ToLookup(p => p.Name, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>A file may have more than a hundred thousand of them, and as many places where they are used.</summary>
@@ -46,6 +60,9 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
         public bool IsWritten { get; set; }
     }
 
+    /// <summary>A variable each thing of the class has for itself.</summary>
+    private sealed record Field(int Number, VbaSlot Slot) : Meaning;
+
     private sealed record Constant(object? Value) : Meaning;
 
     private sealed record Own(Source Source, VbaProcedure Procedure) : Meaning;
@@ -61,11 +78,12 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
     private readonly List<VbaProblem> _problems = [];
     private readonly HashSet<(string, int, int, string)> _said = [];
     private readonly Dictionary<string, Source> _sources = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(VbaModule, string), int> _numbers = [];
+    private readonly Dictionary<(VbaModule, string, VbaAccess), int> _numbers = [];
     private readonly Queue<(Source Source, VbaProcedure Procedure, int Number)> _open = new();
     private readonly Dictionary<int, VbaRoutine?> _read = [];
     private readonly Dictionary<string, List<Source>> _public = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _enums = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<Source>> _types = new(StringComparer.OrdinalIgnoreCase);
     private VbaProgram _program = null!;
 
     public VbaProgram Compile(VbaModule module, VbaProcedure procedure)
@@ -90,13 +108,30 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
                     Problem(module, start, "macro.vba.twice", m.Name);
                     continue;
                 }
-                var source = _sources[m.Name] = new Source(m, m.Kind is VbaModuleKind.Standard or VbaModuleKind.Document ? HeadOf(m) : new VbaHead());
+                var source = _sources[m.Name] = new Source(m, HeadOf(m));
                 _enums.UnionWith(source.Head.Enums);
-                if (m.Kind != VbaModuleKind.Standard)
+                // The lists of constants of a class are for everybody; what else it has belongs to the things of it.
+                var names = source.Head.Constants.Where(c => c.IsPublic).Select(c => c.As.Name);
+                if (m.Kind == VbaModuleKind.Standard)
                 {
-                    continue;
+                    names = names.Concat(m.Procedures.Where(p => !p.IsPrivate).Select(p => p.Name)).Concat(source.Head.Variables.Where(v => v.IsPublic).Select(v => v.Variable.Name));
+                    foreach (var type in source.Head.Types.Where(t => t.IsPublic).Select(t => t.Name).Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        (_types.TryGetValue(type, out var having) ? having : _types[type] = []).Add(source);
+                    }
                 }
-                foreach (var name in m.Procedures.Where(p => !p.IsPrivate).Select(p => p.Name).Concat(source.Head.Variables.Where(v => v.IsPublic).Select(v => v.Variable.Name)).Concat(source.Head.Constants.Where(c => c.IsPublic).Select(c => c.As.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                else if (source.IsClass)
+                {
+                    _members.UnionWith(m.Procedures.Where(p => !p.IsPrivate).Select(p => p.Name).Concat(source.Head.Variables.Where(v => v.IsPublic).Select(v => v.Variable.Name)));
+                    _anyDefault |= m.DefaultMember is not null;
+                    _anyEach |= m.EachMember is not null;
+                    if (m.Kind == VbaModuleKind.Form)
+                    {
+                        _anyWindow = true;
+                        _members.UnionWith((m.Form?.Window.All ?? []).Skip(1).Select(c => c.Name));
+                    }
+                }
+                foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     (_public.TryGetValue(name, out var list) ? list : _public[name] = []).Add(source);
                 }
@@ -147,12 +182,13 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
     /// <summary>The number of a procedure; it is read when it is asked for the first time.</summary>
     private int? NumberOf(Source source, VbaProcedure procedure, VbaSpot from, VbaModule? asked = null)
     {
-        if (_numbers.TryGetValue((source.Module, procedure.Name.ToUpperInvariant()), out var number))
+        if (_numbers.TryGetValue((source.Module, procedure.Name.ToUpperInvariant(), procedure.Access), out var number))
         {
             return number;
         }
         asked ??= source.Module;
-        if (source.Procedures[procedure.Name].Count() > 1)
+        // "Property" has a procedure for each of what it does.
+        if (source.Procedures[procedure.Name].Count(p => p.Access == procedure.Access || (p.Access == VbaAccess.None) != (procedure.Access == VbaAccess.None)) > 1)
         {
             Problem(asked, from, "macro.vba.twice", procedure.Name);
             return null;
@@ -178,9 +214,10 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
             return null;
         }
         number = _program.Routines.Count;
-        _program.Routines.Add(new VbaRoutineCode { Name = procedure.Name, Module = source.Module, ComparesText = source.Head.ComparesText, Base = source.Head.Base, SheetModule = source.Module is { Kind: VbaModuleKind.Document, IsOfBook: false } ? source.Module.Name : null });
-        _numbers[(source.Module, procedure.Name.ToUpperInvariant())] = number;
+        _program.Routines.Add(new VbaRoutineCode { Name = procedure.Name, Module = source.Module, ComparesText = source.Head.ComparesText, Base = source.Head.Base, SheetModule = source.Module is { Kind: VbaModuleKind.Document, IsOfBook: false } ? source.Module.Name : null, Class = source.IsClass ? LayoutOf(source) : null });
+        _numbers[(source.Module, procedure.Name.ToUpperInvariant(), procedure.Access)] = number;
         _read[number] = read;
+        _program.Routines[number].Given = [.. read.Parameters.Select(p => GivenAs(source, p))];
         _open.Enqueue((source, procedure, number));
         return number;
     }
@@ -218,6 +255,8 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
             {
                 VbaModuleKind.Standard => new ModuleName(module),
                 VbaModuleKind.Document => new SheetModule(module.Module.IsOfBook ? "" : module.Module.Name),
+                VbaModuleKind.Class when module.Module.IsPredeclared => StandingFor(module),
+                VbaModuleKind.Form => StandingFor(module),
                 _ => new Refused("macro.vba.unsupported", name),
             };
         }
@@ -234,8 +273,20 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
         {
             return new Refused(refused.Key, refused.What);
         }
+        if (source.Fields.TryGetValue(name, out var field))
+        {
+            return own || source.VariablesByName[name].Any(v => v.IsPublic) ? field : null;
+        }
         if (source.VariablesByName[name].FirstOrDefault(v => own || v.IsPublic) is { Variable: { } variable })
         {
+            if (variable.Hears)
+            {
+                return Hearing(source, variable);
+            }
+            if (source.IsClass)
+            {
+                return FieldOf(source, SlotOf(source, variable), variable.Name);
+            }
             var number = _program.Shared.Count;
             var slot = SlotOf(source, variable);
             _program.Shared.Add(slot);
@@ -245,7 +296,7 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
         {
             return ConstantOf(source, name);
         }
-        return source.Procedures[name].FirstOrDefault(p => own || !p.IsPrivate) is { } procedure ? new Own(source, procedure) : null;
+        return source.Procedures[name].FirstOrDefault(p => own || !p.IsPrivate) is { } procedure ? new Own(source, procedure) : source.Module.Kind == VbaModuleKind.Form && LayoutOf(source).Find(name) is { } member ? new OnWindow(member) : null;
     }
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -269,7 +320,8 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
         }
     }
 
-    private object? Convert(object? value, VbaVariable variable) => variable.Type == VbaType.Object ? _enums.Contains(variable.Unknown ?? "") ? Numbers.To(value, VbaType.Long) : throw new VbaError(13) : Numbers.To(value, variable.Type);
+    private object? Convert(object? value, VbaVariable variable) => variable.Type == VbaType.Object ? _enums.Contains(variable.Said ?? "") ? Numbers.To(value, VbaType.Long) : throw new VbaError(13)
+        : variable.Length is null ? Numbers.To(value, variable.Type) : throw new VbaError(13);
 
     private VbaConvert Numbers { get; } = new(book.Culture);
 
@@ -304,26 +356,21 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
     /// <summary>A variable with its type and its size, which have to be known beforehand.</summary>
     private VbaSlot SlotOf(Source source, VbaVariable v, Func<string, Meaning?>? names = null)
     {
-        var type = v.Type;
-        if (v.Unknown is { } unknown)
+        var kind = KindOf(source, v, names);
+        if (v.IsNew)
         {
-            if (_enums.Contains(unknown[(unknown.LastIndexOf('.') + 1)..]) || unknown.StartsWith("Xl", StringComparison.OrdinalIgnoreCase) || unknown.StartsWith("Vb", StringComparison.OrdinalIgnoreCase))
+            if (v.Bounds is not null || kind.Class is not VbaUserClass && kind.Class != VbaClasses.Collection)
             {
-                type = VbaType.Long;
+                Problem(source.Module, v.At, "macro.vba.unsupported", "New " + v.Said);
             }
-            else
+            else if (kind.Class is VbaUserClass made)
             {
-                var missing = _sources.Values.Select(s => s.Head.Refused.TryGetValue(unknown, out var r) ? new Refused(r.Key, r.What) : null).FirstOrDefault(r => r is not null) ?? Missing(unknown[(unknown.LastIndexOf('.') + 1)..], false);
-                Problem(source.Module, v.At, missing.Key == "macro.vba.unknown" ? "macro.vba.unsupported" : missing.Key, unknown);
+                Creates(made);
             }
-        }
-        if (v.IsNew && v.ClassName != "Collection")
-        {
-            Problem(source.Module, v.At, "macro.vba.unsupported", "New " + (v.ClassName ?? v.Unknown));
         }
         if (v.Bounds is null)
         {
-            return new VbaSlot(type, v.ClassName, null, v.IsNew);
+            return new VbaSlot(kind, null, v.IsNew);
         }
         var bounds = new (int, int)[v.Bounds.Count];
         try
@@ -349,8 +396,8 @@ internal sealed partial class VbaCompiler(VbaProject project, Workbook book)
         catch (VbaError)
         {
             Problem(source.Module, v.At, "macro.vba.size", v.Name);
-            return new VbaSlot(type, v.ClassName, []);
+            return new VbaSlot(kind, []);
         }
-        return new VbaSlot(type, v.ClassName, bounds);
+        return new VbaSlot(kind, bounds);
     }
 }

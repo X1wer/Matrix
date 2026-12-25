@@ -18,7 +18,7 @@ public sealed class WorkStoppedException(WorkLimit limit) : Exception("the work 
 /// the memory. The formulas tell how much they do (<see cref="Tick"/>), and the guard breaks them off when it becomes too
 /// much. It watches one thread, and only between <see cref="Enter"/> and <see cref="Leave"/>.
 /// </summary>
-internal sealed class WorkGuard
+internal sealed class WorkGuard(WorkGuard? before = null)
 {
     /// <summary>After so much work the clock is looked at: a fraction of a thousandth of a second.</summary>
     private const int Often = 4096;
@@ -29,7 +29,8 @@ internal sealed class WorkGuard
     [ThreadStatic]
     private static WorkGuard? s_current;
 
-    private readonly long _bytesAtStart = GC.GetTotalMemory(false);
+    /// <summary>From one turn to the next the memory is counted from the first one on.</summary>
+    private readonly long _bytesAtStart = before?._bytesAtStart ?? GC.GetTotalMemory(false);
     private readonly Stopwatch _all = new();
     private readonly Stopwatch _step = new();
     private int _ticks;

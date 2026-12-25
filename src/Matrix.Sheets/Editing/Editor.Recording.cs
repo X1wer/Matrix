@@ -76,6 +76,8 @@ public sealed partial class Editor
             changed = Book.History.Run(name, () =>
             {
                 var (forms, tables) = (FormsNow(), Book.Tables);
+                var slicers = first ? SlicersNow() : null;
+                using var sizes = first ? new SizeKeeper(this) : null;
                 // An edit made of others is judged by what has become of it in the end.
                 using var relations = first ? Book.Relations.Begin() : null;
                 action();
@@ -83,6 +85,8 @@ public sealed partial class Editor
                 KeepTotals(sheet);
                 KeepColumnFormulas(sheet, where);
                 KeepForms(forms, tables);
+                KeepSlicers(slicers);
+                sizes?.Keep();
                 KeepRelations(relations);
             }, new Place(sheet, where) { Drawing = drawing is null ? null : (drawing.Index, drawing.Name) });
         }

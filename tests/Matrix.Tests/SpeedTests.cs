@@ -8,6 +8,7 @@ using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Pivots;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Matrix.Tests;
 
@@ -17,7 +18,7 @@ public class SpeedCollection;
 
 /// <summary>Large lists and text files do not make one wait.</summary>
 [Collection(nameof(SpeedTests))]
-public class SpeedTests
+public class SpeedTests(ITestOutputHelper output)
 {
     /// <summary>A big file is read in a moment.</summary>
     [Fact]
@@ -32,6 +33,52 @@ public class SpeedTests
         var s = Csv.Read(Encoding.UTF8.GetBytes(sb.ToString()), CultureInfo.GetCultureInfo("hu-HU"), "Lap").Sheets[0];
         Assert.Equal(100_001, s.UsedArea.Rows);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), watch.Elapsed.ToString());
+    }
+
+    /// <summary>A press on a slicer of a long list is answered at once, also when the slicer has as many items as the list has rows.</summary>
+    [Fact]
+    public void SlicersOfALongListAreQuick()
+    {
+        const int rows = 60_000;
+        var sb = new StringBuilder("Nap;Bolt;Sorszám;Összeg\n");
+        for (var i = 0; i < rows; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"2026.{i % 12 + 1:00}.{i % 28 + 1:00}.;Bolt {i % 97};S-{i:000000};{i % 9000}\n");
+        }
+        var book = Csv.Read(Encoding.UTF8.GetBytes(sb.ToString()), CultureInfo.GetCultureInfo("hu-HU"), "Lap");
+        var (ed, s) = (new Editor(book), book.Sheets[0]);
+        var took = new List<(string What, long Ms)>();
+        void Took(string what, int limit, Action act)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            act();
+            took.Add((what, watch.ElapsedMilliseconds));
+            Assert.True(watch.ElapsedMilliseconds < limit, $"{what}: {watch.ElapsedMilliseconds} ms; " + string.Join(", ", took));
+        }
+        DrawingPlace place = new(new CellPos(1, 6), (0, 0), new CellPos(12, 9), (0, 0), (0, 0), (400, 200));
+        Matrix.Sheets.Slicers.Slicer Of(string name) => book.Slicers.All.Single(x => x.Name == name);
+        ed.MakeTable(s, new Area(0, 0, rows, 3), true);
+        Took("two slicers", 3000, () =>
+        {
+            ed.AddSlicer(book.Tables[0], "Bolt", place);
+            ed.AddSlicer(book.Tables[0], "Sorszám", place);
+        });
+        Took("items of one", 1000, () => Assert.Equal(97, ed.SliceItems(Of("Bolt").Cache).Count));
+        Took("a different one in each row", 2500, () => Assert.Equal(rows, ed.SliceItems(Of("Sorszám").Cache).Count));
+        Took("one shop", 2500, () => ed.Slice(Of("Bolt"), ["Bolt 5"]));
+        Assert.Equal(Enumerable.Range(0, rows).Count(i => i % 97 == 5), Enumerable.Range(1, rows).Count(r => !s.Cells.Props(r).Hidden));
+        Took("everything again", 2500, () => ed.Slice(Of("Bolt"), null));
+        var pivot = ed.AddPivot(ed.PivotSourceOf(ed.ListAt(s, Area.Of(1, 1))), new PivotPlan { Rows = [new PivotBy(0, PivotUnit.Months)], Values = [new PivotAsk(3)] }, "Kimutatás").Table;
+        Took("a slicer and a timeline of a pivot table", 12000, () =>
+        {
+            ed.AddSlicer(pivot, "Bolt", false, place);
+            ed.AddSlicer(book.Sheets[1].Pivots.All[0], "Nap", true, place);
+        });
+        var name = book.Slicers.On(book.Sheets[1]).Single(x => !x.IsTimeline).Name;
+        Took("one shop in the pivot table", 3000, () => ed.Slice(Of(name), ["Bolt 5"]));
+        Took("a month", 3000, () => ed.SliceDays(book.Slicers.All.Single(x => x.IsTimeline), (46054, 46081)));
+        Assert.Equal(Enumerable.Range(0, rows).Where(i => i % 97 == 5 && i % 12 == 1).Sum(i => (double)(i % 9000)), book.Sheets[1].ValueAt(book.Sheets[1].Pivots.All[0].Body.Row2, 2).Number);
+        output.WriteLine(string.Join(", ", took));
     }
 
     /// <summary>A seventh of the largest sheet there can be: reading, typing, sorting, saving, and what it takes to keep.</summary>

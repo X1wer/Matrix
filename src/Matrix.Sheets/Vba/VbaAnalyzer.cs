@@ -99,6 +99,7 @@ internal sealed class VbaAnalyzer(VbaProject? project, IReadOnlyList<VbaStarts.N
     private readonly List<VbaFinding> _findings = [];
     private readonly Dictionary<VbaAct, int> _counts = [];
     private readonly Dictionary<string, int> _unknown = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Forms.VbaForm, HashSet<string>> _controls = [];
 
     /// <summary>Everything the project gives a name to, wherever it is.</summary>
     private readonly HashSet<string> _own = new(StringComparer.OrdinalIgnoreCase);
@@ -645,6 +646,18 @@ internal sealed class VbaAnalyzer(VbaProject? project, IReadOnlyList<VbaStarts.N
 
     private void Unknown(string name)
     {
+        if (_now.Module.Form is { } form)
+        {
+            // What stands on the window is known by its name. That it could hide a call is another matter: this is only asked when there is none.
+            if (!_controls.TryGetValue(form, out var names))
+            {
+                _controls[form] = names = form.Window.All.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+            if (names.Contains(name))
+            {
+                return;
+            }
+        }
         _isKnown = false;
         if (_unknown.TryGetValue(name, out var n))
         {

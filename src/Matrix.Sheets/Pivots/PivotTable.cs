@@ -63,6 +63,10 @@ public sealed class PivotTable
     {
         get
         {
+            if (_problem is not null)
+            {
+                return false;
+            }
             try
             {
                 Understand();

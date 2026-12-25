@@ -177,6 +177,23 @@ public class MacroTests
             var s = c.Book.FindSheet("Kimutatás")!;
             c.Ed.ChangePivot(s.Pivots.All[0], plan with { Columns = [new PivotBy(0, PivotUnit.Months)], Hidden = new Dictionary<PivotBy, IReadOnlySet<string>> { [new PivotBy(1)] = new HashSet<string> { "Rezsi" } } });
         }),
+        ("foldPivot", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1), new PivotBy(2)], Values = [new PivotAsk(3)] }, "Kimutatás"), c =>
+        {
+            var s = c.Book.Sheets[1];
+            c.Ed.FoldPivot(s.Pivots.All[0], "Kategória", null, true);
+            c.Ed.FoldPivot(s.Pivots.All[0], "Kategória", "Rezsi", false);
+        }),
+        ("slicers", c => { c.Ed.MakeTable(c.S, R("A1:D5"), true); c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(2)], Values = [new PivotAsk(3)] }, "Kimutatás"); c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Másik"); }, c =>
+        {
+            Matrix.Sheets.Slicers.Slicer Of(string name) => c.Book.Slicers.All.Single(s => s.Name == name);
+            c.Ed.AddSlicer(c.Book.Tables[0], "Kategória", Place("F2", "H9"));
+            c.Ed.Slice(Of("Kategória"), ["Rezsi"]);
+            c.Ed.AddSlicer(c.Book.FindSheet("Kimutatás")!.Pivots.All[0], "Dátum", true, Place("F2", "K6"));
+            c.Ed.SliceDays(Of("Dátum"), (46023, 46053));
+            c.Ed.ConnectSlicer(Of("Dátum"), [.. c.Book.Sheets.SelectMany(s => s.Pivots.All)]);
+            c.Ed.SetSlicerLook(Of("Dátum"), new SlicerLook { Level = Matrix.Sheets.Slicers.TimeLevel.Quarters });
+        }),
+        ("pivot beside", c => { }, c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(3, PivotUnit.Ranges, 1000)], Values = [new PivotAsk(3, PivotFunction.Sum, PivotShow.PercentOfTotal)], Top = new PivotTop(2) }, "Kimutatás", (c.S, new CellPos(0, 9)))),
         ("deletePivot", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Kimutatás"), c => c.Ed.DeletePivot(c.Book.Sheets[1].Pivots.All[0])),
         ("plainPivot", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Kimutatás"), c => c.Ed.MakePivotPlain(c.Book.Sheets[1].Pivots.All[0])),
     ];

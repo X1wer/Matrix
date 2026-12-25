@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Text.Json.Serialization;
 using Matrix.Common.Forms;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
@@ -229,22 +230,22 @@ public sealed record ResizeTableStep : MacroStep
 
 // ---- Pivot tables ----
 
-public readonly record struct PivotColumn(ColumnRef Column, PivotUnit? Unit = null);
+public readonly record struct PivotColumn(ColumnRef Column, PivotUnit? Unit = null, double Step = 0);
 
-public readonly record struct PivotResult(ColumnRef Column, PivotFunction Function);
+public readonly record struct PivotResult(ColumnRef Column, PivotFunction Function, PivotShow Show = PivotShow.Plain);
 
 /// <summary>What a pivot table leaves out of one of its columns.</summary>
 public sealed record PivotHidden(PivotColumn By, IReadOnlyList<string> Names);
 
 /// <summary>What a pivot table shows, with the names of the columns.</summary>
-public sealed record PivotSpec(IReadOnlyList<PivotColumn> Rows, IReadOnlyList<PivotColumn> Columns, IReadOnlyList<PivotColumn> Filters, IReadOnlyList<PivotResult> Values, IReadOnlyList<PivotHidden> Hidden, bool LargestFirst)
+public sealed record PivotSpec(IReadOnlyList<PivotColumn> Rows, IReadOnlyList<PivotColumn> Columns, IReadOnlyList<PivotColumn> Filters, IReadOnlyList<PivotResult> Values, IReadOnlyList<PivotHidden> Hidden, bool LargestFirst, PivotTop? Top = null)
 {
     internal static PivotSpec Of(PivotPlan plan, IReadOnlyList<string> names)
     {
         ColumnRef Ref(int c) => new(c, names.ElementAtOrDefault(c) is { Length: > 0 } n ? n : null);
-        PivotColumn By(PivotBy b) => new(Ref(b.Column), b.Unit);
-        return new PivotSpec([.. plan.Rows.Select(By)], [.. plan.Columns.Select(By)], [.. plan.Filters.Select(By)], [.. plan.Values.Select(v => new PivotResult(Ref(v.Column), v.Function))],
-            [.. plan.Hidden.Select(h => new PivotHidden(By(h.Key), [.. h.Value.Order(StringComparer.Ordinal)]))], plan.LargestFirst);
+        PivotColumn By(PivotBy b) => new(Ref(b.Column), b.Unit, b.Step);
+        return new PivotSpec([.. plan.Rows.Select(By)], [.. plan.Columns.Select(By)], [.. plan.Filters.Select(By)], [.. plan.Values.Select(v => new PivotResult(Ref(v.Column), v.Function, v.Show))],
+            [.. plan.Hidden.Select(h => new PivotHidden(By(h.Key), [.. h.Value.Order(StringComparer.Ordinal)]))], plan.LargestFirst, plan.Top);
     }
 
     internal PivotPlan Plan(IReadOnlyList<string> names)
@@ -258,33 +259,53 @@ public sealed record PivotSpec(IReadOnlyList<PivotColumn> Rows, IReadOnlyList<Pi
             bool Is(string n) => string.Equals(n.Trim(), name.Trim(), StringComparison.CurrentCultureIgnoreCase);
             return c.At < names.Count && Is(names[c.At]) ? c.At : names.ToList().FindIndex(Is) is >= 0 and var i ? i : throw new EditRefusedException("refused.macroColumn", name);
         }
-        PivotBy By(PivotColumn b) => new(At(b.Column), b.Unit);
+        PivotBy By(PivotColumn b) => new(At(b.Column), b.Unit, b.Step);
         var hidden = new Dictionary<PivotBy, IReadOnlySet<string>>();
         foreach (var h in Hidden)
         {
             hidden[By(h.By)] = h.Names.ToHashSet();
         }
-        return new PivotPlan { Rows = [.. Rows.Select(By)], Columns = [.. Columns.Select(By)], Filters = [.. Filters.Select(By)], Values = [.. Values.Select(v => new PivotAsk(At(v.Column), v.Function))], Hidden = hidden, LargestFirst = LargestFirst };
+        return new PivotPlan { Rows = [.. Rows.Select(By)], Columns = [.. Columns.Select(By)], Filters = [.. Filters.Select(By)], Values = [.. Values.Select(v => new PivotAsk(At(v.Column), v.Function, v.Show))], Hidden = hidden, LargestFirst = LargestFirst, Top = Top };
     }
 
     internal bool IsSound()
     {
         static bool Column(ColumnRef c) => c.At is >= 0 and < A1.MaxCols && c.Name is not { Length: 0 or > 32_767 };
-        return Rows.Count + Columns.Count + Filters.Count + Values.Count <= 500 && Rows.Concat(Columns).Concat(Filters).All(b => Column(b.Column)) && Values.All(v => Column(v.Column))
+        return Rows.Count + Columns.Count + Filters.Count + Values.Count <= 500 && Rows.Concat(Columns).Concat(Filters).All(b => Column(b.Column) && double.IsFinite(b.Step) && Enum.IsDefined(b.Unit ?? 0)) && Values.All(v => Column(v.Column) && Enum.IsDefined(v.Function) && Enum.IsDefined(v.Show)) && Top is null or { Count: >= 1 }
             && Hidden.Count <= 500 && Hidden.All(h => h is { Names.Count: <= 100_000 } && Column(h.By.Column) && h.Names.All(n => n is { Length: <= 32_767 }));
     }
 }
 
-/// <summary>A pivot table of a list on a sheet of its own.</summary>
+/// <summary>A pivot table of a list, on a sheet of its own or beside the list.</summary>
 public sealed record PivotStep(PivotSpec Spec, string Name, string Made) : MacroStep
 {
+    /// <summary>The first cell on the sheet that is called <see cref="Made"/>; without it a new sheet is made.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? To { get; init; }
+
     internal override void Play(Player p)
     {
         var source = p.Editor.PivotSourceOf(p.List(this, true));
-        p.Made(Made, p.Editor.AddPivot(source, Spec.Plan(source.Names), Name).Table.Sheet);
+        var plan = Spec.Plan(source.Names);
+        if (To is null)
+        {
+            p.Made(Made, p.Editor.AddPivot(source, plan, Name).Table.Sheet);
+            return;
+        }
+        _ = A1.TryRange(To, out var cell);
+        var (sheet, now) = p.Place(this, Made, cell, false);
+        p.Editor.AddPivot(source, plan, Name, (sheet, new CellPos(now.Row1, now.Col1)));
     }
 
-    internal override bool IsSound() => base.IsSound() && Spec.IsSound() && Name.Length is > 0 and <= 31 && Made.Length is > 0 and <= 31;
+    internal override bool IsSound() => base.IsSound() && Spec.IsSound() && Name.Length is > 0 and <= 31 && Made.Length is > 0 and <= 31 && (To is null || To.Length <= 20 && A1.TryRange(To, out var cell) && cell.IsSingle);
+}
+
+/// <summary>The parts of a group of a pivot table folded away, or shown again; without an item those of all groups of the field.</summary>
+public sealed record FoldPivotStep(string Field, string? Item, bool Folded) : MacroStep
+{
+    internal override void Play(Player p) => p.Editor.FoldPivot(p.Pivot(this), Field, Item, Folded);
+
+    internal override bool IsSound() => base.IsSound() && Field.Length is > 0 and <= 32_767 && Item is not { Length: > 32_767 };
 }
 
 public sealed record ChangePivotStep(PivotSpec Spec) : MacroStep

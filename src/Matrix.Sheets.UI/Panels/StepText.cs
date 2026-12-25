@@ -7,6 +7,7 @@ using Matrix.Sheets.Formats;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Pivots;
 
 namespace Matrix.Sheets.UI.Panels;
 
@@ -86,7 +87,13 @@ public static class StepText
         PivotStep s => Loc.F("Step_Pivot", Pivot(s.Spec, s)),
         ChangePivotStep s => Loc.F("Step_PivotChange", Pivot(s.Spec, s)),
         RefreshPivotsStep => Name("undo.pivotRefresh"),
+        FoldPivotStep s => s.Item is { } item ? Loc.F(s.Folded ? "Step_PivotFold" : "Step_PivotUnfold", Short(item, 40)) : Loc.F(s.Folded ? "Step_PivotFoldAll" : "Step_PivotUnfoldAll", Short(s.Field, 40)),
         DeletePivotStep => Name("undo.pivotDelete"),
+        AddSlicerStep s => Loc.F(s.Timeline ? "Step_AddTimeline" : "Step_AddSlicer", Short(s.Column, 40)),
+        SliceStep s => s.Items is { } items ? Loc.F("Step_Slice", Short(s.Name, 40), Short(string.Join(", ", items.Select(i => i.Length == 0 ? Loc.Get("Slicer_Blank") : i)), 60)) : Loc.F("Step_SliceAll", Short(s.Name, 40)),
+        SliceDaysStep s => s.From is { } from && s.To is { } to ? Loc.F("Step_Slice", Short(s.Name, 40), Slicers.SlicerPicture.Say((from, to), System.Globalization.CultureInfo.CurrentCulture)) : Loc.F("Step_SliceAll", Short(s.Name, 40)),
+        SlicerLookStep s => Loc.F("Step_SlicerLook", Short(s.Name, 40)),
+        ConnectSlicerStep s => Loc.F("Step_ConnectSlicer", Short(s.Name, 40), Short(string.Join(", ", s.Pivots), 60)),
         PlainPivotStep => Loc.Get("Step_PivotPlain"),
         ChartStep s => Loc.F("Step_Chart", Low(Loc.Get("ChartForm_" + s.Form.Key)), Cells(s.Cells.On, s.Cells.Frame, s.On)),
         ChartFormStep s => Loc.F("Step_ChartForm", Low(Loc.Get("ChartForm_" + s.Form.Key))),
@@ -256,7 +263,7 @@ public static class StepText
         // The step stands where the list or the pivot table does; a column without a name is counted, as there is nothing better.
         static string Name(ColumnRef c) => c.Name is { Length: > 0 } n ? Short(n, 40) : Loc.F("Rules_WholeCol", c.At + 1);
         var by = List([.. p.Rows.Concat(p.Columns).Select(b => b.Unit is { } u ? Loc.F("Pivot_FilterUnit", Name(b.Column), Loc.Get("PivotUnit_" + u)) : Name(b.Column))]);
-        var values = List([.. p.Values.Select(v => $"{Name(v.Column)} ({Loc.Get("PivotFn_" + v.Function)})")]);
+        var values = List([.. p.Values.Select(v => $"{Name(v.Column)} ({Loc.Get("PivotFn_" + v.Function)}{(v.Show == PivotShow.Plain ? "" : ", " + Loc.Get("PivotShow_" + v.Show))})")]);
         return string.Join(" – ", new[] { by, values }.Where(t => t.Length > 0));
     }
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Editing;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
 using Xunit;
@@ -522,6 +523,124 @@ public class FormulaTests
         Assert.Equal("#CIRCULAR!", c["D1"]);
     }
 
+    /// <summary>Every one of these made Excel take the whole file for damaged, though this program could read it. (Tried with Excel 2024.)</summary>
+    [Theory]
+    [InlineData("=ROW(1)", "Typing_NeedsCells")]
+    [InlineData("=SUMIF(1,A1:A3)", "Typing_NeedsCells")]
+    [InlineData("=SUMIF(A1:A3,1,)", "Typing_NeedsCells")]
+    [InlineData("=SUMIF(A1:A3,1,B1:B3*1)", "Typing_NeedsCells")]
+    [InlineData("=COUNTIF(-A1:A3,1)", "Typing_NeedsCells")]
+    [InlineData("=COUNTIF({1},1)", "Typing_NeedsCells")]
+    [InlineData("=COUNTIF((1),1)", "Typing_NeedsCells")]
+    [InlineData("=COUNTIF(#N/A,1)", "Typing_NeedsCells")]
+    [InlineData("=COUNTIF(FILTER(A1:A9,B1:B9),1)", "Typing_NeedsCells")]
+    [InlineData("=SUBTOTAL(9,A1:A2,5)", "Typing_NeedsCells")]
+    [InlineData("=RANK(1,A1:A3*1)", "Typing_NeedsCells")]
+    [InlineData("=OFFSET(,3,1)", "Typing_NeedsCells")]
+    [InlineData("=DSUM(1,2,A1:A3)", "Typing_NeedsCells")]
+    [InlineData("=1+MAXIFS(D2:D6,6,\"a\")", "Typing_NeedsCells")]
+    [InlineData("=SUMIFS(A1:A3,B1:B3,1,C1:C3)", "Typing_Pairs")]
+    [InlineData("=IFS(FALSE,1,TRUE)", "Typing_Pairs")]
+    [InlineData("=SORTBY(A1:A3,A1:A3,1,A1:A3)", "Typing_Pairs")]
+    [InlineData("=1E308", "Typing_TooLarge")]
+    [InlineData("=PV(0.1,1E320,500)", "Typing_TooLarge")]
+    [InlineData("=C+1", "Typing_NotAName")]
+    [InlineData("=C1abc", "Typing_NotAName")]
+    [InlineData("=B2:C3x", "Typing_NotAName")]
+    [InlineData("=R1C1", "Typing_NotAName")]
+    [InlineData("=Sheet1!TRUE", "Typing_NotAName")]
+    [InlineData("=R1D(1)", "Typing_NotAName")]
+    [InlineData("=C(1)", "Typing_NotAName")]
+    [InlineData("=FV?(1)", "Typing_NotAName")]
+    [InlineData("=SUM(A1)(3)", "Typing_Wrong")]
+    [InlineData("=LET(x,1,x*2,x)", "Typing_LetAsks")]
+    [InlineData("=LET(1,1,1)", "Typing_LetAsks")]
+    [InlineData("=LET(x,1,x,2,x)", "Typing_LetAsks")]
+    [InlineData("=LAMBDA(x,)", "Typing_LetAsks")]
+    [InlineData("=LAMBDA(x,x,1)", "Typing_LetAsks")]
+    [InlineData("=L$", null)]
+    [InlineData("=Sheet1!1A1", null)]
+    [InlineData("=#N/A:A1", null)]
+    [InlineData("=1:#REF!", null)]
+    [InlineData("={2:3}", null)]
+    public void WhatExcelCouldNotReadIsNotTaken(string formula, string? reason)
+    {
+        var c = new Calc();
+        var wrong = Assert.Throws<FormulaException>(() => c.Ed.SetInput(c.S, 9, 9, formula));
+        Assert.Equal(reason, wrong.Key);
+        Assert.Null(wrong.Function);
+        Assert.False(c.Book.History.CanUndo);
+    }
+
+    /// <summary>And these it reads, so they are taken here, too.</summary>
+    [Theory]
+    [InlineData("=ROW(#REF!)")]
+    [InlineData("=COUNTIF((A1:A2),1)")]
+    [InlineData("=COUNTIF(IF(TRUE,A1:A2),1)")]
+    [InlineData("=COUNTIF(OFFSET(A1,1,1),1)")]
+    [InlineData("=COUNTIF(A1:INDEX(A1:A9,3),1)")]
+    [InlineData("=COUNTIF(XLOOKUP(1,A1:A2,B1:B2),1)")]
+    [InlineData("=COUNTIF(TAKE(A1:A9,2),1)")]
+    [InlineData("=COUNTIF(UNKNOWN(1),1)")]
+    [InlineData("=COUNTIF(LET(x,A1:A2,x),1)")]
+    [InlineData("=LAMBDA(x,COUNTIF(x,1))(A1:A3)")]
+    [InlineData("=LAMBDA(r,c,r*c)(3,4)")]
+    [InlineData("=MAKEARRAY(2,2,LAMBDA(r,c,r*c))")]
+    [InlineData("=AGGREGATE(14,6,A1:A3*2,1)")]
+    [InlineData("=SORTBY(A1:A3,A1:A3,1)")]
+    [InlineData("=IFS(TRUE,1)")]
+    [InlineData("=SUMM(A1)")]
+    [InlineData("=LET(c,LAMBDA(x,x*2),c(4))")]
+    [InlineData("=LAMBDA(x,x)(1)(2)")]
+    [InlineData("=9.99999999999999E307")]
+    [InlineData("=Rate+Col+R_1")]
+    [InlineData("=SUBTOTAL(9,A1:A2,B1:B2)")]
+    public void WhatExcelReadsIsTaken(string formula)
+    {
+        var c = new Calc();
+        c.Ed.SetInput(c.S, 9, 9, formula);
+        Assert.NotNull(c.S.Cells.Get(9, 9)?.Formula);
+    }
+
+    /// <summary>Sheets and names that look like references of the other style: without the apostrophes the file is damaged for Excel.</summary>
+    [Theory]
+    [InlineData("C3PO", "'C3PO'!A1")]
+    [InlineData("R2D2", "'R2D2'!A1")]
+    [InlineData("c1épület", "'c1épület'!A1")]
+    [InlineData("RC2x", "'RC2x'!A1")]
+    [InlineData("TRUE", "'TRUE'!A1")]
+    [InlineData("Rezsi", "Rezsi!A1")]
+    [InlineData("Raktár2", "Raktár2!A1")]
+    [InlineData("Címek", "Címek!A1")]
+    public void SheetsWithOddNamesStandInApostrophes(string name, string written)
+    {
+        var c = new Calc();
+        c.Ed.AddSheet(1, name);
+        c["B2"] = $"='{name}'!A1";
+        Assert.Equal(written, c.S.Cells.Get(1, 1)!.Formula!.FileText(1, 1));
+        Assert.Equal(name is not ("Rezsi" or "Raktár2" or "Címek" or "TRUE"), !Editor.IsValidName(name));
+    }
+
+    [Fact]
+    public void APlusBeforeRowsIsWrittenSoThatExcelReadsIt()
+    {
+        var c = new Calc { ["B9"] = "=SUM(+2:3)" };
+        Assert.Equal("SUM(+(2:3))", c.S.Cells.Get(8, 1)!.Formula!.FileText(8, 1));
+    }
+
+    /// <summary>Tried with Excel.</summary>
+    [Theory]
+    [InlineData("=SUMIFS(#REF!,#REF!,1)", "#REF!")]
+    [InlineData("=SUMIF(#REF!,1)", "#REF!")]
+    [InlineData("=COUNTIF(#REF!,1)", "#REF!")]
+    [InlineData("=COUNTIFS(A1:A2,1,#REF!,1)", "#REF!")]
+    [InlineData("=AVERAGEIFS(A1:A2,#REF!,1)", "#REF!")]
+    [InlineData("=XLOOKUP(1,#REF!,#REF!)", "#REF!")]
+    [InlineData("=MATCH(1,#REF!,0)", "#REF!")]
+    [InlineData("=VLOOKUP(1,#REF!,1,FALSE)", "#REF!")]
+    [InlineData("=COUNTIF(A1:A2,#N/A)", "0")]
+    public void ARangeThatIsGoneIsToldAsThat(string formula, string expected) => Assert.Equal(expected, new Calc { ["C5"] = formula }["C5"]);
+
     [Fact]
     public void ArraysSpreadAndAreBlocked()
     {
@@ -564,6 +683,18 @@ public class FormulaTests
         c["A1"] = "11";
         Assert.Equal("22", c["B1"]);
         Assert.Throws<EditRefusedException>(() => c.Ed.DefineName("A1", c.S, Calc.Range("A1")));
+    }
+
+    /// <summary>A file may hold any text as a formula.</summary>
+    [Theory]
+    [InlineData("_xlfn.(1)"), InlineData("_xlfn._xlws.()"), InlineData("_xlws.(A1)+1")]
+    public void AMarkWithoutANameIsNoFunction(string text)
+    {
+        if (Parser.TryParse(text, FormulaSyntax.InFile, 0, 0, out var tree))
+        {
+            Assert.Equal(text, Printer.Print(tree!, FormulaSyntax.InFile, 0, 0));
+        }
+        Assert.Throws<FormulaException>(() => new Calc().Run("=" + text));
     }
 
     [Fact]

@@ -23,6 +23,15 @@ public sealed class VbaSample
         public byte[] Cache { get; init; } = [0x01, 0x16, 0x03, 0x00, 0x00, .. new byte[200]];
 
         public bool IsListed { get; init; } = true;
+
+        /// <summary>For a window: how it looks.</summary>
+        public FormSample? Look { get; init; }
+
+        /// <summary>The same as it was written by somebody else.</summary>
+        public List<(string Path, byte[] Bytes)>? Streams { get; init; }
+
+        /// <summary>For a class: its name stands for a thing of it.</summary>
+        public bool IsPredeclared { get; init; }
     }
 
     public List<Module> Modules { get; init; } = [];
@@ -73,7 +82,7 @@ public sealed class VbaSample
     {
         VbaModuleKind.Standard => "",
         VbaModuleKind.Document => $"Attribute VB_Base = \"0{{000208{(m.Name.StartsWith("This", StringComparison.Ordinal) || m.Name.StartsWith("Ez", StringComparison.Ordinal) ? "19" : "20")}-0000-0000-C000-000000000046}}\"\n" + Hidden,
-        VbaModuleKind.Class => "Attribute VB_Base = \"0{FCFB3D2A-A0FA-1068-A738-08002B3371B5}\"\n" + Hidden,
+        VbaModuleKind.Class => "Attribute VB_Base = \"0{FCFB3D2A-A0FA-1068-A738-08002B3371B5}\"\n" + (m.IsPredeclared ? Hidden : Hidden.Replace("PredeclaredId = True", "PredeclaredId = False", StringComparison.Ordinal)),
         _ => "Attribute VB_Base = \"0{6D92B4D1-4F1A-4B4C-9C70-0000000000A1}{6D92B4D1-4F1A-4B4C-9C70-0000000000A2}\"\n" + Hidden,
     } + m.Text;
 
@@ -90,13 +99,21 @@ public sealed class VbaSample
         {
             settings.Append(m.Kind switch { VbaModuleKind.Standard => "Module=" + m.Name, VbaModuleKind.Document => $"Document={m.Name}/&H00000000", VbaModuleKind.Class => "Class=" + m.Name, _ => "BaseClass=" + m.Name }).Append("\r\n");
             all.Add(("VBA/" + m.Name, [.. m.Cache, .. Pack(letters.GetBytes(Whole(m).Replace("\r\n", "\n").Replace("\n", "\r\n")))]));
-            if (m.Kind == VbaModuleKind.Form)
+            if (m.Look is { } look)
+            {
+                all.AddRange(look.Streams(m.Name).Select(s => ($"{m.Name}/{s.Path}", s.Bytes)));
+            }
+            else if (m.Streams is { } written)
+            {
+                all.AddRange(written.Select(s => ($"{m.Name}/{s.Path}", s.Bytes)));
+            }
+            else if (m.Kind == VbaModuleKind.Form)
             {
                 all.Add(($"{m.Name}/f", new byte[300]));
                 all.Add(($"{m.Name}/o", new byte[40]));
             }
         }
-        settings.Append($"Name=\"VBAProject\"\r\nHelpContextID=\"0\"\r\nVersionCompatible32=\"393222000\"\r\nCMG=\"{Hide(IsLocked ? [1, 0, 0, 0] : [0, 0, 0, 0], 0xCA)}\"\r\n\r\n[Host Extender Info]\r\n&H00000001={{3832D640-CF90-11CF-8E43-00A0C911005A}};VBE;&H00000000\r\n");
+        settings.Append($"Name=\"VBAProject\"\r\nHelpContextID=\"0\"\r\nVersionCompatible32=\"393222000\"\r\nCMG=\"{Hide(IsLocked ? [1, 0, 0, 0] : [0, 0, 0, 0], 0xCA)}\"\r\nDPB=\"{Hide([0], 0x94)}\"\r\nGC=\"{Hide([0xFF], 0x5E)}\"\r\n\r\n[Host Extender Info]\r\n&H00000001={{3832D640-CF90-11CF-8E43-00A0C911005A}};VBE;&H00000000\r\n");
         var list = List(letters);
         all.Add(("VBA/dir", Pack(Spoil is null ? list : Spoil(list))));
         all.Add(("VBA/_VBA_PROJECT", Cache));
@@ -163,7 +180,8 @@ public sealed class VbaSample
     /// <summary>The way back of what the program undoes (MS-OVBA 2.4.3.2).</summary>
     internal static string Hide(byte[] data, byte seed)
     {
-        const byte key = 0xAC;
+        // The letters of the ID of the project, added up; with another one Excel takes it for locked.
+        var key = (byte)"{5B2D1C3A-0000-0000-0000-000000000001}".Sum(c => c);
         var made = new List<byte> { seed, (byte)(seed ^ 2), (byte)(seed ^ key) };
         var (plain, last, before) = (key, made[2], made[1]);
         foreach (var b in (byte[])[.. Enumerable.Repeat((byte)7, (seed & 6) / 2), .. BitConverter.GetBytes(data.Length), .. data])

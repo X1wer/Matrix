@@ -9,6 +9,7 @@ using Matrix.Common.Files;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Vba.Forms;
 
 namespace Matrix.Sheets.Vba;
 
@@ -27,6 +28,9 @@ public enum VbaModuleKind
 
 public enum VbaProcedureKind { Sub, Function, Property }
 
+/// <summary>What a "Property" does: gives its value, takes one, or takes a thing.</summary>
+public enum VbaAccess { None, Get, Let, Set }
+
 /// <summary>A procedure in a module: what is called a macro when it can be started by itself.</summary>
 /// <param name="Name">Its name.</param>
 /// <param name="Kind">Which kind.</param>
@@ -36,6 +40,9 @@ public enum VbaProcedureKind { Sub, Function, Property }
 /// <param name="Lines">How many lines it has.</param>
 public sealed record VbaProcedure(string Name, VbaProcedureKind Kind, bool IsPrivate, bool NeedsValues, int Line, int Lines)
 {
+    /// <summary>For a property: which part of it.</summary>
+    public VbaAccess Access { get; init; }
+
     /// <summary>What its author has written about it in Excel.</summary>
     public string? About { get; init; }
 
@@ -60,6 +67,18 @@ public sealed class VbaModule
     public required bool IsWhole { get; init; }
 
     public IReadOnlyList<VbaProcedure> Procedures { get; init; } = [];
+
+    /// <summary>For a window: how it looks; null when that cannot be told.</summary>
+    public VbaForm? Form { get; init; }
+
+    /// <summary>For a class: its name stands for a thing of it that is there without having been made.</summary>
+    public bool IsPredeclared { get; init; }
+
+    /// <summary>For a class: the member that is meant when only the thing itself is named.</summary>
+    public string? DefaultMember { get; init; }
+
+    /// <summary>For a class: the member "For Each" asks.</summary>
+    public string? EachMember { get; init; }
 
     /// <summary>There is something in it besides "Option Explicit" and comments.</summary>
     public required bool HasCode { get; init; }
@@ -223,7 +242,15 @@ public sealed partial class VbaProject
             }
             var raw = Clean(encoding.GetString(text));
             written.UnionWith(Telling.Where(name => raw.Contains(name, StringComparison.OrdinalIgnoreCase)));
-            var module = MakeModule(m, kinds, raw, isRead && isUnpacked && at == m.Offset);
+            var module = MakeModule(m, kinds, raw, isRead && isUnpacked && at == m.Offset, name =>
+            {
+                // The look of a window lies in a storage with its name. It is not needed for the texts: what is missing there does not make these less whole.
+                if (left <= 0 || file.Find(top + m.Name + "/" + name) is not { IsStorage: false } entry)
+                {
+                    return null;
+                }
+                return Take(entry, out _);
+            }, encoding);
             IsWhole &= module.IsWhole;
             modules.Add(module);
         }
@@ -238,7 +265,7 @@ public sealed partial class VbaProject
 
     private static bool IsService(string name) => name.Equals("dir", StringComparison.OrdinalIgnoreCase) || name.Equals("_VBA_PROJECT", StringComparison.OrdinalIgnoreCase) || name.StartsWith("__SRP_", StringComparison.OrdinalIgnoreCase);
 
-    private static Encoding EncodingOf(int page)
+    internal static Encoding EncodingOf(int page)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         try
@@ -342,9 +369,10 @@ public sealed partial class VbaProject
     private static partial Regex Hidden();
 
     /// <summary>The text without the lines the editor of Excel keeps to itself; those say how a macro is started, and what a module belongs to.</summary>
-    private VbaModule MakeModule(Listed m, Dictionary<string, VbaModuleKind> kinds, string raw, bool isWhole)
+    private VbaModule MakeModule(Listed m, Dictionary<string, VbaModuleKind> kinds, string raw, bool isWhole, Func<string, byte[]?> look, Encoding letters)
     {
-        string? parent = null;
+        string? parent = null, standing = null, each = null;
+        var isPredeclared = false;
         var about = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var keys = new Dictionary<string, char>(StringComparer.OrdinalIgnoreCase);
         var shown = new StringBuilder(raw.Length);
@@ -360,6 +388,12 @@ public sealed partial class VbaProject
                 {
                     case "VB_Base":
                         parent = value;
+                        break;
+                    case "VB_PredeclaredId" when of.Length == 0:
+                        isPredeclared = value.Equals("True", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "VB_UserMemId" or "VB_VarUserMemId" when of.Length > 0 && value is "0" or "-4":
+                        (standing, each) = value == "0" ? (of, each) : (standing, of);
                         break;
                     case "VB_Description" when of.Length > 0 && value.Length > 0:
                         about[of] = value.Length > 300 ? value[..300] + "…" : value;
@@ -384,13 +418,13 @@ public sealed partial class VbaProject
         _procedures += procedures.Count;
         return new VbaModule
         {
-            Name = m.Name, Kind = kind, IsOfBook = parent?.StartsWith("0{00020819", StringComparison.Ordinal) == true, Text = text, IsWhole = isWhole, HasCode = hasCode,
+            Name = m.Name, Kind = kind, Form = kind == VbaModuleKind.Form ? VbaFormReader.Read(m.Name, look, letters) : null, IsPredeclared = isPredeclared, DefaultMember = standing, EachMember = each, IsOfBook = parent?.StartsWith("0{00020819", StringComparison.Ordinal) == true, Text = text, IsWhole = isWhole, HasCode = hasCode,
             Procedures = [.. procedures.Select(p => p with { About = about.GetValueOrDefault(p.Name), Shortcut = keys.TryGetValue(p.Name, out var key) ? key : null })],
         };
     }
 
     /// <summary>What a statement begins, when it begins a procedure: the place of its name, its kind, and whether it is private.</summary>
-    internal static (int Name, VbaProcedureKind Kind, bool IsPrivate)? Begins(List<VbaToken> t)
+    internal static (int Name, VbaProcedureKind Kind, bool IsPrivate, VbaAccess Access)? Begins(List<VbaToken> t)
     {
         var (i, isPrivate) = (0, false);
         while (i < t.Count && i < 3 && (t[i].Is("public") || t[i].Is("private") || t[i].Is("friend") || t[i].Is("static")))
@@ -404,8 +438,9 @@ public sealed partial class VbaProject
         }
         VbaProcedureKind? kind = t[i].Is("sub") ? VbaProcedureKind.Sub : t[i].Is("function") ? VbaProcedureKind.Function
             : t[i].Is("property") && i + 1 < t.Count && (t[i + 1].Is("get") || t[i + 1].Is("let") || t[i + 1].Is("set")) ? VbaProcedureKind.Property : null;
+        var access = kind != VbaProcedureKind.Property ? VbaAccess.None : t[i + 1].Is("get") ? VbaAccess.Get : t[i + 1].Is("let") ? VbaAccess.Let : VbaAccess.Set;
         i += kind == VbaProcedureKind.Property ? 2 : 1;
-        return kind is { } k && i < t.Count && t[i].Kind is VbaTokenKind.Word or VbaTokenKind.Bracket ? (i, k, isPrivate) : null;
+        return kind is { } k && i < t.Count && t[i].Kind is VbaTokenKind.Word or VbaTokenKind.Bracket ? (i, k, isPrivate, access) : null;
     }
 
     private static List<VbaProcedure> ProceduresOf(string text, int most, out bool hasCode)
@@ -430,7 +465,7 @@ public sealed partial class VbaProject
             if (Begins(t) is { } begins)
             {
                 End(last);
-                now = new VbaProcedure(t[begins.Name].Text, begins.Kind, begins.IsPrivate, begins.Name + 2 < t.Count && t[begins.Name + 1].IsSign('(') && !t[begins.Name + 2].IsSign(')') && !t[begins.Name + 2].Is("optional") && !t[begins.Name + 2].Is("paramarray"), t[0].Line, 1);
+                now = new VbaProcedure(t[begins.Name].Text, begins.Kind, begins.IsPrivate, begins.Name + 2 < t.Count && t[begins.Name + 1].IsSign('(') && !t[begins.Name + 2].IsSign(')') && !t[begins.Name + 2].Is("optional") && !t[begins.Name + 2].Is("paramarray"), t[0].Line, 1) { Access = begins.Access };
             }
             else if (now is not null && t.Count == 2 && t[0].Is("end") && (t[1].Is("sub") || t[1].Is("function") || t[1].Is("property")))
             {

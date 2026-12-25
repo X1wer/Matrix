@@ -5,12 +5,21 @@ using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.Pivots;
 
-/// <summary>A column the results are arranged by; days may be put together by month (of each year) or by year.</summary>
+/// <summary>A column the results are arranged by; days may be put together by month (of each year), by week or by year, numbers by ranges.</summary>
 /// <param name="Column">Its number in the list, from 0.</param>
-public sealed record PivotBy(int Column, PivotUnit? Unit = null);
+/// <param name="Step">How much belongs to one range, or how many days to one group (7: weeks); 0 for all others.</param>
+public sealed record PivotBy(int Column, PivotUnit? Unit = null, double Step = 0)
+{
+    /// <summary>The ways the program offers by itself; a file may have others.</summary>
+    internal bool IsSound => Unit switch { null or PivotUnit.Months or PivotUnit.Quarters or PivotUnit.Years => Step == 0, PivotUnit.Days => Step == 7, PivotUnit.Ranges => Step is > 0 and < 1e15, _ => false };
+}
 
 /// <summary>What is worked out: the sum of a column, the number of its entries…</summary>
-public sealed record PivotAsk(int Column, PivotFunction Function = PivotFunction.Sum);
+/// <param name="Show">How it is shown: as it is, or for example as a part of the whole. What goes from item to item goes along the last field down.</param>
+public sealed record PivotAsk(int Column, PivotFunction Function = PivotFunction.Sum, PivotShow Show = PivotShow.Plain);
+
+/// <summary>Only so many of the first field down, by the first result: the largest or the smallest ones.</summary>
+public sealed record PivotTop(int Count, bool Smallest = false);
 
 /// <summary>What the user wants a pivot table to show.</summary>
 public sealed record PivotPlan
@@ -30,11 +39,18 @@ public sealed record PivotPlan
     /// <summary>The rows with the largest results come first.</summary>
     public bool LargestFirst { get; init; }
 
+    public PivotTop? Top { get; init; }
+
     public bool Uses(int column) => Rows.Concat(Columns).Concat(Filters).Any(b => b.Column == column);
 }
 
 /// <summary>An item to choose from, as the table names it.</summary>
 public sealed record PivotChoice(string Name, bool Hidden);
+
+/// <summary>A group of a pivot table with something below it.</summary>
+/// <param name="Field">What the table calls the field.</param>
+/// <param name="Folded">What belongs to it is folded away.</param>
+public sealed record PivotFold(string Field, string Item, bool Folded);
 
 /// <summary>A pivot table before it is made: the texts of its first cells.</summary>
 /// <param name="Cells">Row by row; null where nothing stands.</param>

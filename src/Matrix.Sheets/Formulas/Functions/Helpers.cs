@@ -191,15 +191,36 @@ public static partial class FunctionTable
                 {
                     return v;
                 }
-                else if (all && !v.IsEmpty)
-                {
-                    // The "A" functions: TRUE is 1, texts are 0.
-                    into.Add(v.IsBool ? v.Number : 0);
-                }
+                // In a list that was worked out or written into the formula, texts, TRUE and FALSE do not count, not even for the "A" functions.
             }
         }
         return null;
     }
+
+    /// <summary>For functions that want numbers only: anything else is an error, empty cells do not count.</summary>
+    private static CellValue? OnlyNumbers(Eval e, IEnumerable<Val> args, List<double> into)
+    {
+        foreach (var v in args.SelectMany(e.Values))
+        {
+            if (v.IsEmpty)
+            {
+                continue;
+            }
+            var n = v.IsBool ? ErrorCode.Value : e.ToNumber(v);
+            if (!n.IsNumber)
+            {
+                return n;
+            }
+            into.Add(n.Number);
+        }
+        return null;
+    }
+
+    private static FunctionBody StrictStat(Func<List<double>, CellValue> f) => (e, a) =>
+    {
+        var list = new List<double>();
+        return OnlyNumbers(e, a, list) is { } error ? error : f(list);
+    };
 
     /// <summary>A function of a list of numbers; an empty list gives the error (null: the function deals with it).</summary>
     private static FunctionBody Stat(Func<List<double>, CellValue> f, ErrorCode? whenEmpty = null, bool all = false) => (e, a) =>
@@ -288,6 +309,11 @@ public static partial class FunctionTable
         var sum = values?.Ref;
         if (values is not null && sum is not { IsSimple: true } || tests.Exists(t => t.Ref.Area.Rows != shape.Rows || t.Ref.Area.Cols != shape.Cols))
         {
+            return ErrorCode.Value;
+        }
+        if (from > 0 && sum is not null && (sum.Area.Rows != shape.Rows || sum.Area.Cols != shape.Cols))
+        {
+            // SUMIFS and the others with several conditions want the same size everywhere.
             return ErrorCode.Value;
         }
         // SUMIF adds a range as large as the tested one, starting where the given one starts.

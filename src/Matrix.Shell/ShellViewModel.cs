@@ -25,6 +25,12 @@ public sealed record DialogQuestion(string Title, string Text, IReadOnlyList<str
 
     /// <summary>The answer the keyboard starts on; -1 for the one that closes the question.</summary>
     public int Usual { get; init; }
+
+    /// <summary>What is typed is a password: it is not shown unless the user wants to see it.</summary>
+    public bool IsSecret { get; init; }
+
+    /// <summary>Without what is in the field, which may be a password.</summary>
+    public override string ToString() => Title;
 }
 
 /// <summary>A question or message inside the window (no separate Windows dialog box) with big buttons.</summary>
@@ -37,7 +43,7 @@ public sealed class DialogViewModel : ObservableObject
 
     public DialogViewModel(DialogQuestion q) : this(q.Title, q.Text, q.Choices, q.Close)
     {
-        (Field, HasField, Wrong, StopText, Usual) = (q.Field ?? "", q.Field is not null, q.Wrong, q.Stop, q.Usual);
+        (Field, HasField, HasSecret, Wrong, StopText, Usual) = (q.Field ?? "", q.Field is not null && !q.IsSecret, q.IsSecret, q.Wrong, q.Stop, q.Usual);
         StopCommand = new RelayCommand(() => _done.TrySetResult(Stopped));
     }
 
@@ -75,6 +81,9 @@ public sealed class DialogViewModel : ObservableObject
 
     public bool HasField { get; }
 
+    /// <summary>The field is one for a password.</summary>
+    public bool HasSecret { get; }
+
     public string? Wrong { get; }
 
     public string? StopText { get; }
@@ -102,6 +111,16 @@ public interface IPage
     bool Escape() => false;
 }
 
+/// <summary>Something that lies over the document and has to be dealt with first, like a question, but with contents of its own: a window of a macro.</summary>
+public interface ICover
+{
+    /// <summary>A key was pressed, wherever the keyboard is; what is marked as handled goes no further.</summary>
+    void OnKey(KeyEventArgs e);
+
+    /// <summary>The user wants to close the window of the program.</summary>
+    void AskToClose();
+}
+
 /// <summary>One window: the document in it, the page shown, questions and short messages.</summary>
 public sealed partial class ShellViewModel : ObservableObject
 {
@@ -115,20 +134,21 @@ public sealed partial class ShellViewModel : ObservableObject
     public ShellViewModel(ShellHost host)
     {
         Host = host;
-        BackCommand = new RelayCommand(Back, () => CanGoBack && !HasDialog && !IsBusy);
-        MenuCommand = new RelayCommand(() => Show(new MenuViewModel(this)), () => Document is not null && IsDocumentShown);
+        BackCommand = new RelayCommand(Back, () => CanGoBack && !HasDialog && !IsBusy && !IsCovered);
+        MenuCommand = new RelayCommand(() => Show(new MenuViewModel(this)), () => Document is not null && IsDocumentShown && !IsCovered);
         SettingsCommand = new RelayCommand(() => Show(new SettingsViewModel(this)));
         AboutCommand = new RelayCommand(() => Show(new AboutViewModel(this)));
-        HelpCommand = new RelayCommand(what => Show(new Help.HelpPage(what as string ?? Help.HelpPage.Manual)), _ => !IsHelpShown && !HasDialog && !IsBusy);
+        HelpCommand = new RelayCommand(what => Show(new Help.HelpPage(what as string ?? Help.HelpPage.Manual)), _ => !IsHelpShown && !HasDialog && !IsBusy && !IsCovered);
         NewFromCommand = new AsyncCommand(t => NewFromAsync((TemplateTile)t!));
         NewCommand = new AsyncCommand(m => NewAsync(m as IDocumentModule ?? Host.Modules[0]));
         OpenCommand = new AsyncCommand(_ => OpenAsync(null));
         OpenPathCommand = new AsyncCommand(p => OpenAsync((string)p!));
-        SaveCommand = new AsyncCommand(_ => SaveAsync(), _ => Document is not null);
-        SaveAsCommand = new AsyncCommand(_ => SaveAsAsync(), _ => Document is not null);
-        PrintCommand = new RelayCommand(Print, () => Document is not null);
-        UndoCommand = new RelayCommand(() => Step(false), () => Document is { History.CanUndo: true } && IsDocumentShown);
-        RedoCommand = new RelayCommand(() => Step(true), () => Document is { History.CanRedo: true } && IsDocumentShown);
+        SaveCommand = new AsyncCommand(_ => SaveAsync(), _ => Document is not null && !IsCovered);
+        SaveAsCommand = new AsyncCommand(_ => SaveAsAsync(), _ => Document is not null && !IsCovered);
+        PrintCommand = new RelayCommand(Print, () => Document is not null && !IsCovered);
+        PasswordCommand = new RelayCommand(() => Show(new PasswordViewModel(this)), () => Document is not null);
+        UndoCommand = new RelayCommand(() => Step(false), () => Document is { History.CanUndo: true } && IsDocumentShown && !IsCovered);
+        RedoCommand = new RelayCommand(() => Step(true), () => Document is { History.CanRedo: true } && IsDocumentShown && !IsCovered);
         _toastTimer.Tick += (_, _) => Toast = null;
         _recoveryTimer.Tick += (_, _) => KeepForRecovery(force: false);
         _recoveryTimer.Start();
@@ -160,6 +180,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public ICommand SaveAsCommand { get; }
 
     public ICommand PrintCommand { get; }
+
+    /// <summary>The page where the document gets a password, or loses it.</summary>
+    public ICommand PasswordCommand { get; }
 
     /// <summary>A new document from a template.</summary>
     public ICommand NewFromCommand { get; }
@@ -275,12 +298,32 @@ public sealed partial class ShellViewModel : ObservableObject
         Dialog = d;
         var answer = await d.Answer;
         Dialog = null;
-        if (IsDocumentShown)
+        if (IsDocumentShown && !IsCovered)
         {
             Document!.Activate();
         }
         return answer;
     }
+
+    /// <summary>What lies over the document; null when nothing does. Questions lie over it, too.</summary>
+    public ICover? Cover
+    {
+        get;
+        set
+        {
+            if (Set(ref field, value))
+            {
+                Raise(nameof(IsCovered));
+                CommandManager.InvalidateRequerySuggested();
+                if (value is null && IsDocumentShown && !HasDialog)
+                {
+                    Document!.Activate();
+                }
+            }
+        }
+    }
+
+    public bool IsCovered => Cover is not null;
 
     public Task TellAsync(string title, string text) => AskAsync(title, text, [], Loc.Get("Common_Ok"));
 
@@ -324,6 +367,21 @@ public sealed partial class ShellViewModel : ObservableObject
         finally
         {
             Busy = null;
+        }
+    }
+
+    /// <summary>The same for something that can take very long: with a button to stop it, which ends it with an <see cref="OperationCanceledException"/>.</summary>
+    private async Task<T> WhileBusyAsync<T>(string text, bool canStop, Func<CancellationToken, T> work)
+    {
+        using var stop = new CancellationTokenSource();
+        StopCommand = canStop ? new RelayCommand(stop.Cancel) : null;
+        try
+        {
+            return await WhileBusyAsync(text, () => work(stop.Token));
+        }
+        finally
+        {
+            StopCommand = null;
         }
     }
 
@@ -506,6 +564,9 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             var (extension, content) = d.RecoveryCopy(work.Stop.Token);
             var (id, path, name) = (_recoveryId, FilePath, DocumentName);
+            // A copy is never less protected than the file, also when the password is to go but has not been saved away yet.
+            var password = _password ?? _passwordOnDisk;
+            byte[] Closed(byte[] bytes) => password is null ? bytes : ProtectedFile.Make(bytes, password);
             if (aside)
             {
                 work.All = Task.Run(() =>
@@ -519,14 +580,14 @@ public sealed partial class ShellViewModel : ObservableObject
                     {
                         work.HasRead.Set();
                     }
-                    Host.Recovery.Save(id, extension, bytes, path, name);
+                    Host.Recovery.Save(id, extension, Closed(bytes), path, name);
                 });
                 _copy = work;
                 d.History.Changing += LetGo;
                 _ = FinishCopyAsync(work, position, clock);
                 return;
             }
-            Host.Recovery.Save(id, extension, content(), path, name);
+            Host.Recovery.Save(id, extension, Closed(content()), path, name);
             _recoveredPosition = position;
         }
         catch (Exception e) when (e is not OutOfMemoryException)

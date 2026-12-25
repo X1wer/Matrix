@@ -193,7 +193,7 @@ public sealed class ShellHost : IDisposable
                 open.BringForward();
                 continue;
             }
-            var w = Windows.FirstOrDefault(x => x.ViewModel.Document is null && !x.ViewModel.IsBusy) ?? NewWindow();
+            var w = Windows.FirstOrDefault(x => x.ViewModel.Document is null && !x.ViewModel.IsBusy && !x.ViewModel.HasDialog) ?? NewWindow();
             _ = w.ViewModel.OpenAsync(f);
             w.BringForward();
         }

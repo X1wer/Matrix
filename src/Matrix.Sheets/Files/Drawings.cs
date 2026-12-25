@@ -7,7 +7,7 @@ using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.Files;
 
-public enum DrawingKind { Picture, Chart, Shape, Other }
+public enum DrawingKind { Picture, Chart, Shape, Slicer, Other }
 
 /// <summary>A shape that plays a recording of the workbook when it is pressed.</summary>
 /// <param name="Id">Which recording.</param>
@@ -28,6 +28,9 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
 
     /// <summary>The part of the file that describes a chart; null when it is of a newer kind with a description of its own.</summary>
     public string? ChartPart { get; init; }
+
+    /// <summary>The name of the slicer or the timeline whose window it is.</summary>
+    public string? Slicer { get; init; }
 
     /// <summary>The name of a button begins like this; the number of its recording follows. A name is what every program keeps.</summary>
     internal const string ButtonName = "MatrixButton:";
@@ -90,6 +93,11 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
             // The newer kinds (a funnel, a map…) are named by another element and another kind of link.
             var chart = kind == DrawingKind.Chart && content.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "id")?.Value is { } link
                 && package.Rel(rel.Target, link) is { External: false, Kind: "chart" } plain ? plain.Target : null;
+            string? slicer = null;
+            if (kind == DrawingKind.Other && (string?)content.Descendants().FirstOrDefault(e => e.Name.LocalName is "slicer" or "timeslicer")?.Attribute("name") is { } window && sheet.Book.Slicers.Named(sheet, window) is not null)
+            {
+                (kind, slicer) = (DrawingKind.Slicer, window);
+            }
             var (from, fromOffset) = Corner(anchor, "from");
             var (to, toOffset) = Corner(anchor, "to");
             var name = (string?)about?.Attribute("name") ?? "";
@@ -98,15 +106,15 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
                 ? new SheetButton(recording, string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim()) : null;
             var words = macro is not null && content.Name.LocalName == "sp" ? string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim() : "";
             var prints = (string?)anchor.Elements().FirstOrDefault(e => e.Name.LocalName == "clientData")?.Attribute("fPrintsWithSheet") is not ("0" or "false");
-            // What a slicer or something still newer is made of hangs together with other parts.
-            var simple = !isOld && (kind is DrawingKind.Picture or DrawingKind.Chart || kind == DrawingKind.Shape && content.Name.LocalName is "sp" or "cxnSp" or "grpSp");
+            // What something still newer is made of hangs together with other parts.
+            var simple = !isOld && (kind is DrawingKind.Picture or DrawingKind.Chart or DrawingKind.Slicer || kind == DrawingKind.Shape && content.Name.LocalName is "sp" or "cxnSp" or "grpSp");
             if (anchor.Name.LocalName == "absoluteAnchor")
             {
-                found.Add(new Drawing(name, kind, image, default, Pair(anchor, "pos", "x", "y"), null, default, Pair(anchor, "ext", "cx", "cy")) { IsAbsolute = true, Index = index, Description = description, ChartPart = chart, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+                found.Add(new Drawing(name, kind, image, default, Pair(anchor, "pos", "x", "y"), null, default, Pair(anchor, "ext", "cx", "cy")) { IsAbsolute = true, Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
             }
             else if (from is { } start)
             {
-                found.Add(new Drawing(name, kind, image, start, fromOffset, anchor.Name.LocalName == "twoCellAnchor" ? to : null, toOffset, Pair(anchor, "ext", "cx", "cy")) { Index = index, Description = description, ChartPart = chart, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+                found.Add(new Drawing(name, kind, image, start, fromOffset, anchor.Name.LocalName == "twoCellAnchor" ? to : null, toOffset, Pair(anchor, "ext", "cx", "cy")) { Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
             }
         }
         return found;

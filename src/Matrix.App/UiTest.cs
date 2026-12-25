@@ -22,7 +22,7 @@ namespace Matrix.App;
 
 /// <summary>
 /// The program tries itself out: real windows, the real toolbar and grid, files it writes itself. Pictures and a report
-/// go into the data folder. <c>--part a</c> (a to u) runs one part only, so the parts can run side by side.
+/// go into the data folder. <c>--part a</c> (a to z) runs one part only, so the parts can run side by side.
 /// A file named sample.xlsx or sample.xlsm in the data folder (written by the unit tests) is opened as well.
 /// </summary>
 internal sealed partial class UiTest(ShellHost host)
@@ -61,7 +61,7 @@ internal sealed partial class UiTest(ShellHost host)
             (_window.Width, _window.Height) = (1380, 880);
             await Settle(500);
             var args = Environment.GetCommandLineArgs();
-            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyd";
+            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyz1234d";
             if (part.Contains('a'))
             {
                 await Part("typing", Typing);
@@ -167,6 +167,26 @@ internal sealed partial class UiTest(ShellHost host)
             if (part.Contains('y'))
             {
                 await Part("final review", FinalReview);
+            }
+            if (part.Contains('z'))
+            {
+                await Part("passwords", Passwords);
+            }
+            if (part.Contains('1'))
+            {
+                await Part("old workbooks", OldFiles);
+            }
+            if (part.Contains('2'))
+            {
+                await Part("slicers", Slicers);
+            }
+            if (part.Contains('3'))
+            {
+                await Part("windows and classes of macros of Excel", ExcelForms);
+            }
+            if (part.Contains('4'))
+            {
+                await Part("windows of macros of Excel at work", ExcelWindows);
             }
             if (part.Contains('x'))
             {
@@ -1676,7 +1696,8 @@ internal sealed partial class UiTest(ShellHost host)
             Go("A20");
             Type("Új sor");
             Shell.SaveCommand.Execute(null);
-            for (var i = 0; i < 60 && Book.Book.History.IsDirty; i++)
+            // As long as Until waits: beside two dozen other windows three seconds were not always enough.
+            for (var i = 0; i < 180 && Book.Book.History.IsDirty; i++)
             {
                 if (Shell.HasDialog)
                 {

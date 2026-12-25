@@ -15,6 +15,18 @@ public sealed partial class ShellViewModel
     private bool _originalKept;
     private readonly HashSet<string> _agreed = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>What the document is saved with. It is held in memory only: never in the settings, a log or a message.</summary>
+    private string? _password;
+
+    /// <summary>What the file on the disk asks for now; another one than <see cref="_password"/> until the document is saved.</summary>
+    private string? _passwordOnDisk;
+
+    /// <summary>The document is saved with a password.</summary>
+    public bool IsProtected => _password is not null;
+
+    /// <summary>The password has been changed since the document was saved.</summary>
+    public bool IsPasswordNew => _password != _passwordOnDisk;
+
     public IDocument? Document { get; private set; }
 
     /// <summary>Null until the document has been saved for the first time.</summary>
@@ -26,10 +38,11 @@ public sealed partial class ShellViewModel
 
     public bool IsDirty => Document?.History.IsDirty == true;
 
-    private void SetDocument(IDocument? document, string? path, FileStamp? stamp)
+    private void SetDocument(IDocument? document, string? path, FileStamp? stamp, string? password = null)
     {
         CloseDocument();
         Document = document;
+        _password = _passwordOnDisk = password;
         FilePath = path;
         _stamp = stamp;
         _originalKept = false;
@@ -77,6 +90,7 @@ public sealed partial class ShellViewModel
             old.Closed();
             Document = null;
             FilePath = null;
+            _password = _passwordOnDisk = null;
         }
     }
 
@@ -143,20 +157,40 @@ public sealed partial class ShellViewModel
             Back();
         }
         var target = Target();
-        target.SetDocument(module.Create(target, loaded.Content, path), path, loaded.Stamp);
+        target.SetDocument(module.Create(target, loaded.Content, path), path, loaded.Stamp, loaded.Password);
         Host.Settings.AddRecent(path);
     }
 
-    private async Task<(object Content, FileStamp Stamp)?> LoadAsync(IDocumentModule module, string file, string name)
+    /// <summary>A file that has been read. Not a record: those write out all they hold when they are made a text of.</summary>
+    private sealed class Loaded(object content, FileStamp stamp, string? password)
+    {
+        public object Content { get; } = content;
+
+        public FileStamp Stamp { get; } = stamp;
+
+        public string? Password { get; } = password;
+    }
+
+    private async Task<Loaded?> LoadAsync(IDocumentModule module, string file, string name)
     {
         try
         {
-            return await WhileBusyAsync(Loc.F("Open_Busy", Path.GetFileName(name)), () =>
+            var busy = Loc.F("Open_Busy", Path.GetFileName(name));
+            var (stamp, content, closed) = await WhileBusyAsync(busy, () =>
             {
                 var bytes = SafeFile.ReadAll(file);
                 // By the file itself: a recovery copy may be of another kind than the document it was made of.
-                return (module.Load(file, bytes), FileStamp.Of(file, bytes));
+                return ProtectedFile.IsOne(bytes) ? (FileStamp.Of(file, bytes), (object?)null, ProtectedFile.Read(bytes)) : (FileStamp.Of(file, bytes), module.Load(file, bytes), null);
             });
+            if (closed is null)
+            {
+                return new Loaded(content!, stamp, null);
+            }
+            if (await UnlockAsync(closed, busy, Path.GetFileName(name)) is not { } open)
+            {
+                return null;
+            }
+            return new Loaded(await WhileBusyAsync(busy, () => module.Load(file, open.Content)), stamp, open.Password);
         }
         catch (FileOpenException e)
         {
@@ -182,6 +216,69 @@ public sealed partial class ShellViewModel
         return null;
     }
 
+    /// <summary>Asks for the password until it is right; null when the user gives up. Without a password when nobody has chosen one for the file.</summary>
+    private async Task<(byte[] Content, string? Password)?> UnlockAsync(ProtectedFile file, string busy, string name)
+    {
+        if (await WhileBusyAsync(busy, () => file.OpenWithout()) is { } free)
+        {
+            return (free, null);
+        }
+        var typed = "";
+        string? wrong = null;
+        while (true)
+        {
+            (var answer, typed) = await AskAsync(new DialogQuestion(Loc.Get("Password_AskTitle"), Loc.F("Password_AskText", name), [Loc.Get("Menu_Open")], Loc.Get("Common_Cancel"), null) { Field = typed, IsSecret = true, Wrong = wrong });
+            if (answer != 0)
+            {
+                return null;
+            }
+            if (typed.Length == 0)
+            {
+                wrong = Loc.Get("Password_Empty");
+                continue;
+            }
+            try
+            {
+                var password = typed;
+                if (await WhileBusyAsync(Loc.Get("Password_Checking"), file.IsSlow, stop => file.Open(password, stop)) is { } content)
+                {
+                    return (content, password);
+                }
+                wrong = Loc.Get("Password_Wrong");
+            }
+            catch (OperationCanceledException)
+            {
+                wrong = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the document a password, another one, or none any more, and saves it: a password that is only meant protects nothing.
+    /// </summary>
+    public async Task SetPasswordAsync(string? password)
+    {
+        if (Document is not { } d)
+        {
+            return;
+        }
+        EndCopy();
+        _password = password;
+        // What was agreed to before was said about a document without a password.
+        _agreed.Clear();
+        d.History.MarkDirty();
+        // The recovery copy that is there may be one without a password.
+        Host.Recovery.Remove(_recoveryId);
+        _recoveredPosition = -1;
+        Home();
+        StateChanged();
+        if (!await SaveAsync())
+        {
+            KeepForRecovery(force: true);
+            ShowToast(Loc.Get(password is null ? "Password_LaterOff" : "Password_Later"));
+        }
+    }
+
     /// <summary>Opens work left over from a crash. It stays "unsaved", and its copy is kept until it is saved or thrown away.</summary>
     public async Task RecoverAsync(RecoveredWork work)
     {
@@ -192,7 +289,7 @@ public sealed partial class ShellViewModel
         }
         var target = Target();
         var original = work.OriginalPath is { } p && File.Exists(p) ? p : null;
-        target.SetDocument(module.Create(target, loaded.Content, original ?? work.Title + Path.GetExtension(work.File)), original, null);
+        target.SetDocument(module.Create(target, loaded.Content, original ?? work.Title + Path.GetExtension(work.File)), original, null, loaded.Password);
         target.Document!.History.MarkDirty();
         target._recoveryId = work.Id;
         target.KeepForRecovery(force: true);
@@ -212,13 +309,13 @@ public sealed partial class ShellViewModel
         {
             return await SaveAsAsync();
         }
-        if (!_agreed.Contains(path) && d.ConcernAbout(path, isOwnFile: true) is { } concern)
+        if (!_agreed.Contains(path))
         {
-            switch (await AskAsync(concern.Title, concern.Text, concern.Safer is { } safer ? [safer, concern.GoOn] : [concern.GoOn]))
+            switch (await AgreeAsync(d, path, isOwnFile: true))
             {
-                case 0 when concern.Safer is not null:
-                    return await SaveAsAsync(concern.SaferExtension ?? Path.GetExtension(path), asCopy: true);
-                case -1:
+                case (Agreement.Safer, var other):
+                    return await SaveAsAsync(other ?? Path.GetExtension(path), asCopy: true);
+                case (Agreement.No, _):
                     return false;
             }
             _agreed.Add(path);
@@ -234,6 +331,33 @@ public sealed partial class ShellViewModel
             }
         }
         return await WriteAsync(d, path);
+    }
+
+    private enum Agreement { Yes, Safer, No }
+
+    /// <summary>Everything the user has to know before this file is written, one after the other. With the kind of file the safer way uses.</summary>
+    private async Task<(Agreement, string? Safer)> AgreeAsync(IDocument d, string path, bool isOwnFile)
+    {
+        List<SaveConcern> all = [.. _password is not null && !CanProtect(d, path) ? (SaveConcern[])[NoPasswordThere(d, path)] : [], .. d.ConcernsAbout(path, isOwnFile)];
+        foreach (var concern in all)
+        {
+            switch (await AskAsync(concern.Title, concern.Text, concern.Safer is { } safer ? [safer, concern.GoOn] : [concern.GoOn]))
+            {
+                case 0 when concern.Safer is not null:
+                    return (Agreement.Safer, concern.SaferExtension);
+                case -1:
+                    return (Agreement.No, null);
+            }
+        }
+        return (Agreement.Yes, null);
+    }
+
+    private static bool CanProtect(IDocument d, string path) => d.Module.SaveTypes.Any(t => t.CanProtect && string.Equals(t.Extension, Path.GetExtension(path), StringComparison.OrdinalIgnoreCase));
+
+    private static SaveConcern NoPasswordThere(IDocument d, string path)
+    {
+        var better = d.Module.SaveTypes.FirstOrDefault(t => t.CanProtect);
+        return new SaveConcern(Loc.Get("Password_LostTitle"), Loc.F("Password_LostText", Path.GetFileName(path)), Loc.Get("Password_LostGo"), better is null ? null : Loc.F("Password_LostSafer", better.Extension.TrimStart('.')), better?.Extension);
     }
 
     private static bool CanWrite(IDocument d, string path) => d.Module.SaveTypes.Any(t => string.Equals(t.Extension, Path.GetExtension(path), StringComparison.OrdinalIgnoreCase));
@@ -266,18 +390,15 @@ public sealed partial class ShellViewModel
                 await TellAsync(Loc.Get("Save_Failed"), Loc.F("Save_OpenElsewhere", Path.GetFileName(path)));
                 continue;
             }
-            if (d.ConcernAbout(path, isOwnFile: string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase)) is { } concern)
+            switch (await AgreeAsync(d, path, isOwnFile: string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase)))
             {
-                switch (await AskAsync(concern.Title, concern.Text, concern.Safer is { } safer ? [safer, concern.GoOn] : [concern.GoOn]))
-                {
-                    case 0 when concern.Safer is not null:
-                        extension = concern.SaferExtension ?? extension;
-                        index = Math.Max(0, types.ToList().FindIndex(t => t.Extension == extension));
-                        name = Path.GetFileNameWithoutExtension(path);
-                        continue;
-                    case -1:
-                        return false;
-                }
+                case (Agreement.Safer, var better):
+                    extension = better ?? extension;
+                    index = Math.Max(0, types.ToList().FindIndex(t => t.Extension == extension));
+                    name = Path.GetFileNameWithoutExtension(path);
+                    continue;
+                case (Agreement.No, _):
+                    return false;
             }
             _agreed.Add(path);
             if (!await WriteAsync(d, path))
@@ -298,19 +419,30 @@ public sealed partial class ShellViewModel
         {
             var isOwn = string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase);
             var keep = Host.Settings.Current.KeepOriginals && !(isOwn && _originalKept) && File.Exists(path);
+            var password = CanProtect(d, path) ? _password : null;
             _stamp = await WhileBusyAsync(Loc.F("Save_Busy", Path.GetFileName(path)), () =>
             {
                 var bytes = d.Write(path);
                 d.Verify(path, bytes);
+                if (password is not null)
+                {
+                    var plain = bytes;
+                    bytes = ProtectedFile.Make(plain, password);
+                    if (ProtectedFile.Read(bytes).Open(password)?.AsSpan().SequenceEqual(plain) != true)
+                    {
+                        throw new SaveCheckException("the protected file does not open");
+                    }
+                }
                 if (keep)
                 {
-                    SafeFile.KeepOriginal(path, Host.Paths.BackupDir);
+                    SafeFile.KeepOriginal(path, Host.Paths.BackupDir, password: password);
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 return SafeFile.Write(path, bytes, written => { if (!written.AsSpan().SequenceEqual(bytes)) { throw new SaveCheckException("the disk returned something else"); } });
             });
             FilePath = path;
             _originalKept = true;
+            _passwordOnDisk = password;
             d.History.MarkSaved();
             d.Saved(path);
             EndCopy();
@@ -318,7 +450,7 @@ public sealed partial class ShellViewModel
             _recoveredPosition = -1;
             Host.Settings.AddRecent(path);
             StateChanged();
-            ShowToast(Loc.F("Save_Done", Path.GetFileName(path)));
+            ShowToast(Loc.F(password is null ? "Save_Done" : "Save_DoneProtected", Path.GetFileName(path)));
             return true;
         }
         catch (UnauthorizedAccessException)

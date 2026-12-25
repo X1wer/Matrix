@@ -12,11 +12,22 @@ namespace Matrix.Sheets.Editing;
 /// An older rule and its newer description (see <see cref="FormatRule"/>) stand at two places with the same areas, so
 /// whatever happens to areas is done to both in the same way.
 /// </summary>
-internal sealed class RuleEdit(Workbook book, Sheet sheet)
+internal sealed class RuleEdit
 {
-    private readonly XElement _xml = new(sheet.Xml);
+    private readonly Workbook book;
+    private readonly Sheet sheet;
+    private readonly XElement _xml;
     private bool _changed;
     private bool _renumber;
+
+    /// <summary>The rules that belong to pivot tables, with the numbers by which these know them.</summary>
+    private readonly List<(XElement Rule, int Number)> _ofPivots;
+
+    public RuleEdit(Workbook book, Sheet sheet)
+    {
+        (this.book, this.sheet, _xml) = (book, sheet, new XElement(sheet.Xml));
+        _ofPivots = sheet.Pivots.IsEmpty ? [] : [.. Pivots.PivotColours.RulesOf(_xml, book.Styles).Select(r => (r.Xml, r.Priority))];
+    }
 
     /// <summary>Whether any rule of a sheet covers a part of an area.</summary>
     public static bool Concerns(XElement xml, Area area) => FormatRule.Containers(xml).Any(c => FormatRule.AreasOf(c).Exists(a => a.Overlaps(area)));
@@ -46,6 +57,102 @@ internal sealed class RuleEdit(Workbook book, Sheet sheet)
             }
         }
         book.SetXml(sheet, _xml);
+        TellPivots();
+    }
+
+    // ---- Rules of pivot tables ----
+
+    /// <summary>A pivot table knows its rules by their numbers: when these change, so does what it says of them.</summary>
+    private void TellPivots()
+    {
+        var now = _ofPivots.Select(p => (p.Number, Now: p.Rule.Parent?.Parent is null || !Pivots.PivotSetup.Flag(p.Rule.Parent, "pivot", false) ? null : (int?)p.Rule.Attribute("priority"))).Where(p => p.Now != p.Number).ToList();
+        if (now.Count == 0)
+        {
+            return;
+        }
+        var numbers = now.GroupBy(p => p.Number).ToDictionary(g => g.Key, g => g.First().Now);
+        var package = book.Package!.Clone();
+        var any = false;
+        foreach (var table in sheet.Pivots.All)
+        {
+            var xml = new XElement(table.Xml);
+            var formats = xml.Elements().Where(e => e.Name.LocalName == "conditionalFormats").Elements().ToList();
+            var own = formats.Where(f => Pivots.PivotSetup.Number(f, "priority") is { } n && numbers.ContainsKey(n)).ToList();
+            foreach (var f in own)
+            {
+                var list = f.Parent!;
+                if (numbers[Pivots.PivotSetup.Number(f, "priority")!.Value] is { } number)
+                {
+                    f.SetAttributeValue("priority", number);
+                    continue;
+                }
+                f.Remove();
+                list.SetAttributeValue("count", list.Elements().Count());
+                if (!list.HasElements)
+                {
+                    list.Remove();
+                }
+            }
+            if (own.Count > 0)
+            {
+                package.Set(table.Part, xml);
+                any = true;
+            }
+        }
+        if (any)
+        {
+            book.SetPackage(package);
+        }
+    }
+
+    /// <summary>Other cells for a rule of a pivot table; without any it goes.</summary>
+    public void SetPivotAreas(int number, List<Area> areas)
+    {
+        foreach (var rule in Pivots.PivotColours.RulesOf(_xml, book.Styles).Where(r => r.Priority == number))
+        {
+            foreach (var xml in new[] { rule.Xml, rule.Newer })
+            {
+                if (xml?.Parent is not { } container)
+                {
+                    continue;
+                }
+                if (container.Elements(xml.Name).Count() > 1)
+                {
+                    // Another rule for the same cells: from now on they may have different ones.
+                    var alone = new XElement(container);
+                    alone.Elements(xml.Name).Remove();
+                    container.AddAfterSelf(alone);
+                    xml.Remove();
+                    alone.AddFirst(xml);
+                    container = alone;
+                }
+                SetAreas(container, areas);
+            }
+        }
+        // They belong to the definition that is written beside this: it knows already.
+        _ofPivots.RemoveAll(p => p.Number == number);
+    }
+
+    /// <summary>What was coloured for a pivot table is coloured for the cells from now on, or not at all.</summary>
+    public void ForgetPivot(IEnumerable<int> numbers, bool keep)
+    {
+        var all = numbers.ToHashSet();
+        foreach (var rule in Pivots.PivotColours.RulesOf(_xml, book.Styles).Where(r => all.Contains(r.Priority)).ToList())
+        {
+            foreach (var container in new[] { rule.Xml.Parent, rule.Newer?.Parent }.OfType<XElement>())
+            {
+                _changed = true;
+                if (keep)
+                {
+                    container.SetAttributeValue("pivot", null);
+                }
+                else
+                {
+                    SetAreas(container, []);
+                }
+            }
+        }
+        _ofPivots.Clear();
     }
 
     // ---- Whole rules; "index" is a rule's place in SheetRules.All ----

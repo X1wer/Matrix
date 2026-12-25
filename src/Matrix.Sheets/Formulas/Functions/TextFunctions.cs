@@ -15,13 +15,13 @@ public static partial class FunctionTable
         const FunctionCategory T = FunctionCategory.Text;
         const int Many = 255;
 
-        FunctionBody left = (_, a) => I(a, 1, 1) is var n && n < 0 ? ErrorCode.Value : S(a, 0)[..Math.Min(n, S(a, 0).Length)];
-        FunctionBody right = (_, a) => I(a, 1, 1) is var n && n < 0 ? ErrorCode.Value : S(a, 0)[^Math.Min(n, S(a, 0).Length)..];
+        FunctionBody left = (_, a) => I(a, 1, 1) is var n && N(a, 1) < 0 ? ErrorCode.Value : S(a, 0)[..Math.Min(n, S(a, 0).Length)];
+        FunctionBody right = (_, a) => I(a, 1, 1) is var n && N(a, 1) < 0 ? ErrorCode.Value : S(a, 0)[^Math.Min(n, S(a, 0).Length)..];
         FunctionBody mid = (_, a) =>
         {
             var s = S(a, 0);
             int from = I(a, 1) - 1, n = I(a, 2);
-            return from < 0 || n < 0 ? ErrorCode.Value : from >= s.Length ? "" : s.Substring(from, Math.Min(n, s.Length - from));
+            return from < 0 || N(a, 2) < 0 ? ErrorCode.Value : from >= s.Length ? "" : s.Substring(from, Math.Min(n, s.Length - from));
         };
         FunctionBody len = (_, a) => (double)S(a, 0).Length;
         FunctionBody replace = (_, a) =>
@@ -94,7 +94,7 @@ public static partial class FunctionTable
             }
             return s[..at] + now + s[(at + old.Length)..];
         });
-        Add("REPT", "SOKSZOR", 2, 2, "sn", T, (_, a) => I(a, 1) < 0 || (long)I(a, 1) * S(a, 0).Length > 32767 ? ErrorCode.Value : new StringBuilder().Insert(0, S(a, 0), I(a, 1)).ToString());
+        Add("REPT", "SOKSZOR", 2, 2, "sn", T, (_, a) => N(a, 1) < 0 || (long)I(a, 1) * S(a, 0).Length > 32767 ? ErrorCode.Value : new StringBuilder().Insert(0, S(a, 0), I(a, 1)).ToString());
         Add("EXACT", "AZONOS", 2, 2, "ss", T, (_, a) => string.Equals(S(a, 0), S(a, 1), StringComparison.Ordinal));
         Add("CONCATENATE", "ÖSSZEFŰZ", 1, Many, "s", T, (_, a) => string.Concat(a.Select((_, i) => S(a, i))));
         Add("CONCAT", "FŰZ", 1, Many, "r", T, (e, a) =>
@@ -113,7 +113,12 @@ public static partial class FunctionTable
         });
         Add("TEXTJOIN", "SZÖVEGÖSSZEFŰZÉS", 3, Many, "rb|r", T, (e, a) =>
         {
-            var separators = e.ToArray(a[0]).Data.Select(v => e.ToText(v).Text).ToArray();
+            var between = e.ToArray(a[0]).Data;
+            if (Array.Find(between, v => v.IsError) is { IsError: true } bad)
+            {
+                return bad;
+            }
+            var separators = between.Select(v => e.ToText(v).Text).ToArray();
             var skip = B(a, 1, true);
             var sb = new StringBuilder();
             var n = 0;
@@ -136,6 +141,10 @@ public static partial class FunctionTable
         });
         Add("TEXTSPLIT", "SZÖVEGFELOSZTÁS", 2, 6, "sssbnv", T, (e, a) =>
         {
+            if (I(a, 4) is not (0 or 1))
+            {
+                return ErrorCode.Value;
+            }
             var how = I(a, 4) == 1 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             string[] Pieces(string s, string by) => by.Length == 0 ? [s] : Regex.Split(s, Regex.Escape(by), how == StringComparison.OrdinalIgnoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
             var rows = (Has(a, 2) ? Pieces(S(a, 0), S(a, 2)) : [S(a, 0)]).Select(r => Has(a, 1) ? Pieces(r, S(a, 1)) : [r]).ToList();
@@ -165,7 +174,7 @@ public static partial class FunctionTable
         Add("CODE", "KÓD", 1, 1, "s", T, (e, a) => S(a, 0).Length == 0 ? ErrorCode.Value : (double)Ansi(e).GetBytes(S(a, 0)[..1])[0]);
         Add("UNICHAR", "UNIKARAKTER", 1, 1, "n", T, (_, a) => I(a, 0) is < 1 or > 0x10FFFF or (>= 0xD800 and < 0xE000) ? ErrorCode.Value : char.ConvertFromUtf32(I(a, 0)));
         Add("UNICODE", "UNICODE", 1, 1, "s", T, (_, a) => S(a, 0).Length == 0 ? ErrorCode.Value : (double)Rune.GetRuneAt(S(a, 0), 0).Value);
-        Add("T", "T", 1, 1, "r", T, (e, a) => e.One(a[0]) is var v && v.IsText || v.IsError ? v : "");
+        Add("T", "T", 1, 1, "v", T, (_, a) => a[0].Single is var v && v.IsText || v.IsError ? v : "");
         Add("VALUE", "ÉRTÉK", 1, 1, "v", T, (e, a) => a[0].Single.IsBool ? ErrorCode.Value : e.ToNumber(a[0].Single));
         Add("NUMBERVALUE", "SZÁMÉRTÉK", 1, 3, "sss", T, (e, a) =>
         {
@@ -186,27 +195,41 @@ public static partial class FunctionTable
                 v = n;
             }
             var code = LocalFormat.ToFile(S(a, 1), e.Culture);
-            return code.Length == 0 ? "" : v.IsBool ? e.ToText(v) : NumberFormat.For(code).Format(v.IsEmpty ? 0.0 : v, e.Culture, e.Book.Date1904).Text;
+            return code.Length == 0 ? v.IsText ? v : "" : v.IsBool ? e.ToText(v) : NumberFormat.For(code).Format(v.IsEmpty ? 0.0 : v, e.Culture, e.Book.Date1904).Text;
         });
         Add("FIXED", "FIX", 1, 3, "nnb", T, (e, a) =>
         {
             var d = I(a, 1, 2);
+            if (d > MostDecimals)
+            {
+                return ErrorCode.Value;
+            }
             var x = Round(N(a, 0), d, MidpointRounding.AwayFromZero);
-            return NumberFormat.For((B(a, 2, false) ? "0" : "#,##0") + (d > 0 ? "." + new string('0', Math.Min(d, 30)) : "")).Format(x, e.Culture).Text;
+            return NumberFormat.For((B(a, 2, false) ? "0" : "#,##0") + (d > 0 ? "." + new string('0', d) : "")).Format(x, e.Culture).Text;
         });
         Add("DOLLAR", "FORINT", 1, 2, "nn", T, (e, a) =>
         {
             var d = I(a, 1, 2);
+            if (d > MostDecimals)
+            {
+                return ErrorCode.Value;
+            }
             var x = Round(N(a, 0), d, MidpointRounding.AwayFromZero);
-            var digits = "#,##0" + (d > 0 ? "." + new string('0', Math.Min(d, 30)) : "");
+            var digits = "#,##0" + (d > 0 ? "." + new string('0', d) : "");
             return NumberFormat.For(e.Culture.TwoLetterISOLanguageName == "hu" ? digits + "\\ \"Ft\"" : $"\"$\"{digits};(\"$\"{digits})").Format(x, e.Culture).Text;
         });
-        Add("VALUETOTEXT", "ÉRTÉK.SZÖVEGGÉ", 1, 2, "!vn", T, (e, a) => Shown(e, a[0].Single, I(a, 1) == 1));
+        Add("VALUETOTEXT", "ÉRTÉK.SZÖVEGGÉ", 1, 2, "!vn", T, (e, a) => I(a, 1) is not (0 or 1) ? ErrorCode.Value : Shown(e, a[0].Single, I(a, 1) == 1));
         Add("ARRAYTOTEXT", "TÖMB.SZÖVEGGÉ", 1, 2, "an", T, (e, a) =>
         {
             var x = e.ToArray(a[0]);
+            if (I(a, 1) is not (0 or 1))
+            {
+                return ErrorCode.Value;
+            }
             var strict = I(a, 1) == 1;
-            var text = string.Join(strict ? ";" : ", ", RowsOf(x).Select(r => string.Join(strict ? "," : ", ", r.Select(v => Shown(e, v, strict)))));
+            // With the signs of the user's language: {1,5\2;3\4} in Hungarian.
+            var signs = FormulaSyntax.For(e.Culture.TwoLetterISOLanguageName);
+            var text = string.Join(strict ? signs.ArrayRow.ToString() : signs.Argument + " ", RowsOf(x).Select(r => string.Join(strict ? signs.ArrayColumn.ToString() : signs.Argument + " ", r.Select(v => Shown(e, v, strict)))));
             return strict ? "{" + text + "}" : text;
         });
         Add("ENCODEURL", "URL.KÓDOL", 1, 1, "s", T, (_, a) => Uri.EscapeDataString(S(a, 0)));
@@ -293,6 +316,9 @@ public static partial class FunctionTable
         return Encoding.GetEncoding(e.Culture.TextInfo.ANSICodePage is > 0 and var page ? page : 1252);
     }
 
+    /// <summary>So many decimals FIXED and DOLLAR write at most.</summary>
+    private const int MostDecimals = 127;
+
     private static string Shown(Eval e, CellValue v, bool strict) => v.IsText && strict ? "\"" + v.Text.Replace("\"", "\"\"") + "\"" : v.IsError ? Errors.Name(v.Error, e.Culture.TwoLetterISOLanguageName == "hu") : e.ToText(v).Text;
 
     private static Val Around(Val[] a, bool before)
@@ -300,7 +326,7 @@ public static partial class FunctionTable
         string s = S(a, 0), mark = S(a, 1);
         var which = I(a, 2, 1);
         var how = I(a, 3) == 1 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (which == 0)
+        if (which == 0 || I(a, 3) is not (0 or 1) || I(a, 4) is not (0 or 1))
         {
             return ErrorCode.Value;
         }

@@ -11,9 +11,9 @@ namespace Matrix.Sheets.UI.Grid;
 /// <summary>Mouse and keyboard on the sheet.</summary>
 public sealed partial class SheetGrid
 {
-    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Outline }
+    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Outline, Fold }
 
-    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button }
+    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button, Slice }
 
     private sealed class DragState(Drag kind)
     {
@@ -92,6 +92,10 @@ public sealed partial class SheetGrid
                 return (Zone.Filter, row, col);
             }
         }
+        if (_vm!.PivotFoldAt(row, col) is not null && FilterButton(_rows.Find(x => x.Index == row), _cols.Find(x => x.Index == col)).Contains(p))
+        {
+            return (Zone.Fold, row, col);
+        }
         return (Zone.Cell, row, col);
     }
 
@@ -137,7 +141,7 @@ public sealed partial class SheetGrid
             _editor.OpenChoices();
             return;
         }
-        if (_editor.Session is not null && zone is Zone.Cell or Zone.Handle or Zone.Filter && !right && _editor.CanPoint)
+        if (_editor.Session is not null && zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold && !right && _editor.CanPoint)
         {
             // A formula is being typed: a click puts the cell's address into it.
             _editor.PointTo(new CellPos(row, col), extend: shift);
@@ -151,9 +155,9 @@ public sealed partial class SheetGrid
         Focus();
         _tabStart = null;
         Hover(null);
-        if (zone is Zone.Cell or Zone.Handle or Zone.Filter)
+        if (zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold)
         {
-            if (PressPicture(p, right, clicks))
+            if (PressPicture(p, right, clicks, keys))
             {
                 return;
             }
@@ -164,7 +168,7 @@ public sealed partial class SheetGrid
         }
         if (right)
         {
-            if (zone is Zone.Cell or Zone.Handle or Zone.Filter && !Place.Areas.Any(a => a.Contains(row, col)))
+            if (zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold && !Place.Areas.Any(a => a.Contains(row, col)))
             {
                 Place.Go(row, col);
             }
@@ -228,6 +232,11 @@ public sealed partial class SheetGrid
                 Place.Go(row, col);
                 _vm!.ShowFilter(row, col);
                 break;
+            case Zone.Fold:
+            case Zone.Cell when clicks == 2 && _vm!.PivotFoldAt(row, col) is not null:
+                Place.Go(row, col);
+                _vm!.FoldPivot(row, col);
+                break;
             case Zone.Handle:
                 _drag = new DragState(Drag.Fill);
                 break;
@@ -275,12 +284,13 @@ public sealed partial class SheetGrid
         {
             var (zone, row, col) = Hit(p);
             var handle = HandleAt(p);
-            var picture = handle >= 0 || zone is Zone.Cell or Zone.Handle or Zone.Filter && PictureAt(p) is not null;
+            var picture = handle >= 0 || zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold && PictureAt(p) is not null;
             Hover(zone == Zone.Cell && !picture && _editor.Session is null ? new CellPos(row, col) : null, picture && handle < 0 ? p : null);
             Cursor = zone switch
             {
                 _ when handle >= 0 => handle % 2 == 0 ? Cursors.SizeNWSE : Cursors.SizeNESW,
                 _ when _pointed is { OnButton: true } => Cursors.Hand,
+                _ when picture && SliceAt(p) is not null => Cursors.Hand,
                 _ when picture && PictureAt(p) is { Picture: { IsButton: true } button } && !IsChosen(button) => Cursors.Hand,
                 _ when picture => Cursors.SizeAll,
                 Zone.Cell when Keyboard.Modifiers == ModifierKeys.Control && _vm.Editor.LinkAt(Sheet, new CellPos(row, col)) is not null => Cursors.Hand,
@@ -363,6 +373,9 @@ public sealed partial class SheetGrid
             case Drag.Button:
                 DragButton(p);
                 break;
+            case Drag.Slice:
+                DragSlice(p);
+                break;
             case Drag.Picture or Drag.PictureSize:
                 DragPicture(p, d.Kind == Drag.PictureSize);
                 break;
@@ -424,6 +437,9 @@ public sealed partial class SheetGrid
                 DragButton(p);
                 DropButton();
                 break;
+            case Drag.Slice:
+                DropSlice();
+                break;
             case Drag.Picture or Drag.PictureSize:
                 DropPicture(d.Kind == Drag.PictureSize);
                 break;
@@ -443,6 +459,7 @@ public sealed partial class SheetGrid
             _resizeLine = null;
             _scrollTimer.Stop();
             LoseButton();
+            LoseSlice();
             RedrawOverlay();
         }
     }
@@ -463,7 +480,7 @@ public sealed partial class SheetGrid
         {
             ScrollTo(Place.Top, Math.Max(_frozenCols, Place.Left - (steps * 2)));
         }
-        else
+        else if (!TurnSlicer(e.GetPosition(this), -steps))
         {
             ScrollRows(-steps * 3);
         }
@@ -543,6 +560,12 @@ public sealed partial class SheetGrid
                 case Key.Down when vm.HasChoices: _editor.OpenChoices(); return true;
                 case Key.OemPlus: vm.SumCommand.Execute(null); return true;
                 case Key.F1: vm.NewChartCommand.Execute(null); return true;
+                case Key.Left or Key.Right when shift && vm.PivotFoldAt(Place.Active.Row, Place.Active.Col) is { } fold:
+                    if (fold.Folded == (key == Key.Right))
+                    {
+                        vm.PivotFoldCommand.Execute(null);
+                    }
+                    return true;
                 case Key.Right when shift: vm.GroupCommand.Execute(null); return true;
                 case Key.Left when shift: vm.UngroupCommand.Execute(null); return true;
             }

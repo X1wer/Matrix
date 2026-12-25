@@ -23,6 +23,11 @@ internal static class PivotEntries
         if (group is null)
         {
             used = column.Used();
+            foreach (var e in old.Where(e => e.Calculated))
+            {
+                // No row has it, but it is worked out from others.
+                used[e.Item] = true;
+            }
             all = [.. Enumerable.Range(0, column.Items.Count).Where(i => used[i])];
             var values = NamedOrder([.. column.Items.Select(i => i.Value)], order, culture);
             by = Comparer<int>.Create((x, y) => values.Compare(column.Items[x].Value, column.Items[y].Value));
@@ -31,32 +36,51 @@ internal static class PivotEntries
                 numbers[i] = old[i].Item;
             }
         }
+        else if (group.ByHand)
+        {
+            // Groups keep their numbers; those of new items follow them.
+            used = new bool[group.Items.Count];
+            var items = column.Used();
+            for (var i = 0; i < items.Length; i++)
+            {
+                used[group.Parts![i]] |= items[i];
+            }
+            all = [.. Enumerable.Range(0, group.Items.Count).Where(i => used[i])];
+            by = Comparer<int>.Create((x, y) => order.Compare(group.Items[x].Value, group.Items[y].Value));
+            for (var i = 0; i < old.Count; i++)
+            {
+                numbers[i] = old[i].Item;
+            }
+        }
         else
         {
-            all = [.. Enumerable.Range(0, group.Captions.Count)];
+            all = [.. Enumerable.Range(0, group.Items.Count)];
             by = Comparer<int>.Default;
+            var names = field.Group is null ? null : group.Items.Select((n, i) => (n, i)).Skip(1).SkipLast(1).ToDictionary(p => p.n, p => p.i);
             for (var i = 0; i < old.Count; i++)
             {
                 var item = old[i].Item;
                 // The first and the last one are for the days before and after; the years between may be others now.
-                numbers[i] = field.Group is not { } before ? item : item == 0 ? 0 : item == before.Captions.Count - 1 ? group.Captions.Count - 1
-                    : group.Captions.Skip(1).SkipLast(1).ToList().IndexOf(before.Captions[item]) + 1 is var at and > 0 ? at : -1;
+                numbers[i] = field.Group is not { } before ? item : item == 0 ? 0 : item == before.Items.Count - 1 ? group.Items.Count - 1 : names!.GetValueOrDefault(before.Items[item], -1);
             }
         }
         var entries = new List<PivotEntry>();
+        var chosen = field.HidesNew && old.Any(e => e.Hidden);
         for (var i = 0; i < old.Count; i++)
         {
             if (numbers[i] >= 0)
             {
-                entries.Add(old[i] with { Item = numbers[i], Missing = used is not null && !used[numbers[i]] });
+                // One that goes while only chosen ones are shown would be a new one like any other, should it come back.
+                var gone = used is not null && !used[numbers[i]];
+                entries.Add(old[i] with { Item = numbers[i], Missing = gone, Hidden = old[i].Hidden || gone && chosen });
             }
         }
         var known = entries.Select(e => e.Item).ToHashSet();
         var rises = InOrder(entries, by, 1);
-        var falls = !rises && field.Order == PivotOrder.Descending && field.ByValue is null && InOrder(entries, by, -1);
+        var falls = !rises && field.Order == PivotOrder.Descending && field.Sort is null && InOrder(entries, by, -1);
         if (entries.Count == 0)
         {
-            falls = field.Order == PivotOrder.Descending && field.ByValue is null;
+            falls = field.Order == PivotOrder.Descending && field.Sort is null;
             rises = !falls;
         }
         var hide = field.HidesNew && entries.Any(e => e.Hidden);

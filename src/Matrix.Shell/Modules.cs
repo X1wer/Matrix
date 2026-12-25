@@ -7,7 +7,10 @@ using Matrix.Common.Files;
 namespace Matrix.Shell;
 
 /// <summary>A kind of file a module can write: ".xlsx" and the key of its name.</summary>
-public sealed record FileType(string Extension, string NameKey);
+/// <param name="Extension">With the dot, in lower case.</param>
+/// <param name="NameKey">What it is called.</param>
+/// <param name="CanProtect">Other programs know such a file with a password, too.</param>
+public sealed record FileType(string Extension, string NameKey, bool CanProtect = false);
 
 /// <summary>A document that is ready to be filled in: its id, its sign, and the keys of its name and of what it is for.</summary>
 public sealed record DocumentTemplate(string Id, string Glyph, string NameKey, string TextKey);
@@ -77,8 +80,8 @@ public interface IDocument
     /// <summary>Finishes typing in progress; false when what was typed cannot be accepted (the view says why).</summary>
     bool EndEditing();
 
-    /// <summary>What the user has to know before the document is written to this file.</summary>
-    SaveConcern? ConcernAbout(string path, bool isOwnFile);
+    /// <summary>What the user has to know before the document is written to this file, one after the other.</summary>
+    IEnumerable<SaveConcern> ConcernsAbout(string path, bool isOwnFile);
 
     byte[] Write(string path);
 

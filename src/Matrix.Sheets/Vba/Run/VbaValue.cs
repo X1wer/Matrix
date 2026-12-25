@@ -6,7 +6,7 @@ using Matrix.Sheets.Model;
 namespace Matrix.Sheets.Vba.Run;
 
 /// <summary>What a variable can be made for.</summary>
-internal enum VbaType : byte { Variant, Boolean, Byte, Integer, Long, LongLong, Single, Double, Currency, Decimal, Date, String, Object }
+internal enum VbaType : byte { Variant, Boolean, Byte, Integer, Long, LongLong, Single, Double, Currency, Decimal, Date, String, Object, Record }
 
 // A value of a macro is what the types of .NET give: null (nothing in it), bool, byte, short, int, long, float, double, decimal, string,
 // and what they do not have.
@@ -82,17 +82,19 @@ internal abstract class VbaObject
 }
 
 /// <summary>A place for a value: a variable, or something that is changed like one.</summary>
-internal class VbaBox(VbaType type = VbaType.Variant, string? className = null)
+internal class VbaBox(VbaKind kind)
 {
-    private object? _value = VbaConvert.Default(type);
+    private object? _value;
 
-    public VbaType Type { get; } = type;
+    public VbaKind Kind { get; } = kind;
 
-    /// <summary>For things: which ones, when it was said.</summary>
-    public string? ClassName { get; } = className;
+    public VbaType Type => Kind.Type;
 
-    /// <summary>It is an array with places of this type.</summary>
+    /// <summary>It is an array with places of this kind.</summary>
     public bool IsArray { get; init; }
+
+    /// <summary>"As New": whenever there is nothing in it, a new one of these is made.</summary>
+    public VbaClass? NewOf { get; init; }
 
     /// <summary>The value, already of the right type.</summary>
     public virtual object? Value
@@ -103,12 +105,22 @@ internal class VbaBox(VbaType type = VbaType.Variant, string? className = null)
 }
 
 /// <summary>A place in an array that a procedure was given to change.</summary>
-internal sealed class VbaElementBox(VbaArray array, int at) : VbaBox(array.Type, array.ClassName)
+internal sealed class VbaElementBox(VbaArray array, int at) : VbaBox(array.Kind)
 {
+    public VbaArray Array => array;
+
     public override object? Value
     {
-        get => array.At(at);
-        set => array.Put(at, value);
+        // While it is held, the array may have become smaller.
+        get => at < array.Data.Length ? array.At(at) : throw new VbaError(9);
+        set
+        {
+            if (at >= array.Data.Length)
+            {
+                throw new VbaError(9);
+            }
+            array.Put(at, value);
+        }
     }
 }
 
@@ -121,23 +133,27 @@ internal sealed class VbaArray
     /// <summary>So many arrays can be inside of each other.</summary>
     private const int MostDeep = 60;
 
-    public VbaArray(VbaType type, (int Low, int High)[] bounds, string? className = null, bool isFixed = false)
+    public VbaArray(VbaKind kind, (int Low, int High)[] bounds, bool isFixed = false)
     {
-        (Type, Bounds, ClassName, IsFixed) = (type, bounds, className, isFixed);
+        (Kind, Bounds, IsFixed) = (kind, bounds, isFixed);
         Data = new object?[Count(bounds)];
     }
 
     private VbaArray(VbaArray other, object?[] data, bool isFixed)
     {
-        (Type, Bounds, ClassName, Data, IsFixed, _depth) = (other.Type, other.Bounds, other.ClassName, data, isFixed, other._depth);
+        (Kind, Bounds, Data, IsFixed, _depth) = (other.Kind, other.Bounds, data, isFixed, other._depth);
+        MayHold = other.MayHold;
     }
 
     /// <summary>How many arrays are inside of each other here, at the most.</summary>
     private int _depth = 1;
 
-    public VbaType Type { get; }
+    public VbaKind Kind { get; }
 
-    public string? ClassName { get; }
+    public VbaType Type => Kind.Type;
+
+    /// <summary>There may be things in it, or arrays; in one with the values of many cells there are none, and nobody has to look.</summary>
+    public bool MayHold { get; private set; }
 
     /// <summary>From and to, for each of its dimensions; none before the first "ReDim".</summary>
     public (int Low, int High)[] Bounds { get; private set; }
@@ -172,11 +188,19 @@ internal sealed class VbaArray
         return n;
     }
 
-    public object? At(int index) => Data[index] ?? VbaConvert.Default(Type);
+    /// <summary>What is in a place. Several values under one name are made there when they are asked for: what is put into them has to stay.</summary>
+    public object? At(int index) => Data[index] ?? (Type == VbaType.Record ? Made(index) : Kind.Empty());
+
+    private object? Made(int index)
+    {
+        Put(index, Kind.Empty());
+        return Data[index];
+    }
 
     /// <summary>Puts something of the right type into a place; an array among them has to be a copy of its own.</summary>
     public void Put(int index, object? value)
     {
+        MayHold |= value is VbaObject or VbaArray or VbaRecord;
         if (value is VbaArray inner)
         {
             _depth = inner._depth < MostDeep ? Math.Max(_depth, inner._depth + 1) : throw new VbaError(7);
@@ -211,12 +235,9 @@ internal sealed class VbaArray
         // Two arrays in each of two, and so on: even small ones become very many.
         WorkGuard.Tick(16 + Data.Length / 16);
         var data = (object?[])Data.Clone();
-        for (var i = 0; _depth > 1 && i < data.Length; i++)
+        for (var i = 0; (_depth > 1 || Type == VbaType.Record) && i < data.Length; i++)
         {
-            if (data[i] is VbaArray inner)
-            {
-                data[i] = inner.Clone();
-            }
+            data[i] = data[i] switch { VbaArray inner => inner.Clone(), VbaRecord r => r.Clone(), var other => other };
         }
         return new VbaArray(this, data, isFixed);
     }
@@ -224,9 +245,10 @@ internal sealed class VbaArray
     /// <summary>Takes over what is in another one of the same shape; the places stay the same ones.</summary>
     public void Fill(VbaArray other, VbaConvert convert)
     {
+        MayHold |= other.MayHold;
         for (var i = 0; i < Data.Length; i++)
         {
-            Data[i] = convert.To(other.At(i), Type);
+            Data[i] = other.At(i) switch { VbaRecord r => r.Clone(), var one => Kind.Fit(convert, one) };
         }
     }
 

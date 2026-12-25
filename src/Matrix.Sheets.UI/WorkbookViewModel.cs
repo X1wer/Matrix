@@ -23,6 +23,9 @@ namespace Matrix.Sheets.UI;
 /// <summary>A drawing ready to be shown; without a picture or a chart that can be drawn only its place and name are.</summary>
 public sealed record PictureInfo(Drawing Drawing, ImageSource? Image, ChartInfo? Chart = null)
 {
+    /// <summary>The slicer or the timeline whose window it is.</summary>
+    public SlicerView? Slicer { get; init; }
+
     /// <summary>It starts something when it is pressed: a recording of this program, or a macro of Excel.</summary>
     public bool IsButton => Drawing.Button is not null || Drawing.Macro is not null;
 
@@ -34,10 +37,10 @@ public sealed record PictureInfo(Drawing Drawing, ImageSource? Image, ChartInfo?
     public DrawingKind Kind => Drawing.Kind;
 
     /// <summary>What it is called in lists: a chart by its title, which says more than "Chart 3".</summary>
-    public string Label => Chart?.Name is { Length: > 0 } title ? title : IsButton && ButtonText.Length > 0 ? ButtonText : Name.Length > 0 ? Name : KindText;
+    public string Label => Chart?.Name is { Length: > 0 } title ? title : Slicer is not null ? Slicer.Slicer.Caption : IsButton && ButtonText.Length > 0 ? ButtonText : Name.Length > 0 ? Name : KindText;
 
     /// <summary>"Picture", "chart"…</summary>
-    public string KindText => Loc.Get("Grid_Kind_" + (IsButton ? "Button" : Kind.ToString()));
+    public string KindText => Loc.Get("Grid_Kind_" + (IsButton ? "Button" : Slicer is { Slicer.IsTimeline: true } ? "Timeline" : Kind.ToString()));
 }
 
 /// <summary>A tab at the bottom of the window.</summary>
@@ -75,6 +78,8 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         MakeCommands();
         MakeListCommands();
         MakePivotCommands();
+        MakeSlicerCommands();
+        Editor.Layout = new ScreenLayout(() => SheetView.Grid.Texts);
         MakeMacroCommands();
         book.Changed += OnBookChanged;
         Loc.Instance.PropertyChanged += OnLanguage;
@@ -353,6 +358,10 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         {
             text += ", " + Loc.Get("Cell_Filter");
         }
+        if (PivotFoldAt(row, col) is { } group)
+        {
+            text += ", " + Loc.Get(group.Folded ? "Cell_PivotFolded" : "Cell_PivotOpen");
+        }
         if (_sheet.Checks.At(row, col) is { } check)
         {
             text += string.Concat(((string[])[check.HasArrow ? Loc.Get("Cell_Choices") : "", check.PromptTitle, check.Prompt]).Where(t => t.Length > 0).Select(t => ", " + t));
@@ -542,6 +551,14 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         if (Vba?.Verdict == VbaVerdict.Alarm)
         {
             parts.Add(Loc.Get("Vba_NoticeAlarm"));
+        }
+        if (Book.IsOld)
+        {
+            parts.Add(Loc.Get(Book.IsBinary ? "Notice_Binary" : "Notice_Old"));
+            if (Book.Lost.Count > 0)
+            {
+                parts.Add(Loc.F("Notice_OldLost", LostText()));
+            }
         }
         if (kept.Count > 0)
         {
@@ -754,7 +771,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             }
         }
         Problem = Explain(wrong!) + " " + Loc.Get("Typing_Escape");
-        wrongAt = wrong!.Function is null ? wrong.Position + 1 : null;
+        wrongAt = wrong!.Function is null && wrong.Key is null ? wrong.Position + 1 : null;
         return false;
     }
 
@@ -806,6 +823,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     /// <summary>What is wrong with a formula, in words.</summary>
     internal string Explain(FormulaException wrong) => wrong.Function is { } f
         ? Loc.F(f.Min == f.Max ? "Typing_ArgumentsExactly" : f.Max > 200 ? "Typing_ArgumentsAtLeast" : "Typing_ArgumentsBetween", FunctionHelp.NameOf(f, Editor.Syntax.Hungarian), f.Min, f.Max)
+        : wrong.Key is { } key ? Loc.F(key, [.. wrong.Args.Select(a => a is FunctionInfo g ? FunctionHelp.NameOf(g, Editor.Syntax.Hungarian) : a)])
         : Loc.Get("Typing_Wrong");
 
     /// <summary>Typing has ended: back to the cell it began in (clicking may have led to another sheet).</summary>
@@ -827,7 +845,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         if (!_pictures.TryGetValue(sheet, out var known) || known.Package != Book.Package)
         {
             var old = known.List?.Where(p => p.Image is not null).DistinctBy(p => p.Drawing.Image).ToDictionary(p => p.Drawing.Image!, p => p.Image);
-            var list = Drawing.Of(sheet).Select(d => new PictureInfo(d, d.Image is null ? null : old?.GetValueOrDefault(d.Image) ?? Decode(d.Image), Chart.Of(sheet, d) is { } chart ? new ChartInfo(chart, sheet) : null)).ToList();
+            var list = Drawing.Of(sheet).Select(d => new PictureInfo(d, d.Image is null ? null : old?.GetValueOrDefault(d.Image) ?? Decode(d.Image), Chart.Of(sheet, d) is { } chart ? new ChartInfo(chart, sheet) : null) { Slicer = ViewOf(sheet, d) }).ToList();
             _pictures[sheet] = known = (Book.Package, list);
         }
         return known.List!;
@@ -908,27 +926,40 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     public bool EndEditing() => FinishTyping();
 
-    public SaveConcern? ConcernAbout(string path, bool isOwnFile)
+    public IEnumerable<SaveConcern> ConcernsAbout(string path, bool isOwnFile)
     {
         var name = Path.GetFileName(path);
         if (SheetsModule.IsText(path))
         {
-            return LosesInText() ? new SaveConcern(Loc.Get("Concern_CsvTitle"), Loc.F("Concern_CsvText", name, _sheet.Name), Loc.Get("Concern_CsvGo"), Loc.Get("Concern_AsXlsx"), ".xlsx") : null;
+            if (LosesInText())
+            {
+                yield return new SaveConcern(Loc.Get("Concern_CsvTitle"), Loc.F("Concern_CsvText", name, _sheet.Name), Loc.Get("Concern_CsvGo"), Loc.Get("Concern_AsXlsx"), ".xlsx");
+            }
+            yield break;
         }
         if (XlsxWriter.HasMacros(Book) && XlsxWriter.KindOf(path) is XlsxKind.Workbook or XlsxKind.Template)
         {
-            return new SaveConcern(Loc.Get("Concern_MacroTitle"), Loc.F("Concern_MacroText", name), Loc.Get("Concern_MacroGo"), Loc.Get("Concern_AsXlsm"), ".xlsm");
+            yield return new SaveConcern(Loc.Get("Concern_MacroTitle"), Loc.F("Concern_MacroText", name), Loc.Get("Concern_MacroGo"), Loc.Get("Concern_AsXlsm"), ".xlsm");
         }
         if (isOwnFile && Book.Notices.Contains("signature"))
         {
-            return new SaveConcern(Loc.Get("Concern_SignTitle"), Loc.F("Concern_SignText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
+            yield return new SaveConcern(Loc.Get("Concern_SignTitle"), Loc.F("Concern_SignText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
         }
         if (isOwnFile && Book.Notices.Contains("strict"))
         {
-            return new SaveConcern(Loc.Get("Concern_StrictTitle"), Loc.F("Concern_StrictText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
+            yield return new SaveConcern(Loc.Get("Concern_StrictTitle"), Loc.F("Concern_StrictText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
         }
-        return null;
+        if (Book.Lost.Count > 0 && !_knowsLost)
+        {
+            yield return new SaveConcern(Loc.Get("Concern_OldTitle"), Loc.F("Concern_OldText", name, LostText()), Loc.Get("Concern_OldGo"));
+        }
     }
+
+    /// <summary>The user has saved it already, knowing what is not in the new file.</summary>
+    private bool _knowsLost;
+
+    /// <summary>What an old file has and the new one will not have.</summary>
+    private string LostText() => string.Join("; ", Book.Lost.Select(l => l == "formulas" ? Loc.F("Old_formulas", Book.LostFormulas) : Loc.Get("Old_" + l)));
 
     /// <summary>A text file holds the values of one sheet and nothing else.</summary>
     private bool LosesInText()
@@ -984,9 +1015,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         }
     }
 
-    public void Saved(string path)
-    {
-    }
+    public void Saved(string path) => _knowsLost |= !SheetsModule.IsText(path);
 
     public (string Extension, Func<byte[]> Content) RecoveryCopy(CancellationToken stop)
     {

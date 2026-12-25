@@ -265,6 +265,11 @@ internal sealed partial class VbaConvert(CultureInfo culture)
     {
         date = default;
         var parsed = InputParser.Parse(text.StartsWith('\'') ? "" : text, Culture, false, DateTime.Today);
+        if (!parsed.Value.IsNumber && text.Trim().Split('/', '-') is [var a, var b, { Length: 4 } year] && Culture.TwoLetterISOLanguageName != "hu" && int.TryParse(a, NumberStyles.None, CultureInfo.InvariantCulture, out var day) && day is > 12 and <= 31)
+        {
+            // 30/1/2020 can only be meant the other way round.
+            parsed = InputParser.Parse(b + "/" + a + "/" + year, Culture, false, DateTime.Today);
+        }
         if (!parsed.Value.IsNumber || parsed.Format is null || !NumberFormat.For(parsed.Format).IsDate)
         {
             return false;
@@ -301,8 +306,9 @@ internal sealed partial class VbaConvert(CultureInfo culture)
     public string DateText(VbaDate d)
     {
         var day = Math.Truncate(d.Days);
-        var time = d.Days != day;
-        var text = day != 0 || !time ? Written(d, BuiltInFormats.ShortDate) : "";
+        // The day 0 is only said when there is nothing else... and then it is the time: midnight.
+        var time = d.Days != day || day == 0;
+        var text = day != 0 ? Written(d, BuiltInFormats.ShortDate) : "";
         return time ? (text.Length > 0 ? text + " " : "") + OfTime(d) : text;
     }
 

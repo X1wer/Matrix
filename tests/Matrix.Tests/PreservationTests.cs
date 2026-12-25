@@ -21,10 +21,18 @@ public class PreservationTests
 {
     private static readonly CultureInfo Hu = CultureInfo.GetCultureInfo("hu-HU");
 
-    internal static void AssertValid(byte[] file)
+    /// <param name="file">The file.</param>
+    /// <param name="test">Which test has made it.</param>
+    /// <param name="untouched">Parts that come from Excel as they are: the validator does not know everything new in them.</param>
+    internal static void AssertValid(byte[] file, [System.Runtime.CompilerServices.CallerMemberName] string test = "", params string[] untouched)
     {
+        ExcelFiles.Keep(file, test);
         using var doc = SpreadsheetDocument.Open(new MemoryStream(file), false);
-        var errors = new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(doc).Select(e => $"{e.Part?.Uri} {e.Path?.XPath}: {e.Description}").ToList();
+        var errors = new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(doc).Where(e => !untouched.Any(u => e.Part?.Uri.ToString().StartsWith(u, StringComparison.Ordinal) == true))
+            // The boxes older programs show instead of slicers all have the number 0, as Excel writes them.
+            .Where(e => !(e.Path?.XPath.Contains("mc:Fallback[1]/xdr:sp[1]/xdr:nvSpPr[1]/xdr:cNvPr[1]", StringComparison.Ordinal) == true && e.Description.Contains("unique", StringComparison.Ordinal)))
+            // Texts and days in one filter: Excel writes it so (tried on 2026-12-25), and so does the standard; only the validator does not know.
+            .Where(e => !(e.Description.Contains("main:dateGroupItem", StringComparison.Ordinal) && e.Node?.FirstChild?.LocalName == "filter")).Select(e => $"{e.Part?.Uri} {e.Path?.XPath}: {e.Description} {(e.Node?.OuterXml is { } x ? x[..Math.Min(700, x.Length)] : "")}").ToList();
         Assert.True(errors.Count == 0, string.Join("\n", errors.Take(10)));
     }
 
@@ -368,14 +376,23 @@ public class SampleFiles
             File.WriteAllBytes(Path.Combine(folder, "vba-calm.xlsm"), VbaSample.Calm());
             File.WriteAllBytes(Path.Combine(folder, "vba-alarm.xlsm"), VbaSample.Alarm());
             File.WriteAllBytes(Path.Combine(folder, "vba-run.xlsm"), VbaSample.Running());
+            File.WriteAllBytes(Path.Combine(folder, "vba-forms.xlsm"), VbaFormTests.Workbook());
+            File.WriteAllBytes(Path.Combine(folder, "vba-windows.xlsm"), VbaWindowTests.Workbook());
             File.WriteAllBytes(Path.Combine(folder, "vba-large.xlsm"), VbaSample.Large());
             File.WriteAllBytes(Path.Combine(folder, "vba-broken.xlsm"), VbaSample.Broken());
             File.WriteAllBytes(Path.Combine(folder, "vba-hollow.xlsm"), VbaSample.Hollow());
             File.WriteAllBytes(Path.Combine(folder, "charts.xlsx"), ChartSample.Build());
             File.WriteAllBytes(Path.Combine(folder, "pivots.xlsx"), PivotSample.Build(PivotSample.Compact));
+            File.WriteAllBytes(Path.Combine(folder, "pivots-excel.xlsx"), PivotExcelTests.Sample("pivots-by-excel.xlsx"));
+            File.WriteAllBytes(Path.Combine(folder, "slicers-excel.xlsx"), PivotExcelTests.Sample("slicers-by-excel.xlsx"));
             File.WriteAllBytes(Path.Combine(folder, "pivot-other.xlsx"), PivotSample.Build(PivotSample.Compact with { Definition = PivotSample.Compact.Definition.Replace("fld=\"3\" baseField", "fld=\"3\" showDataAs=\"percentOfTotal\" baseField", StringComparison.Ordinal) }));
             File.WriteAllBytes(Path.Combine(folder, "sparks.xlsx"), SparklineTests.Sample());
             File.WriteAllBytes(Path.Combine(folder, "macros.xlsx"), MacroTests.Sample());
+            File.WriteAllBytes(Path.Combine(folder, "old.xls"), OldSample.Costs().File());
+            File.WriteAllBytes(Path.Combine(folder, "old-macro.xls"), OldSample.CostsWithMacro().File());
+            File.WriteAllBytes(Path.Combine(folder, "old-locked.xls"), OldSample.Costs().Locked("early", "Régi Jelszó 7"));
+            File.WriteAllBytes(Path.Combine(folder, "binary.xlsb"), BinarySample.CostsWithMacro().File());
+            File.WriteAllBytes(Path.Combine(folder, "older.xls"), new OldSample { Version = 0x500 }.Add("Lap").File());
         }
     }
 }

@@ -13,7 +13,7 @@ internal static partial class VbaClasses
 
     private static VbaObject One(ref VbaPlain? there, VbaClass of) => there ??= new VbaPlain(of);
 
-    private static VbaPlain? s_app, s_book, s_sheets, s_window, s_functions, s_names, s_debug;
+    private static VbaPlain? s_app, s_book, s_sheets, s_window, s_functions, s_names, s_debug, s_forms;
 
     private static VbaRange OfActive(VbaRunner r, VbaBy by) => r.Cells(r.Active, Area.Whole, by);
 
@@ -75,6 +75,8 @@ internal static partial class VbaClasses
                 }
             }),
             Do("CalculateFull", (r, _, _) => r.Refresh()),
+            // Where the window of Excel stands: macros put their own windows in the middle of it with that. Here those stand where they can be read best.
+            View("Left", 0.0), View("Top", 0.0), View("Width", 1000.0), View("Height", 700.0), View("UsableWidth", 980.0), View("UsableHeight", 560.0),
             Do("Volatile Volatile?", (_, _, _) => { }),
             // Waiting would only make the user wait.
             Call("Wait Time", (_, _, _) => true, VbaType.Boolean),
@@ -306,7 +308,7 @@ internal static partial class VbaClasses
 
     private static VbaObject AddKey(VbaRunner r, VbaObject o, object?[] a)
     {
-        if (Or(r, a[1], 0) != 0 || !IsLeft(a[3]))
+        if (Or(r, a[1], 0) != 0 || !IsLeft(a[3]) || Or(r, a[4], 0) != 0)
         {
             throw VbaRunner.Unsupported("SortFields.Add");
         }
@@ -364,11 +366,19 @@ internal static partial class VbaClasses
         {
             var c = (VbaCollection)o;
             var at = !IsLeft(a[2]) ? c.Find(r, r.Plain(a[2])) : !IsLeft(a[3]) ? c.Find(r, r.Plain(a[3])) + 1 : c.Count;
-            c.Add(a[0] is VbaArray list ? list.Clone() : a[0], IsLeft(a[1]) ? null : r.Text(a[1]), at);
+            c.Add(a[0] is VbaArray list ? list.Clone() : a[0], IsLeft(a[1]) ? null : r.Plain(a[1]) as string ?? throw new VbaError(13), at);
         }),
         Get("Count", (_, o) => ((VbaCollection)o).Count, VbaType.Long),
         Call("Item Index", (r, o, a) => ((VbaCollection)o)[((VbaCollection)o).Find(r, r.Plain(a[0]))]),
-        Do("Remove Index", (r, o, a) => ((VbaCollection)o).Remove(((VbaCollection)o).Find(r, r.Plain(a[0])))));
+        Do("Remove Index", (r, o, a) =>
+        {
+            var c = (VbaCollection)o;
+            var at = c.Find(r, r.Plain(a[0]));
+            r.Dropped(c[at]);
+            c.Remove(at);
+        }),
+        // What "NewEnum" of a class hands on, for "For Each".
+        Get("_NewEnum", (_, o) => new VbaSequence((VbaCollection)o), VbaType.Object));
 
     public static readonly VbaClass Err = new VbaClass("Err").With(
         Property("Number", (_, o) => ((VbaErr)o).Number, (r, o, v) => ((VbaErr)o).Number = r.Convert.ToInt(v), VbaType.Long),

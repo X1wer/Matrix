@@ -27,6 +27,12 @@ public sealed class FormulaException(string message, int position, FunctionInfo?
     /// <summary>The function that got too few or too many arguments; null when something else is wrong.</summary>
     public FunctionInfo? Function { get; } = function;
 
+    /// <summary>The reason in the texts of the window, with what is to be put into it; null when the formula cannot be read at all.</summary>
+    public string? Key { get; init; }
+
+    /// <inheritdoc cref="Key" />
+    public object[] Args { get; init; } = [];
+
     /// <summary>Where in the text (without the "=" sign) the problem is.</summary>
     public int Position { get; } = position;
 }

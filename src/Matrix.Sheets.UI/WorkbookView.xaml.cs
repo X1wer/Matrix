@@ -251,8 +251,10 @@ public partial class WorkbookView : UserControl
         var trial = low && _vm.IsTrial;
         TrialText.Visibility = low ? Visibility.Collapsed : Visibility.Visible;
         RibbonHost.Visibility = all || picking || trial ? Visibility.Collapsed : Visibility.Visible;
+        // In the lowest windows there is no room for a cell under what is to be known about the file and the bar with its content together.
+        var told = ActualHeight < 300 && _vm.Notice is not null && SheetGrid.Editor.Session is null;
         // A sheet that is a chart has no cell to be named or written.
-        BarRow.Visibility = all || picking || looking || trial || _vm.SheetChart is not null ? Visibility.Collapsed : Visibility.Visible;
+        BarRow.Visibility = all || picking || looking || trial || told || _vm.SheetChart is not null ? Visibility.Collapsed : Visibility.Visible;
         BottomRow.Visibility = all && !picking ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -323,7 +325,7 @@ public partial class WorkbookView : UserControl
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WorkbookViewModel.Panel) or nameof(WorkbookViewModel.IsRecording) or nameof(WorkbookViewModel.IsTrial))
+        if (e.PropertyName is nameof(WorkbookViewModel.Panel) or nameof(WorkbookViewModel.IsRecording) or nameof(WorkbookViewModel.IsTrial) or nameof(WorkbookViewModel.Notice))
         {
             Arrange();
         }

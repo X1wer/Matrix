@@ -36,6 +36,9 @@ public partial class VbaPage : UserControl, IPage
     private const double Wide = 860;
     private const double Low = 430;
 
+    /// <summary>Room for a window and its macros beside each other, with the list.</summary>
+    private const double Widest = 1240;
+
     /// <summary>So many places are listed for one thing; there may be thousands.</summary>
     private const int MostPlaces = 12;
 
@@ -53,6 +56,12 @@ public partial class VbaPage : UserControl, IPage
     private readonly AsyncCommand _run;
     private VbaProgram? _program;
     private Action? _start;
+    private readonly Dictionary<VbaModule, FormLook> _looks = [];
+
+    /// <summary>What is seen of a window of the macros: how it looks, what is on it, or its macros.</summary>
+    private enum Side { Look, Items, Code }
+
+    private Side _side = Side.Code;
 
     public VbaPage(WorkbookViewModel book, VbaReport report)
     {
@@ -86,6 +95,9 @@ public partial class VbaPage : UserControl, IPage
         NextButton.Click += (_, _) => Go(1);
         CopyButton.Click += (_, _) => Copy();
         ListButton.Click += (_, _) => Arrange();
+        LookButton.Click += (_, _) => Turn(Side.Look);
+        PartsButton.Click += (_, _) => Turn(Side.Items);
+        CodeButton.Click += (_, _) => Turn(Side.Code);
         _run = new AsyncCommand(RunAsync);
         RunButton.Command = _run;
         WhyButton.Click += async (_, _) => await ShowWhyAsync();
@@ -121,6 +133,9 @@ public partial class VbaPage : UserControl, IPage
 
     /// <summary>The module whose text is seen; null when it is the overview.</summary>
     public VbaModule? Shown => _shown;
+
+    /// <summary>How the window looks whose macros are chosen; null when it is an ordinary module, or its look cannot be read.</summary>
+    public FormLook? Look => _shown is { Form: not null } m ? LookOf(m) : null;
 
     /// <summary>What the overview says, line by line; also what is copied of it.</summary>
     public IReadOnlyList<string> Said { get; private set; } = [];
@@ -161,12 +176,16 @@ public partial class VbaPage : UserControl, IPage
     {
         TellVerdict();
         MakeOverview();
+        foreach (var look in _looks.Values)
+        {
+            look.Tell();
+        }
         var items = new List<VbaItem> { new(null, null, Loc.Get("Vba_Overview"), null, false) };
         var starts = _report.Starts.ToLookup(s => s.Procedure, ReferenceEqualityComparer.Instance);
         foreach (var m in _report.Project?.Modules ?? [])
         {
             // Every sheet has a module, most of them with nothing in it.
-            if (m.Text.Length == 0 && m.IsWhole)
+            if (m.Text.Length == 0 && m.IsWhole && m.Form is null)
             {
                 continue;
             }
@@ -174,7 +193,8 @@ public partial class VbaPage : UserControl, IPage
             foreach (var p in m.Procedures)
             {
                 var how = starts[p].Select(StartText).Distinct().Take(4).ToList();
-                items.Add(new VbaItem(m, p, p.Name, how.Count == 0 ? null : string.Join("; ", how), _suspicious.Contains(p)));
+                // A property has a procedure for each of what it does.
+                items.Add(new VbaItem(m, p, p.Access == VbaAccess.None ? p.Name : $"{p.Name} ({p.Access})", how.Count == 0 ? null : string.Join("; ", how), _suspicious.Contains(p)));
             }
         }
         var before = Items.SelectedItem as VbaItem;
@@ -212,7 +232,10 @@ public partial class VbaPage : UserControl, IPage
         {
             return;
         }
+        // Of a window first how it looks, of one of its macros the text.
+        _side = item is { Module.Form: not null, Procedure: null } ? Side.Look : Side.Code;
         Open(item.Module);
+        ShowParts();
         TellRun();
         if (item.Module is not null)
         {
@@ -237,18 +260,67 @@ public partial class VbaPage : UserControl, IPage
             return;
         }
         _shown = module;
+        LookPlace.Content = Look;
         if (module is not null)
         {
             var flagged = _report.Findings.Where(f => ReferenceEquals(f.Module, module) && f.Weight == VbaWeight.Suspicious).Select(f => f.Line).ToHashSet();
             Code.Show(module.Text, flagged, " " + Loc.Get("Vba_LineGoesOn"));
         }
-        (Overview.Visibility, Code.Visibility) = module is null ? (Visibility.Visible, Visibility.Collapsed) : (Visibility.Collapsed, Visibility.Visible);
+        ShowParts();
+    }
+
+    private FormLook LookOf(VbaModule module)
+    {
+        if (!_looks.TryGetValue(module, out var look))
+        {
+            _looks[module] = look = new FormLook(module);
+            look.Wanted += p =>
+            {
+                GoTo(module, p.Line);
+                Code.Box.Focus();
+            };
+        }
+        return look;
+    }
+
+    private void Turn(Side side)
+    {
+        _side = side;
+        ShowParts();
+        ((UIElement?)(side switch { Side.Look => Look?.Frame, Side.Items => Look?.List, _ => Code.Box }))?.Focus();
+    }
+
+    /// <summary>What there is room for: the overview, a text, or a window beside its macros or in place of them.</summary>
+    private void ShowParts()
+    {
+        static Visibility When(bool seen) => seen ? Visibility.Visible : Visibility.Collapsed;
+        var (covered, look) = (ListCovers, Look);
+        var both = look is not null && ActualWidth >= Widest;
+        var low = ActualHeight is > 0 and < Low;
+        Overview.Visibility = When(!covered && _shown is null);
+        Code.Visibility = When(!covered && _shown is not null && (look is null || both || _side == Side.Code));
+        LookPlace.Visibility = When(!covered && look is not null && (both || _side != Side.Code));
+        LookPlace.Margin = new Thickness(0, 0, both ? 12 : 0, 0);
+        Beside.Width = both ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        System.Windows.Controls.Grid.SetColumn(Code, both ? 2 : 1);
+        if (look is not null)
+        {
+            look.Part = !low ? FormPart.Both : _side == Side.Items ? FormPart.Items : FormPart.Picture;
+        }
+        // Searching goes through the texts: with little room it waits there.
+        SearchPart.Visibility = When(!low || look is null || _side == Side.Code || covered);
+        LookButton.Visibility = When(!covered && look is not null && (!both || low));
+        PartsButton.Visibility = When(!covered && look is not null && low);
+        CodeButton.Visibility = When(!covered && look is not null && !both);
+        (LookButton.IsChecked, PartsButton.IsChecked, CodeButton.IsChecked) = (_side == Side.Look || _side == Side.Items && !low || both && _side == Side.Code, _side == Side.Items && low, _side == Side.Code && !both);
     }
 
     /// <summary>Goes to a place in the texts.</summary>
     internal void GoTo(VbaModule module, int line, int column = 0, int length = 0)
     {
+        _side = Side.Code;
         Open(module);
+        ShowParts();
         var procedure = module.Procedures.LastOrDefault(p => p.Line <= line && line < p.Line + p.Lines);
         _choosing = true;
         Items.SelectedItem = Items.Items.Cast<VbaItem>().FirstOrDefault(i => ReferenceEquals(i.Module, module) && ReferenceEquals(i.Procedure, procedure));
@@ -315,7 +387,9 @@ public partial class VbaPage : UserControl, IPage
         if (_program is { Problems: [var first, ..] } && _report.Project?.Modules.FirstOrDefault(m => m.Name == first.Module) is { } module)
         {
             // The macro stays chosen: it is the one in question, wherever the line is.
+            _side = Side.Code;
             Open(module);
+            ShowParts();
             Code.Find(first.Line, first.Start, first.Length);
             Code.Box.Focus();
         }
@@ -433,6 +507,21 @@ public partial class VbaPage : UserControl, IPage
                 Plain(Loc.F("Vba_More", _report.Starts.Count - 40));
             }
         }
+        var windows = project?.Modules.Where(m => m.Form is not null).ToList() ?? [];
+        if (windows.Count > 0)
+        {
+            Heading("Vba_Windows");
+            foreach (var m in windows.Take(40))
+            {
+                var text = Loc.F("Vba_Window", m.Name, m.Form!.Window.Caption, m.Form.Window.All.Count() - 1);
+                said.Add(text);
+                OverviewList.Children.Add(Place(text, () => Items.SelectedItem = Items.Items.Cast<VbaItem>().FirstOrDefault(i => ReferenceEquals(i.Module, m))));
+            }
+            if (windows.Count > 40)
+            {
+                Plain(Loc.F("Vba_More", windows.Count - 40));
+            }
+        }
         Heading("Vba_GoodToKnow");
         if (project is not null && _report.Statements.All > 0)
         {
@@ -485,7 +574,13 @@ public partial class VbaPage : UserControl, IPage
     }
 
     /// <summary>A place in the texts. Pressing it goes there.</summary>
-    private Button Place(string text, VbaModule module, int line)
+    private Button Place(string text, VbaModule module, int line) => Place(text, () =>
+    {
+        GoTo(module, line, 0, int.MaxValue);
+        Code.Box.Focus();
+    });
+
+    private static Button Place(string text, Action go)
     {
         var what = new TextBlock { Text = text, FontSize = 17, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var symbol = Ui.Glyph(0xE76C);
@@ -495,11 +590,7 @@ public partial class VbaPage : UserControl, IPage
         row.SetResourceReference(StyleProperty, "Tool");
         row.Focusable = true;
         AutomationProperties.SetName(row, text);
-        row.Click += (_, _) =>
-        {
-            GoTo(module, line, 0, int.MaxValue);
-            Code.Box.Focus();
-        };
+        row.Click += (_, _) => go();
         return row;
     }
 
@@ -570,6 +661,10 @@ public partial class VbaPage : UserControl, IPage
         {
             (text, what) = (string.Join('\n', Said), Loc.Get("Vba_CopiedOverview"));
         }
+        else if (!Code.IsVisible && Look is { } look)
+        {
+            (text, what) = (string.Join('\n', look.Said), Loc.F("VbaLook_Copied", m.Name));
+        }
         else if (Code.Box.SelectionLength > 0)
         {
             (text, what) = (Code.Marked(m.Text), Loc.Get("Vba_CopiedPart"));
@@ -603,6 +698,11 @@ public partial class VbaPage : UserControl, IPage
         switch (key, keys)
         {
             case (Key.F, ModifierKeys.Control):
+                if (!SearchPart.IsVisible)
+                {
+                    Turn(Side.Code);
+                    UpdateLayout();
+                }
                 SearchBox.Focus();
                 SearchBox.SelectAll();
                 return true;
@@ -657,7 +757,7 @@ public partial class VbaPage : UserControl, IPage
         Items.Margin = new Thickness(0, 0, wide ? 12 : 0, 0);
         System.Windows.Controls.Grid.SetColumnSpan(Items, wide ? 1 : 2);
         var covered = list && !wide;
-        (Overview.Visibility, Code.Visibility) = covered ? (Visibility.Collapsed, Visibility.Collapsed) : _shown is null ? (Visibility.Visible, Visibility.Collapsed) : (Visibility.Collapsed, Visibility.Visible);
+        ShowParts();
         var low = ActualHeight < Low;
         RunBar.Visibility = _program is null || covered ? Visibility.Collapsed : Visibility.Visible;
         RunBar.Padding = low ? new Thickness(6, 2, 6, 2) : new Thickness(10, 8, 10, 8);
@@ -667,6 +767,7 @@ public partial class VbaPage : UserControl, IPage
         RunButton.MinWidth = low ? 0 : 200;
         WhyText.Text = Loc.Get(low ? "Vba_Why" : "Macro_FailedLook");
         SearchLabel.Visibility = CopyText.Visibility = VerdictText.Visibility = low ? Visibility.Collapsed : Visibility.Visible;
+        // Beside the buttons for a window there is less room.
         SearchBox.Width = low ? 150 : 230;
         Verdict.Padding = low ? new Thickness(10, 3, 10, 3) : new Thickness(14, 8, 14, 8);
         VerdictTitle.FontSize = low ? 17 : 20;

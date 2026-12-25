@@ -239,7 +239,7 @@ public sealed class Parser
             {
                 left = new OnSheetNode(named.Sheet, new BinaryNode(Op.Range, named.Area, right));
             }
-            else if ((IsReference(left) || left is CallNode { Name: "IF" or "CHOOSE" }) && (IsReference(right) || right is CallNode { Name: "IF" or "CHOOSE" }) || left is ErrorNode || right is ErrorNode)
+            else if (IsCorner(left) && IsCorner(right))
             {
                 // The sheet stands in front of the first corner only.
                 left = new BinaryNode(Op.Range, left, _syntax.Places ? On(left, right) : right);
@@ -251,6 +251,9 @@ public sealed class Parser
         }
         return left;
     }
+
+    /// <summary>What can stand beside a colon; of the errors only the one for a deleted cell.</summary>
+    private static bool IsCorner(Node n) => IsReference(n) || n is CallNode { Name: "IF" or "CHOOSE" } or ErrorNode { Code: ErrorCode.Ref };
 
     private static Node On(Node first, Node second) => (first is AreaNode a ? a.Sheet : first is PlaceNode p ? p.Sheet : null) is not { } sheet ? second : second switch
     {
@@ -688,7 +691,7 @@ public sealed class Parser
         {
             // A function of an add-in, or of the macros of another workbook. Its result is known only where it was worked out.
             _i++;
-            return new CallNode(name, Arguments()) { Sheet = sheet };
+            return new CallNode(Named(name, sheet), Arguments()) { Sheet = sheet };
         }
         if (Now == '[' && sheet.Book is not null)
         {
@@ -703,8 +706,12 @@ public sealed class Parser
             while (depth > 0 && _i < _s.Length);
             name += depth == 0 && _i <= _s.Length ? _s[from.._i] : throw Bad("a bracket is missing");
         }
-        return new NameNode(sheet, name);
+        return new NameNode(sheet, Named(name, sheet));
     }
+
+    /// <summary>A name cannot begin with a digit, nor hold a dollar sign. What stands for another workbook is left as it is.</summary>
+    private string Named(string word, SheetSpec? sheet = null) =>
+        sheet?.Book is null && (word.Length == 0 || !(char.IsLetter(word[0]) || word[0] is '_' or '\\') || word.Contains('$')) ? throw Bad("not a name") : word;
 
     private Node Word()
     {
@@ -767,7 +774,7 @@ public sealed class Parser
         {
             return new BoolNode(false);
         }
-        return new NameNode(null, word.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) ? word[6..] : word);
+        return new NameNode(null, Named(word.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) && word.Length > 6 ? word[6..] : word));
     }
 
     private Node Call(string name)
@@ -783,7 +790,7 @@ public sealed class Parser
                 return new SingleNode(args[0]);
         }
         var plain = FunctionTable.WithoutPrefix(name);
-        return new CallNode(fn?.Name ?? plain.ToUpperInvariant(), args) { Function = fn, Mark = fn is null ? name[..^plain.Length] : "" };
+        return new CallNode(fn?.Name ?? Named(plain).ToUpperInvariant(), args) { Function = fn, Mark = fn is null ? name[..^plain.Length] : "" };
     }
 
     /// <summary>The arguments after an opening parenthesis, with the closing one.</summary>
@@ -881,7 +888,19 @@ public sealed class Parser
         }
         if (char.IsLetter(Now))
         {
-            return Word() is BoolNode b ? b.Value : throw Bad("only constants can be in an array");
+            // Letters only: the "\" that parts the columns in Hungarian could be part of a name, too.
+            var end = _i;
+            while (end < _s.Length && char.IsLetter(_s[end]))
+            {
+                end++;
+            }
+            bool? truth = _s[_i..end].ToUpperInvariant() switch { "TRUE" => true, "FALSE" => false, "IGAZ" when _syntax.Hungarian => true, "HAMIS" when _syntax.Hungarian => false, _ => null };
+            if (truth is null || end < _s.Length && (char.IsAsciiDigit(_s[end]) || _s[end] is '_' or '.' or '(' or '!'))
+            {
+                throw Bad("only constants can be in an array");
+            }
+            _i = end;
+            return truth.Value;
         }
         var sign = 1;
         if (Now is '-' or '+')
@@ -889,7 +908,8 @@ public sealed class Parser
             sign = Now == '-' ? -1 : 1;
             _i++;
         }
-        return char.IsAsciiDigit(Now) || Now == _syntax.Decimal ? sign * ((NumberNode)NumberOrRows()).Value : throw Bad("only constants can be in an array");
+        // (2:3 begins like a number, too, but means two rows.)
+        return (char.IsAsciiDigit(Now) || Now == _syntax.Decimal) && NumberOrRows() is NumberNode number ? sign * number.Value : throw Bad("only constants can be in an array");
     }
 
     // ---- Tables and other workbooks ----

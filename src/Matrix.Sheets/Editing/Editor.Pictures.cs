@@ -185,7 +185,7 @@ public sealed partial class Editor
                 anchor.Element(n + "ext")?.ReplaceAttributes(new XAttribute("cx", Emu(place.Size.X)), new XAttribute("cy", Emu(place.Size.Y)));
             }
             // A picture knows its place in the plain way, too. The inside of a group is counted from the group and stays.
-            if (Drawing.Content(anchor) is { } content && content.Elements().FirstOrDefault(e => e.Name.LocalName is "spPr" or "grpSpPr" or "xfrm") is { } about
+            if (drawing.Slicer is null && Drawing.Content(anchor) is { } content && content.Elements().FirstOrDefault(e => e.Name.LocalName is "spPr" or "grpSpPr" or "xfrm") is { } about
                 && (about.Name.LocalName == "xfrm" ? about : about.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm")) is { } frame && (string?)frame.Attribute("rot") is null or "0")
             {
                 frame.Elements().FirstOrDefault(e => e.Name.LocalName == "off")?.ReplaceAttributes(new XAttribute("x", Emu(place.Corner.X)), new XAttribute("y", Emu(place.Corner.Y)));
@@ -216,6 +216,11 @@ public sealed partial class Editor
 
     public void DeleteDrawing(Sheet sheet, Drawing drawing)
     {
+        if (drawing.Slicer is { } name && Book.Slicers.Named(sheet, name) is { } slicer)
+        {
+            DeleteSlicer(slicer);
+            return;
+        }
         using var note = Note(sheet, drawing, name => new DeleteObjectStep(name));
         ChangeDrawing("undo.deletePicture", sheet, drawing, Area.Of(drawing.From.Row, drawing.From.Col), (anchor, root, package, part) =>
         {

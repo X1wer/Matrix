@@ -49,17 +49,32 @@ internal sealed record VbaArg(string? Name, VbaExpr? Value);
 /// <summary>A variable, as "Dim" says it.</summary>
 /// <param name="At">Where.</param>
 /// <param name="Name">Its name.</param>
-/// <param name="Type">What it holds.</param>
-/// <param name="ClassName">For things: which.</param>
+/// <param name="Type">What it holds; for everything that is not a type of the language itself: Object.</param>
+/// <param name="Said">The words of its type, when it is not one of the language itself: a class, a list of constants, a "Type".</param>
 /// <param name="Bounds">For arrays: from (null when it is not said) and to; none for one that gets its size later. Null when it is no array.</param>
-internal sealed record VbaVariable(VbaSpot At, string Name, VbaType Type, string? ClassName, IReadOnlyList<(VbaExpr? Low, VbaExpr High)>? Bounds)
+internal sealed record VbaVariable(VbaSpot At, string Name, VbaType Type, string? Said, IReadOnlyList<(VbaExpr? Low, VbaExpr High)>? Bounds)
 {
     /// <summary>"As New Collection": it is made when it is first used.</summary>
     public bool IsNew { get; init; }
 
-    /// <summary>The words of its type, when it is one this program does not know.</summary>
-    public string? Unknown { get; init; }
+    /// <summary>String * 10: always as long.</summary>
+    public VbaExpr? Length { get; init; }
+
+    /// <summary>"WithEvents": what the thing in it tells is heard.</summary>
+    public bool Hears { get; init; }
+
+    /// <summary>"Static": it keeps its value from one call to the next.</summary>
+    public bool IsStatic { get; init; }
+
+    /// <summary>Its type was said.</summary>
+    public bool HasType { get; init; }
 }
+
+/// <summary>"Type … End Type": several values under one name.</summary>
+internal sealed record VbaTypeText(VbaSpot At, string Name, IReadOnlyList<VbaVariable> Fields, bool IsPublic);
+
+/// <summary>"Event Name(…)" of a class.</summary>
+internal sealed record VbaEventText(VbaSpot At, string Name, IReadOnlyList<VbaParameter> Parameters);
 
 internal sealed record VbaParameter(VbaVariable Variable, bool ByVal, bool Optional, bool Rest, VbaExpr? Default);
 
@@ -104,6 +119,24 @@ internal sealed record VbaLabel(VbaSpot At, string Name) : VbaStatement(At);
 
 internal sealed record VbaGoTo(VbaSpot At, string Label) : VbaStatement(At);
 
+/// <summary>Goes there, and comes back with "Return".</summary>
+internal sealed record VbaGoSub(VbaSpot At, string Label) : VbaStatement(At);
+
+/// <summary>"Return": back behind the last "GoSub".</summary>
+internal sealed record VbaBack(VbaSpot At) : VbaStatement(At);
+
+/// <summary>On x GoTo a, b, c: to the one with this number.</summary>
+internal sealed record VbaOnGo(VbaSpot At, VbaExpr Number, bool ComesBack, IReadOnlyList<string> Labels) : VbaStatement(At);
+
+/// <summary>RaiseEvent Name(…).</summary>
+internal sealed record VbaTell(VbaSpot At, string Name, IReadOnlyList<VbaArg> Args) : VbaStatement(At);
+
+/// <summary>Error 5: an error on purpose.</summary>
+internal sealed record VbaThrow(VbaSpot At, VbaExpr Number) : VbaStatement(At);
+
+/// <summary>LSet x = "a", RSet x = "a": the text stands at the left or the right, x stays as long as it is.</summary>
+internal sealed record VbaAlign(VbaSpot At, VbaExpr Target, VbaExpr Value, bool ToRight) : VbaStatement(At);
+
 internal enum VbaOnErrorKind { Stop, Next, GoTo, Forget }
 
 internal sealed record VbaOnError(VbaSpot At, VbaOnErrorKind Kind, string? Label) : VbaStatement(At);
@@ -114,14 +147,18 @@ internal sealed record VbaResume(VbaSpot At, string? Label) : VbaStatement(At);
 /// <summary>"End": all of it is over.</summary>
 internal sealed record VbaEnd(VbaSpot At) : VbaStatement(At);
 
-/// <summary>Nothing of what it does can be seen: DoEvents, Beep.</summary>
-internal sealed record VbaNothingDone(VbaSpot At) : VbaStatement(At);
+/// <summary>Nothing of what it does can be seen in the workbook: Beep, and DoEvents, which gives the windows a turn.</summary>
+internal sealed record VbaNothingDone(VbaSpot At, bool Yields) : VbaStatement(At);
 
 /// <summary>What the program does not do. It is a reason not to start.</summary>
 internal sealed record VbaRefused(VbaSpot At, string Key, params object[] Args) : VbaStatement(At);
 
 /// <summary>A procedure, taken apart.</summary>
-internal sealed record VbaRoutine(VbaSpot At, string Name, VbaProcedureKind Kind, bool IsPrivate, IReadOnlyList<VbaParameter> Parameters, VbaVariable? Result, IReadOnlyList<VbaStatement> Body);
+internal sealed record VbaRoutine(VbaSpot At, string Name, VbaProcedureKind Kind, VbaAccess Access, IReadOnlyList<VbaParameter> Parameters, VbaVariable? Result, IReadOnlyList<VbaStatement> Body)
+{
+    /// <summary>"Static Sub": all its variables keep their values.</summary>
+    public bool IsStatic { get; init; }
+}
 
 /// <summary>The text of a module cannot be understood here.</summary>
 internal sealed class VbaSyntaxException(VbaSpot at, string key, params object[] args) : Exception(key)

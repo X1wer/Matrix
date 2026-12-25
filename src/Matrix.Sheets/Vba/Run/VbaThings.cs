@@ -98,7 +98,7 @@ internal sealed class VbaPlain(VbaClass of) : VbaObject
     public override bool IsSame(VbaObject other) => other.Class == Class;
 
     public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Sheets ? runner.Book.Sheets.Where(s => s.IsWorksheet).ToList().Select(s => (object?)new VbaSheet(s)).GetEnumerator()
-        : Class == VbaClasses.Names ? runner.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList().Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
+        : Class == VbaClasses.UserForms ? runner.Loaded.ToList().Select(f => (object?)f.Window.Thing).GetEnumerator() : Class == VbaClasses.Names ? runner.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList().Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
 }
 
 /// <summary>A part of something else: the font of cells, the tab of a sheet, one side of a border.</summary>
@@ -114,10 +114,16 @@ internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaOb
 
     public VbaSorting Sorting => (VbaSorting)owner;
 
+    /// <summary>For what belongs to a window: the control it is a part of.</summary>
+    public Forms.LiveControl Control => owner as Forms.LiveControl ?? throw new VbaError(438);
+
     /// <summary>Which side.</summary>
     public int Number { get; } = number;
 
-    public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Areas ? Range.Areas.ToList().Select(a => (object?)Range.With(a)).GetEnumerator() : null;
+    public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Areas ? Range.Areas.ToList().Select(a => (object?)Range.With(a)).GetEnumerator()
+        : Class == VbaClasses.Controls ? Forms.LiveForm.Of(Control).ToList().Select(c => (object?)VbaWidget.For(c)).GetEnumerator()
+        : Class == VbaClasses.Pages ? Control.Children.ToList().Select(c => (object?)VbaWidget.For(c)).GetEnumerator()
+        : Class == VbaClasses.Tabs ? Enumerable.Range(0, Control.Look.Tabs.Count).ToList().Select(n => (object?)new VbaPart(VbaClasses.FormTab, Control, n)).GetEnumerator() : null;
 }
 
 /// <summary>What a sheet is going to be sorted by, in the way Excel records it.</summary>
@@ -178,7 +184,9 @@ internal sealed class VbaCollection : VbaObject
         _items.RemoveAt(at);
     }
 
-    public override IEnumerator<object?> Each(VbaRunner runner) => _items.Select(i => i.Value).ToList().GetEnumerator();
+    public IEnumerable<object?> Values => _items.Select(i => i.Value);
+
+    public override IEnumerator<object?> Each(VbaRunner runner) => Values.ToList().GetEnumerator();
 }
 
 /// <summary>The last error the macro has caught.</summary>

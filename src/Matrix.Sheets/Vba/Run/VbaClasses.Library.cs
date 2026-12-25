@@ -76,8 +76,22 @@ internal static partial class VbaClasses
         return string.Concat(text.AsSpan(0, start - 1), with.AsSpan(0, count), text.AsSpan(start - 1 + count));
     }, VbaType.String);
 
+    /// <summary>LSet and RSet: a text in the room another one has.</summary>
+    public static readonly VbaMember PutLeft = Call("LSet room text", (r, _, a) => Aligned(r, a, false), VbaType.String);
+
+    public static readonly VbaMember PutRight = Call("RSet room text", (r, _, a) => Aligned(r, a, true), VbaType.String);
+
+    private static string Aligned(VbaRunner r, object?[] a, bool toRight)
+    {
+        var (room, text) = (Room(r.Text(a[0]).Length), r.Text(a[1]));
+        return text.Length > room ? text[..room] : toRight ? text.PadLeft(room) : text.PadRight(room);
+    }
+
     /// <summary>With the name of the library before it the function begins with 0, whatever the module says.</summary>
     public static readonly VbaMember PlainArray = Call("Array items*", (_, _, a) => Listed(VbaType.Variant, a));
+
+    /// <summary>LoadPicture(""): no picture. For anything else a file would have to be read.</summary>
+    public static readonly VbaMember LoadPicture = Call("LoadPicture FileName?", (r, _, a) => IsLeft(a[0]) || r.Text(a[0]).Length == 0 ? VbaObject.Nothing : throw new Macros.MacroRefusedException("macro.vba.outside", "LoadPicture"), VbaType.Object);
 
     public static readonly VbaClass Library = new VbaClass("VBA").With(
     [
@@ -207,7 +221,7 @@ internal static partial class VbaClasses
         {
             1 => OnText(r, a[0], s => s.ToUpper(r.Convert.Culture)),
             2 => OnText(r, a[0], s => s.ToLower(r.Convert.Culture)),
-            3 => OnText(r, a[0], s => r.Convert.Culture.TextInfo.ToTitleCase(s.ToLower(r.Convert.Culture))),
+            3 => OnText(r, a[0], s => Capitals(s, r.Convert.Culture)),
             _ => throw VbaRunner.Unsupported("StrConv"),
         }),
         Call("StrReverse text", (r, _, a) =>
@@ -223,10 +237,10 @@ internal static partial class VbaClasses
         Call("ChrW code", (r, _, a) => ((char)(Code(r, a[0], -32768, 65535) & 0xFFFF)).ToString(), VbaType.String),
         Call("Asc text", (r, _, a) => (short)r.Convert.NumberOf((char)FirstOf(r, a[0])), VbaType.Integer),
         Call("AscW text", (r, _, a) => unchecked((short)FirstOf(r, a[0])), VbaType.Integer),
-        Call("Format value format? firstday? firstweek?", (r, _, a) => VbaFormat.Format(r.Convert, r.Plain(a[0]), IsLeft(a[1]) ? "" : r.Text(a[1])), VbaType.String),
-        Call("FormatNumber value digits? leading? parens? group?", (r, _, a) => r.Number(a[0]).ToString("N" + Digits(r, a[1]), r.Convert.Culture), VbaType.String),
-        Call("FormatPercent value digits? leading? parens? group?", (r, _, a) => (r.Number(a[0]) * 100).ToString("N" + Digits(r, a[1]), r.Convert.Culture) + "%", VbaType.String),
-        Call("FormatCurrency value digits? leading? parens? group?", (r, _, a) => r.Number(a[0]).ToString("C" + (IsLeft(a[1]) ? "" : Digits(r, a[1])), r.Convert.Culture), VbaType.String),
+        Call("Format value format? firstday? firstweek?", (r, _, a) => VbaFormat.Format(r.Convert, r.Plain(a[0]), IsLeft(a[1]) ? "" : r.Text(a[1]), FirstDay(r, a[2]), FirstWeek(r, a[3])), VbaType.String),
+        Call("FormatNumber value digits? leading? parens? group?", (r, _, a) => Grouped(r, r.Number(a[0]), "N" + Digits(r, a[1]), "", a), VbaType.String),
+        Call("FormatPercent value digits? leading? parens? group?", (r, _, a) => Grouped(r, r.Number(a[0]) * 100, "N" + Digits(r, a[1]), "%", a), VbaType.String),
+        Call("FormatCurrency value digits? leading? parens? group?", (r, _, a) => Grouped(r, r.Number(a[0]), "C" + (IsLeft(a[1]) ? "" : Digits(r, a[1])), "", a), VbaType.String),
         Call("FormatDateTime value format?", (r, _, a) => VbaFormat.Format(r.Convert, r.Convert.ToDate(r.Plain(a[0])), (IsLeft(a[1]) ? 0 : r.Int(a[1])) switch { 0 => "General Date", 1 => "Long Date", 2 => "Short Date", 3 => "Long Time", 4 => "Short Time", _ => throw new VbaError(5) }), VbaType.String),
 
         // ---- From one type into another ----
@@ -319,7 +333,7 @@ internal static partial class VbaClasses
         Call("TimeValue time", (r, _, a) => r.Convert.ToDate(r.Plain(a[0])).Days is var d ? new VbaDate(Math.Abs(d - Math.Truncate(d))) : null, VbaType.Date),
         Call("DateAdd interval number date", (r, _, a) => VbaFormat.Add(r.Text(a[0]), r.Number(a[1]), r.Convert.ToDate(r.Plain(a[2]))), VbaType.Date),
         Call("DateDiff interval date1 date2 firstday? firstweek?", (r, _, a) => VbaFormat.Difference(r.Text(a[0]), r.Convert.ToDate(r.Plain(a[1])), r.Convert.ToDate(r.Plain(a[2])), FirstDay(r, a[3])), VbaType.Long),
-        Call("DatePart interval date firstday? firstweek?", (r, _, a) => (short)VbaFormat.Part(r.Text(a[0]), VbaConvert.Moment(r.Convert.ToDate(r.Plain(a[1]))), FirstDay(r, a[2]), IsLeft(a[3]) ? 1 : r.Int(a[3])), VbaType.Integer),
+        Call("DatePart interval date firstday? firstweek?", (r, _, a) => (short)VbaFormat.Part(r.Text(a[0]), VbaConvert.Moment(r.Convert.ToDate(r.Plain(a[1]))), FirstDay(r, a[2]), FirstWeek(r, a[3])), VbaType.Integer),
 
         // ---- What something is ----
         Call("IsEmpty value", (r, _, a) => (a[0] is VbaObject ? r.Plain(a[0]) : a[0]) is null, VbaType.Boolean),
@@ -349,6 +363,20 @@ internal static partial class VbaClasses
             return VbaNull.Value;
         }),
 
+        // ---- Windows ----
+        Do("Load Object", (_, _, a) =>
+        {
+            // To be named is enough: it is there by now.
+            if (VbaRunner.Thing(a[0]) is not VbaInstance { Window: not null })
+            {
+                throw new VbaError(361);
+            }
+        }),
+        Do("Unload Object", (r, _, a) => r.Unload(a[0])),
+        Get("UserForms", (_, _) => One(ref s_forms, UserForms!), gives: "UserForms"),
+        Get("DoEvents", (r, _) => (short)r.Windows.Count, VbaType.Integer),
+        LoadPicture,
+
         // ---- Talking to the user ----
         Call("MsgBox prompt buttons? title? helpfile? context?", (r, _, a) =>
         {
@@ -367,6 +395,48 @@ internal static partial class VbaClasses
     private static int FirstOf(VbaRunner r, object? value) => r.Text(value) is { Length: > 0 } s ? s[0] : throw new VbaError(5);
 
     private static string Digits(VbaRunner r, object? value) => (IsLeft(value) || r.Int(value) == -1 ? 2 : Code(r, value, 0, 99)).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Which week is the first one of a year; 0 asks for the way of the language.</summary>
+    private static int FirstWeek(VbaRunner r, object? value) => (IsLeft(value) ? 1 : Code(r, value, 0, 3)) switch
+    {
+        0 => r.Convert.Culture.DateTimeFormat.CalendarWeekRule switch { CalendarWeekRule.FirstFourDayWeek => 2, CalendarWeekRule.FirstFullWeek => 3, _ => 1 },
+        var n => n,
+    };
+
+    /// <summary>Only what stands between blanks is a word: "Kovács-nagy", "3rd".</summary>
+    private static string Capitals(string s, CultureInfo culture)
+    {
+        var letters = s.ToLower(culture).ToCharArray();
+        for (var i = 0; i < letters.Length; i++)
+        {
+            if (i == 0 || letters[i - 1] is '\0' or ' ' or (>= '\t' and <= '\r'))
+            {
+                letters[i] = char.ToUpper(letters[i], culture);
+            }
+        }
+        return new string(letters);
+    }
+
+    /// <summary>FormatNumber and its relatives: a: value, digits, 0 before the point, parentheses for a minus, thousands apart.</summary>
+    private static string Grouped(VbaRunner r, double n, string format, string behind, object?[] a)
+    {
+        // 0 is no, -1 yes, -2 the way of the language.
+        int Said(int i) => IsLeft(a[i]) ? -2 : r.Int(a[i]);
+        var way = (NumberFormatInfo)r.Convert.Culture.NumberFormat.Clone();
+        if (Said(4) == 0)
+        {
+            way.NumberGroupSizes = way.CurrencyGroupSizes = [0];
+        }
+        var isLess = double.Parse(n.ToString("F" + (format.Length > 1 ? format[1..] : way.CurrencyDecimalDigits.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) < 0;
+        var text = Math.Abs(n).ToString(format, way) + behind;
+        if (Said(2) == 0 && Math.Abs(n) < 1)
+        {
+            var at = text.IndexOf('0', StringComparison.Ordinal);
+            var point = format[0] == 'C' ? way.CurrencyDecimalSeparator : way.NumberDecimalSeparator;
+            text = at >= 0 && text.AsSpan(at + 1).StartsWith(point, StringComparison.Ordinal) ? text.Remove(at, 1) : text;
+        }
+        return !isLess ? text : Said(3) == -1 ? "(" + text + ")" : Said(3) == -2 && Said(2) != 0 ? n.ToString(format, way) + behind : "-" + text;
+    }
 
     private static int FirstDay(VbaRunner r, object? value) => IsLeft(value) ? 1 : Code(r, value, 0, 7) is var n && n == 0 ? (int)r.Convert.Culture.DateTimeFormat.FirstDayOfWeek + 1 : n;
 

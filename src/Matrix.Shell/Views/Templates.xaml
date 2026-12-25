@@ -67,6 +67,12 @@
               <TextBlock Text="{l:T Menu_Print}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.PasswordCommand}" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xE72E;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{Binding PasswordText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </WrapPanel>
         <WrapPanel>
           <ItemsControl ItemsSource="{Binding NewTiles}" Focusable="False">
@@ -221,6 +227,37 @@
             <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE946;" Margin="0,0,10,0" /><TextBlock Text="{l:T Common_About}" /></StackPanel>
           </Button>
         </WrapPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DataTemplate>
+
+  <!-- ===== Password ===== -->
+
+  <DataTemplate DataType="{x:Type s:PasswordViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="28,20,28,32" MaxWidth="760">
+        <StackPanel.InputBindings><KeyBinding Key="Enter" Command="{Binding SetCommand}" /></StackPanel.InputBindings>
+        <DockPanel Margin="0,0,0,14">
+          <s:Symbol DockPanel.Dock="Left" Glyph="{Binding Glyph}" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+          <TextBlock Style="{StaticResource Body}" Text="{Binding State}" FontSize="20" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border Style="{StaticResource Card}" Background="{DynamicResource MxCautionBackBrush}">
+          <StackPanel>
+            <TextBlock Style="{StaticResource Heading}" Text="{l:T Password_CautionTitle}" Margin="0,0,0,6" />
+            <TextBlock Style="{StaticResource Body}" Text="{l:T Password_Caution}" />
+          </StackPanel>
+        </Border>
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Password_First}" Margin="0,6,0,4" />
+        <s:SecretField x:Name="First" Label="{l:T Password_First}" Text="{Binding First}" IsShown="{Binding IsShown}" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Password_Second}" Margin="0,12,0,4" />
+        <s:SecretField x:Name="Second" Label="{l:T Password_Second}" Text="{Binding Second}" IsShown="{Binding IsShown}" />
+        <CheckBox Style="{StaticResource ChoiceCheck}" IsChecked="{Binding IsShown}" Margin="0,12,0,8"><TextBlock Text="{l:T Password_Show}" TextWrapping="Wrap" /></CheckBox>
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Wrong}" Margin="0,0,0,10" Visibility="{Binding Wrong, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Assertive" s:Live.IsShownAtOnce="True" />
+        <WrapPanel Margin="0,4,0,8">
+          <Button Style="{StaticResource BigButton}" Command="{Binding SetCommand}" Margin="0,0,12,12"><TextBlock Text="{Binding SetText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource SecondaryButton}" Command="{Binding RemoveCommand}" MinHeight="62" Visibility="{Binding IsProtected, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Password_Remove}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Password_Hint}" />
       </StackPanel>
     </ScrollViewer>
   </DataTemplate>

@@ -39,6 +39,15 @@ public sealed class VbaProgram
 
     internal List<VbaRoutineCode> Routines { get; } = [];
 
+    /// <summary>One of its classes has a procedure for the end of its things: it has to be known when nobody holds them any more.</summary>
+    internal bool Ends { get; set; }
+
+    /// <summary>Things of its classes tell what happens to them.</summary>
+    internal bool Tells { get; set; }
+
+    /// <summary>It opens windows of its own.</summary>
+    public bool HasWindows { get; internal set; }
+
     /// <summary>The variables that belong to the modules.</summary>
     internal List<VbaSlot> Shared { get; } = [];
 
@@ -71,5 +80,8 @@ public sealed class VbaProgram
     }
 
     internal static string DigestOf(VbaProject project, VbaModule module, VbaProcedure procedure) =>
-        Recording.DigestOf("vba:" + module.Name + "." + procedure.Name + "\n" + string.Concat(project.Modules.Select(m => m.Name.Length + ":" + m.Name + (int)m.Kind + m.Text.Length + ":" + m.Text)));
+        Recording.DigestOf("vba:" + module.Name + "." + procedure.Name + "\n" + string.Concat(project.Modules.Select(m => m.Name.Length + ":" + m.Name + (int)m.Kind + m.Text.Length + ":" + m.Text + Marks(m))));
+
+    /// <summary>What is not seen in the text of a class, and still says what it does; for a window, everything about its look: another button in the place of one is another macro.</summary>
+    private static string Marks(VbaModule m) => m.Kind == VbaModuleKind.Form ? "|" + m.Form?.Mark + "|" + (m.EachMember is null ? "" : m.EachMember + "|") : m.Kind != VbaModuleKind.Class || m is { IsPredeclared: false, DefaultMember: null, EachMember: null } ? "" : $"|{m.IsPredeclared}|{m.DefaultMember}|{m.EachMember}|";
 }

@@ -156,7 +156,7 @@ public sealed partial class WorkbookViewModel
         }
         if (!gone)
         {
-            if (Panel is PicturesPanel or ChartPanel)
+            if (Panel is PicturesPanel or ChartPanel or SlicerPanel)
             {
                 Panel.Commit();
             }

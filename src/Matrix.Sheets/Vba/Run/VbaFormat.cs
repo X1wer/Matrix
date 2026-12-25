@@ -42,7 +42,7 @@ internal static class VbaFormat
 
     // ---- Format ----
 
-    public static string Format(VbaConvert convert, object? value, string format)
+    public static string Format(VbaConvert convert, object? value, string format, int firstDay = 1, int firstWeek = 1)
     {
         if (value is VbaNull)
         {
@@ -81,7 +81,7 @@ internal static class VbaFormat
         }
         if (isDate)
         {
-            return OfDate(convert.ToDate(value), format, convert.Culture);
+            return OfDate(convert.ToDate(value), format, convert.Culture, firstDay, firstWeek);
         }
         if (value is null)
         {
@@ -176,7 +176,7 @@ internal static class VbaFormat
         return false;
     }
 
-    private static string OfDate(VbaDate date, string format, CultureInfo culture)
+    private static string OfDate(VbaDate date, string format, CultureInfo culture, int firstDay = 1, int firstWeek = 1)
     {
         var t = VbaConvert.Moment(date);
         var names = culture.DateTimeFormat;
@@ -240,7 +240,7 @@ internal static class VbaFormat
                     sb.Append(One((t.Month + 2) / 3));
                     break;
                 case 'w':
-                    sb.Append(One(count == 1 ? Weekday(t, 1) : Part("ww", t, 1, 1)));
+                    sb.Append(One(count == 1 ? Weekday(t, firstDay) : Part("ww", t, firstDay, firstWeek)));
                     break;
                 case 'c' when count == 1:
                     sb.Append(t.ToString("d", culture)).Append(' ').Append(t.ToString("T", culture));
@@ -276,9 +276,14 @@ internal static class VbaFormat
         {
             return text;
         }
-        // The letters go into the places from the right.
+        // The letters go into the places from the right; with "!" from the left.
+        var fromLeft = format.Contains('!', StringComparison.Ordinal);
         var sb = new StringBuilder();
         var ahead = places - text.Length;
+        if (fromLeft && ahead < 0)
+        {
+            throw VbaRunner.Unsupported("Format !");
+        }
         var at = 0;
         var place = 0;
         for (var i = 0; i < format.Length;)
@@ -296,7 +301,9 @@ internal static class VbaFormat
                     sb.Append(text, 0, -ahead);
                     at = -ahead;
                 }
-                sb.Append(place++ < ahead ? c == '@' ? " " : "" : text[at++].ToString());
+                var isFilled = fromLeft ? place < text.Length : place >= ahead;
+                place++;
+                sb.Append(isFilled ? text[at++].ToString() : c == '@' ? " " : "");
             }
             else if (c is not ('<' or '>' or '!'))
             {
@@ -375,6 +382,26 @@ internal static class VbaFormat
         return n is >= int.MinValue and <= int.MaxValue ? (int)n : throw new VbaError(6);
     }
 
+    /// <param name="t">The day.</param>
+    /// <param name="firstDay">With which day a week begins; 1 is Sunday.</param>
+    /// <param name="firstWeek">The first week of a year is the one with 1 January (1), with four days in it (2), or the first whole one (3).</param>
+    private static int Week(DateTime t, int firstDay, int firstWeek)
+    {
+        if (firstWeek is not (2 or 3))
+        {
+            return new GregorianCalendar().GetWeekOfYear(t, CalendarWeekRule.FirstDay, (DayOfWeek)(firstDay - 1));
+        }
+        // A week belongs to the year of its fourth day, or of its first one.
+        var begin = t.Date.AddDays(-(Weekday(t, firstDay) - 1));
+        var counts = begin.AddDays(firstWeek == 2 ? 3 : 0);
+        if (firstWeek == 2 && counts.Year > t.Year && begin == t.Date)
+        {
+            // There VBA itself is known to say 53 for some years, and it is right for others.
+            throw VbaRunner.Unsupported("ww, " + t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+        return (counts.DayOfYear - 1) / 7 + 1;
+    }
+
     public static int Part(string interval, DateTime t, int firstDay, int firstWeek) => interval.ToLowerInvariant() switch
     {
         "yyyy" => t.Year,
@@ -383,7 +410,7 @@ internal static class VbaFormat
         "y" => t.DayOfYear,
         "d" => t.Day,
         "w" => Weekday(t, firstDay),
-        "ww" => new GregorianCalendar().GetWeekOfYear(t, firstWeek switch { 2 => CalendarWeekRule.FirstFourDayWeek, 3 => CalendarWeekRule.FirstFullWeek, _ => CalendarWeekRule.FirstDay }, (DayOfWeek)(firstDay - 1)),
+        "ww" => Week(t, firstDay, firstWeek),
         "h" => t.Hour,
         "n" => t.Minute,
         "s" => t.Second,

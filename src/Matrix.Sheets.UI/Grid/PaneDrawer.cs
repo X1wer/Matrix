@@ -406,6 +406,11 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
                 painter.Charts.Draw(dc, chart, OnPixels(r), zoom, onPaper ? 0 : pixel);
                 continue;
             }
+            if (d.Slicer is { } slicer)
+            {
+                painter.Slicers.Draw(dc, slicer.Info, OnPixels(r), zoom, onPaper ? 0 : pixel, onPaper);
+                continue;
+            }
             if (d.IsButton)
             {
                 DrawButton(dc, OnPixels(r), d.ButtonText, d.Drawing.Index == pressed);

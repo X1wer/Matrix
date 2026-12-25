@@ -22,6 +22,13 @@ internal sealed class VbaHead
     /// <summary>The names of its lists of constants; as types they are whole numbers.</summary>
     public HashSet<string> Enums { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public List<VbaTypeText> Types { get; } = [];
+
+    public List<VbaEventText> Events { get; } = [];
+
+    /// <summary>The classes whose members it has as well.</summary>
+    public List<(VbaSpot At, string Name)> Implements { get; } = [];
+
     /// <summary>Something that changes the meaning of everything in the module.</summary>
     public VbaRefused? Problem { get; set; }
 }
@@ -82,6 +89,39 @@ internal sealed partial class VbaParser
         var isStatic = _t.Take(begins.Name).Any(t => t.Is("static"));
         var spot = VbaSpot.Of(_t[_i]);
         var (name, _, type) = OwnName();
+        var parameters = Parameters();
+        VbaVariable? result = null;
+        if (begins.Kind == VbaProcedureKind.Function || begins.Access == VbaAccess.Get)
+        {
+            result = new VbaVariable(spot, name, type ?? VbaType.Variant, null, null);
+            if (Take("as"))
+            {
+                var (of, said, _, _) = TypeName();
+                result = new VbaVariable(spot, name, of, said, null);
+                if (Take('('))
+                {
+                    // It gives an array.
+                    Expect(')');
+                    result = result with { Bounds = [] };
+                }
+            }
+        }
+        if (!AtEnd || begins.Access is VbaAccess.Let or VbaAccess.Set && parameters.Count == 0)
+        {
+            throw Bad();
+        }
+        Next();
+        var body = Block();
+        if (!Take("end") || !(Take("sub") || Take("function") || Take("property")) || !AtEnd)
+        {
+            throw Bad();
+        }
+        return new VbaRoutine(spot, name, begins.Kind, begins.Access, parameters, result, body) { IsStatic = isStatic };
+    }
+
+    /// <summary>What a procedure or an event is given, with the parentheses; none of them when there are none.</summary>
+    private List<VbaParameter> Parameters()
+    {
         var parameters = new List<VbaParameter>();
         if (Take('('))
         {
@@ -115,37 +155,7 @@ internal sealed partial class VbaParser
                 parameters.Add(new VbaParameter(variable, byVal, optional, rest, Take('=') ? Expression() : null));
             }
         }
-        VbaVariable? result = null;
-        if (begins.Kind == VbaProcedureKind.Function)
-        {
-            result = new VbaVariable(spot, name, type ?? VbaType.Variant, null, null);
-            if (Take("as"))
-            {
-                var (of, className, unknown, _) = TypeName();
-                result = new VbaVariable(spot, name, of, className, null) { Unknown = unknown };
-                if (Take('('))
-                {
-                    // It gives an array.
-                    Expect(')');
-                    result = result with { Bounds = [] };
-                }
-            }
-        }
-        if (!AtEnd)
-        {
-            throw Bad();
-        }
-        Next();
-        var body = Block();
-        if (!Take("end") || !(Take("sub") || Take("function") || Take("property")) || !AtEnd)
-        {
-            throw Bad();
-        }
-        if (isStatic)
-        {
-            body.Insert(0, new VbaRefused(spot, "macro.vba.unsupported", "Static"));
-        }
-        return new VbaRoutine(spot, name, begins.Kind, begins.IsPrivate, parameters, result, body);
+        return parameters;
     }
 
     private static readonly HashSet<string> OfFiles = new(["open", "close", "print", "write", "put", "get", "seek", "lock", "unlock", "name", "line", "input", "reset", "width"], StringComparer.OrdinalIgnoreCase);
@@ -199,8 +209,8 @@ internal sealed partial class VbaParser
                 into.Add(new VbaDim(at, Variables()));
                 break;
             case "static":
-                into.Add(new VbaRefused(at, "macro.vba.unsupported", first.Text));
-                Skip();
+                _i++;
+                into.Add(new VbaDim(at, [.. Variables().Select(v => v with { IsStatic = true })]));
                 break;
             case "const":
                 _i++;
@@ -265,6 +275,36 @@ internal sealed partial class VbaParser
                 _i++;
                 into.Add(new VbaGoTo(at, LabelName()));
                 break;
+            case "gosub" when !(next is { } g && g.IsSign('=')):
+                _i++;
+                into.Add(new VbaGoSub(at, LabelName()));
+                break;
+            case "return" when AtEndAfter(1):
+                _i++;
+                into.Add(new VbaBack(at));
+                break;
+            case "raiseevent":
+                _i++;
+                var told = Here is { Kind: VbaTokenKind.Word } e ? e.Text : throw Bad();
+                _i++;
+                var given = new List<VbaArg>();
+                if (Take('('))
+                {
+                    given = Arguments(')');
+                    Expect(')');
+                }
+                into.Add(new VbaTell(at, told, given));
+                break;
+            case "error" when !(next is { } y && (y.IsSign('=') || y.IsSign('.') && y.Start == first.Start + first.Length)) && !AtEndAfter(1):
+                _i++;
+                into.Add(new VbaThrow(at, Expression()));
+                break;
+            case "lset" or "rset" when !(next is { } z && (z.IsSign('=') || z.IsSign('.') && z.Start == first.Start + first.Length)):
+                _i++;
+                var aligned = Postfix(Start());
+                Expect('=');
+                into.Add(new VbaAlign(at, aligned, Expression(), first.Is("rset")));
+                break;
             case "on":
                 On(at, into);
                 break;
@@ -278,9 +318,9 @@ internal sealed partial class VbaParser
                 break;
             case "doevents" or "beep" when AtEndAfter(1):
                 _i++;
-                into.Add(new VbaNothingDone(at));
+                into.Add(new VbaNothingDone(at, first.Is("doevents")));
                 break;
-            case "gosub" or "return" or "lset" or "rset" or "stop" or "raiseevent" or "event" or "type" or "enum" or "option" or "implements" or "error" when !(next is { } x && x.IsSign('=')):
+            case "stop" or "event" or "type" or "enum" or "option" or "implements" when !(next is { } x && x.IsSign('=')):
                 into.Add(new VbaRefused(at, "macro.vba.unsupported", first.Text));
                 Skip();
                 break;
@@ -352,18 +392,14 @@ internal sealed partial class VbaParser
         into.Add(new VbaDo(at, new VbaApply(spot, new VbaDot(spot, name, member), args)));
     }
 
-    /// <param name="hearing">Collects those that would hear of what happens; only modules can have them.</param>
-    private List<VbaVariable> Variables(HashSet<string>? hearing = null)
+    /// <param name="mayHear">Whether some of them can hear of what happens; only those of modules can.</param>
+    private List<VbaVariable> Variables(bool mayHear = false)
     {
         var all = new List<VbaVariable>();
         do
         {
-            var hears = hearing is not null && Take("withevents");
-            all.Add(Declared());
-            if (hears)
-            {
-                hearing!.Add(all[^1].Name);
-            }
+            var hears = mayHear && Take("withevents");
+            all.Add(Declared() with { Hears = hears });
         }
         while (Take(','));
         return all;
@@ -388,29 +424,41 @@ internal sealed partial class VbaParser
         var items = new List<(VbaExpr, VbaVariable)>();
         do
         {
-            // "ReDim x(5)" and "ReDim box.list(5)": the last parenthesis is the size.
+            // "ReDim x(5)" and "ReDim boxes(2).list(5)": the last parenthesis is the size.
             var made = Start();
-            while (Take('.'))
+            var bounds = new List<(VbaExpr? Low, VbaExpr High)>();
+            for (var length = 0; ; length++)
             {
-                made = new VbaDot(Spot, made, MemberName(out _));
-            }
-            var spot = made.At;
-            Expect('(');
-            var bounds = new List<(VbaExpr?, VbaExpr)>();
-            while (!Take(')'))
-            {
-                if (bounds.Count > 0)
+                if (length > MostDeep)
                 {
-                    Expect(',');
+                    throw new VbaSyntaxException(Spot, "macro.stop.deep");
                 }
-                var first = Expression();
-                bounds.Add(Take("to") ? (first, Expression()) : (null, first));
+                while (Take('.'))
+                {
+                    made = new VbaDot(Spot, made, MemberName(out _));
+                }
+                Expect('(');
+                bounds.Clear();
+                while (!Take(')'))
+                {
+                    if (bounds.Count > 0)
+                    {
+                        Expect(',');
+                    }
+                    var first = Expression();
+                    bounds.Add(Take("to") ? (first, Expression()) : (null, first));
+                }
+                if (!IsSign('.') && !IsSign('('))
+                {
+                    break;
+                }
+                made = new VbaApply(made.At, made, [.. bounds.Select(b => b.Low is null ? new VbaArg(null, b.High) : throw Bad())]);
             }
-            var variable = new VbaVariable(spot, made is VbaName n ? n.Name : "", VbaType.Variant, null, bounds);
+            var variable = new VbaVariable(made.At, made is VbaName n ? n.Name : "", VbaType.Variant, null, [.. bounds]);
             if (Take("as"))
             {
-                var (type, className, unknown, _) = TypeName();
-                variable = variable with { Type = type, ClassName = className ?? "", Unknown = unknown };
+                var (type, said, _, _) = TypeName();
+                variable = variable with { Type = type, Said = said, HasType = true };
             }
             items.Add((made, bounds.Count == 0 ? throw Bad() : variable));
         }
@@ -680,12 +728,24 @@ internal sealed partial class VbaParser
     private void On(VbaSpot at, List<VbaStatement> into)
     {
         _i++;
-        if (!Take("error"))
+        if (!Is("error") || AtEndAfter(1))
         {
-            into.Add(new VbaRefused(at, "macro.vba.unsupported", "On … GoTo"));
-            Skip();
+            var number = Expression();
+            var comesBack = Is("gosub");
+            if (!Take("gosub"))
+            {
+                Expect("goto");
+            }
+            var labels = new List<string>();
+            do
+            {
+                labels.Add(LabelName());
+            }
+            while (Take(','));
+            into.Add(new VbaOnGo(at, number, comesBack, labels));
             return;
         }
+        _i++;
         if (Take("resume"))
         {
             Expect("next");
@@ -751,6 +811,7 @@ internal sealed partial class VbaParser
             return;
         }
         var isPublic = Is("public") || Is("global");
+        var isPrivate = Is("private");
         if (isPublic || Is("private") || Is("dim"))
         {
             _i++;
@@ -767,15 +828,11 @@ internal sealed partial class VbaParser
         }
         else if (Is("type") && _i + 1 < _t.Count && _t[_i + 1].Kind == VbaTokenKind.Word)
         {
-            Refuse(_t[_i + 1].Text, "macro.vba.unsupported", "Type " + _t[_i + 1].Text);
-            while (!_isOver && !(Is("end", "type") && _i == 0))
-            {
-                Next();
-            }
+            Type(head, depends);
         }
         else if (Take("enum"))
         {
-            Enum(head, depends);
+            Enum(head, depends, !isPrivate);
         }
         else if (Take("const"))
         {
@@ -791,9 +848,18 @@ internal sealed partial class VbaParser
                 }
             }
         }
-        else if (Is("event") || Is("implements"))
+        else if (Take("event"))
         {
-            // Only classes and windows have them, and those cannot be used here anyway.
+            var (name, spot, _) = OwnName();
+            if (!depends)
+            {
+                head.Events.Add(new VbaEventText(spot, name, Parameters()));
+            }
+        }
+        else if (Take("implements"))
+        {
+            var spot = Spot;
+            head.Implements.Add((spot, TypeName().Said ?? throw Bad()));
         }
         else if (Here is { } t && t.Kind == VbaTokenKind.Word && t.Text.StartsWith("def", StringComparison.OrdinalIgnoreCase) && _i == 0)
         {
@@ -801,12 +867,11 @@ internal sealed partial class VbaParser
         }
         else if (_i > 0)
         {
-            var hearing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var v in Variables(hearing))
+            foreach (var v in Variables(mayHear: true))
             {
-                if (depends || hearing.Contains(v.Name))
+                if (depends)
                 {
-                    Refuse(v.Name, "macro.vba.unsupported", depends ? "#If" : "WithEvents");
+                    Refuse(v.Name, "macro.vba.unsupported", "#If");
                 }
                 else
                 {
@@ -820,8 +885,44 @@ internal sealed partial class VbaParser
         }
     }
 
+    /// <summary>Several values under one name. One that cannot be read is only refused when somebody uses it.</summary>
+    private void Type(VbaHead head, bool depends)
+    {
+        var isPublic = _i == 0 || !_t[_i - 1].Is("private");
+        _i++;
+        var (at, name) = (Spot, _t[_i].Text);
+        var fields = new List<VbaVariable>();
+        (string Key, string What)? refused = depends ? ("macro.vba.unsupported", "#If") : null;
+        Next();
+        while (!_isOver && !(Is("end", "type") && _i == 0))
+        {
+            try
+            {
+                if (refused is null)
+                {
+                    fields.Add(Declared(isField: true));
+                    refused = AtEnd ? null : ("macro.vba.unsupported", "Type " + name);
+                }
+            }
+            catch (VbaSyntaxException)
+            {
+                refused = ("macro.vba.unsupported", "Type " + name);
+            }
+            Next();
+        }
+        if (refused is { } r)
+        {
+            head.Refused[name] = r;
+        }
+        else
+        {
+            head.Types.Add(new VbaTypeText(at, name, fields, isPublic));
+        }
+        _i = _t.Count;
+    }
+
     /// <summary>Constants that count upwards by themselves.</summary>
-    private void Enum(VbaHead head, bool depends)
+    private void Enum(VbaHead head, bool depends, bool isPublic)
     {
         var list = OwnName().Name;
         head.Enums.Add(list);
@@ -846,7 +947,7 @@ internal sealed partial class VbaParser
             else
             {
                 // Without "Private" everybody can use them.
-                head.Constants.Add((new VbaVariable(at, name, VbaType.Long, null, null), value, true));
+                head.Constants.Add((new VbaVariable(at, name, VbaType.Long, null, null), value, isPublic));
             }
             Next();
         }

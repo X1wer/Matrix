@@ -1,5 +1,103 @@
 # Változások / Changes
 
+## 0.2.0 – előkészítés alatt / in preparation
+
+- Jelszóval védett fájlok (az Excel 2007 óta használt fajtái) megnyitása és mentése; jelszó beállítása, cseréje, levétele a Menüben.
+  A félretett eredeti és a nem mentett munka másolata is ezt a jelszót kapja. / Files with a password (the kinds Excel has used since
+  2007) are opened and saved; a password is set, changed and removed in the Menu. The original that is put by and the copy of unsaved
+  work get the same password.
+- Régi Excel-fájlok (xls, xlt; Excel 97–2003) megnyitása: cellák, képletek, formázás, méretek, egyesítés, több munkalap, nevek, jegyzetek,
+  hivatkozások, szűrő, táblázat, színezési és beviteli szabályok, képek, nyomtatási beállítás, védelem, makrók, jelszó. Mentéskor új
+  xlsx- vagy xlsm-fájl készül, a régi érintetlen; ami nem jön át (például diagram, alakzat, kimutatás), azt a program felsorolja. /
+  Old Excel files (xls, xlt; Excel 97–2003) are opened: cells, formulas, formats, sizes, merged cells, several sheets, names, notes,
+  links, filter, tables, colouring and input rules, pictures, page settings, protection, macros, passwords. Saving makes a new xlsx or
+  xlsm file, and the old one is left alone; what does not come along (charts, shapes, pivot tables, for example) is listed.
+- Bináris Excel-fájlok (xlsb) megnyitása: a cellák, képletek, formázás és minden más, amit az Excel oda ment, a diagramok, képek, táblázatok,
+  kimutatások, szeletelők, lekérdezések, makrók is. Mentéskor új xlsx- vagy xlsm-fájl készül, az eredeti érintetlen; ami nem jön át (például
+  egyéni nézet, makrólap, adatmodellből készült kimutatás), azt a program felsorolja. / Binary Excel files (xlsb) are opened: cells, formulas, formats and
+  whatever else Excel saves there, charts, pictures, tables, pivot tables, slicers, queries and macros too. Saving makes a new xlsx or xlsm
+  file, and the original is left alone; what does not come along (custom views, macro sheets, pivot tables made from a data model, for
+  example) is listed.
+- Kimutatások, amelyek többet tudnak az összeadásnál, frissíthetők: százalékos, gyűjtött, az előzőhöz mért és helyezést mutató eredmények;
+  „első 10”-es, feltételes és dátumszűrő; hetenként, naponta, óránként, számközönként vagy kézzel csoportosított elemek; számított mező és
+  elem; másféle részösszegek; értékhez kötött színezés; egymás alá írt értékek, üres sorok, ismételt címkék. / Pivot tables that do more
+  than add up can be refreshed: percentages, running totals, differences and ranks; filters like "top 10", by result or by date; items grouped
+  by week, day, hour, by ranges or by hand; calculated fields and items; totals of other kinds; colours by value; values one below the other,
+  blank lines, repeated labels.
+- Új kimutatásnál választható, hogyan mutassa az eredményt, mennyi látszódjon belőle (csak a legnagyobbak), a dátum hetente, a szám számközönként;
+  és kerülhet a lista mellé vagy meglévő munkalapra is. A csoportok a nevük melletti gombbal be- és kicsukhatók. / For a new pivot table it can
+  be chosen how results are shown, how many of them (only the largest), dates by week and numbers in ranges; and it can go beside the list or on
+  a sheet that is there. Groups fold with the button beside their names.
+- Szeletelő és idősor: a fájlban lévők látszanak és kattinthatók, és újak is készíthetők táblázathoz és kimutatáshoz, nagy gombokkal. Egy szeletelő
+  több kimutatást is szűrhet, a kimutatások szeletelővel is frissíthetők. A panelről egér nélkül és képernyőolvasóval is minden elérhető. /
+  Slicers and timelines: those in files are shown and can be pressed, and new ones can be made for tables and pivot tables, with large buttons. One
+  slicer can filter several pivot tables, and pivot tables with slicers can be refreshed. The panel does all of it without a mouse and
+  for screen readers.
+- Az Excel-makrók írójának saját ablakai (UserForm) megnézhetők: képen, úgy, ahogy az Excel mutatná, mellettük felsorolás arról, mi van rajtuk, és út a
+  hozzájuk tartozó makrókhoz. / Windows made by the author of macros of Excel (UserForm) can be looked at: a picture of each as Excel would
+  show it, beside it a list of what is on it, and the way to its macros.
+- Az ilyen ablakot használó makrók futtathatók is, ugyanúgy egyenként adott engedéllyel. Szövegmező, gomb, jelölőnégyzet, választógomb, lista,
+  lenyíló lista, keret, lapok, görgetősáv, léptető, kép; az események az Excelben mért sorrendben követik egymást. Az ablak nagyítható, egér nélkül és
+  képernyőolvasóval is használható, és mindig leállítható; ami rajta történt, lépésenként vonható vissza. / Macros that use such windows can be run as
+  well, each with your permission as before. Boxes for text, buttons, boxes to tick, option buttons, lists, drop-down lists, frames, pages, scroll bars,
+  spin buttons, pictures; events come in the order measured with Excel. A window can be made larger, works without a mouse and with a
+  screen reader, and can always be stopped; what was done on it is undone step by step.
+- Olyan Excel-makró, amelyben egy típus nélküli számláló 32 767 fölé ment (`For i = 1 To 40000`), hibásan túlcsordulással állt le; javítva. / A macro of
+  Excel whose counter has no type and went beyond 32,767 (`For i = 1 To 40000`) was stopped with an overflow by mistake; that is put right.
+- Több Excel-makró futtatható: saját típus (`Type`), osztálymodul, `Property`, `Implements`, saját esemény (`RaiseEvent`, `WithEvents`), `GoSub`,
+  `On … GoTo`, `Static`, állandó hosszú szöveg (`String * 10`), `LSet`, `RSet`, `Error`, `lista!név`. / More macros of Excel can be run: types of
+  their own (`Type`), class modules, `Property`, `Implements`, events of their own (`RaiseEvent`, `WithEvents`), `GoSub`, `On … GoTo`, `Static`, texts of a
+  fixed length (`String * 10`), `LSet`, `RSet`, `Error`, `list!name`.
+- Biztonsági javítás: egy fájlban lévő betűtípusnév eddig egy másik géphez vagy mappához is vezethetett, és a program onnan próbálta volna betölteni a
+  betűket. Most csak közönséges név számít. / A security fix: the name of a font in a file could lead to another computer or folder until now, and the
+  program would have tried to fetch the letters from there. Now only ordinary names count.
+- Képek, diagramok és szeletelők, amelyek nem méreteződnek a cellákkal, akkor is megtartják a méretüket, ha alattuk sorok tűnnek el (például szűréskor). /
+  Pictures, charts and slicers that are not sized with the cells keep their size when rows under them are hidden, by a filter for example.
+- Dátumra szűrt oszlop az Excelben is dátumként szűrődik. / A column filtered by days is filtered by days in Excel, too.
+- Olyan kimutatás, amelynek a szűrőjében előbb több, majd egyetlen elem volt kiválasztva, az Excelnek sérült fájlt adott; javítva. / A pivot table whose
+  filter had several items chosen and then a single one made a file Excel took for damaged; that is put right.
+- A mai Excellel készült kimutatások egyikét sem frissítette a program egy ártalmatlan verzióbejegyzés miatt; most már igen. / Pivot tables made
+  with today's Excel were never refreshed because of a harmless note about its version; now they are.
+- Csökkenő sorrendnél az egyforma eredmények sorrendje olyan, mint az Excelben. / Equal results in descending order stand as in Excel.
+- Nagyon nagy betűnél a fájlról szóló üzenet mellett is látszik a munkalap. / With very large letters the sheet can be seen beside the
+  notice about the file, too.
+- Valódi Excellel kipróbálva, és amit az Excel sérültnek vett, kijavítva: / Tried with Excel itself, and what Excel took for damaged is put right:
+  - diagram, amelynek a számai között hiba áll (például `#ZÉRÓOSZTÓ!`); / a chart with an error among its numbers (`#DIV/0!`, for example);
+  - szűrő, amely egy táblázat fölötti sorból indulva a táblázatra is rákerült; / a filter that began in a row above a table and lay over the table, too;
+  - szűrt lista, amely az alatta lévő táblázatig nőtt: a szűrő megáll a táblázat előtt; / a filtered list that has grown down to a table: its filter stops before the
+    table;
+  - hivatkozás olyan munkalapra, amelynek a neve oszlop- vagy sorszámnak látszik (például `C3PO`, `R2D2`); / a reference to a sheet whose name looks like the
+    number of a column or row (`C3PO`, `R2D2`);
+  - olyan képlet, amelyet a Mátrix értett, az Excel nem (például `=SOR(1)`, `=SZUMHA(A1:A3;1;)`): beíráskor most megmondja, mi a baj; / formulas Mátrix understood
+    and Excel does not (`=ROW(1)`, `=SUMIF(A1:A3,1,)`, for example): what is wrong is told while typing;
+  - kimutatás olyan listából, amelynek egyik oszlopában számok és dátumok is vannak; / a pivot table of a list with numbers and dates in one column;
+  - új kimutatás: már nem kéri, hogy az Excel megnyitáskor frissítse, mert abba az Excel néha beleomlott. / a new pivot table no longer asks Excel to refresh it on
+    opening, for Excel sometimes broke down over that.
+- Ha egy képlet törölt cellákra hivatkozik, a `SZUMHA`, az `XKERES` és társai `#HIV!` hibát adnak, mint az Excel. / When a formula refers to deleted cells, `SUMIF`,
+  `XLOOKUP` and others give `#REF!`, as Excel does.
+- Más programmal készült fájl, amelyből kimaradt a tömbképletek eredménye, most már menthető: eddig a mentés utáni ellenőrzés tévesen
+  hibát jelzett. / A file of another program without the results of its array formulas can be saved now: the check after saving took
+  that for a fault.
+- A függvények határesetei az Excelhez mérve (több mint 600 kiszámoltatott képlet): az `ÁTHELYEZ` és az `ELTÁVOLÍT` eredménye cellaként is használható
+  (`DARABTELI(ELTÁVOLÍT(A:A;1);"x")`), a `SZUM(SOR(A1:A9))` mind a kilenc sort összeadja, a `SZUMHATÖBB` és társai eltérő méretű tartományoknál
+  hibát adnak, a `KICSI` lefelé kerekíti a sorszámot, a `RÓMAI` a rövidebb alakokat is tudja, a `{IGAZ\HAMIS}` beírható; pontosabb az
+  `ISO.HÉT.SZÁMA`, `LKO`, `LKT`, `T.PRÓB`, `Z.PRÓB`, `KHINÉGYZET.PRÓBA`, `NEGBINOM.ELOSZLÁS`, `FKERES`, `XKERES`, `DÁTUM`, `IDŐ`, `ÁTLAGA` és még húsz. / The edges of the
+  functions measured with Excel (more than 600 formulas worked out by it): what `TAKE` and `DROP` give can be used as cells
+  (`COUNTIF(DROP(A:A,1),"x")`), `SUM(ROW(A1:A9))` adds up all nine rows, `SUMIFS` and the like give an error for ranges of different size, `SMALL`
+  rounds its number down, `ROMAN` knows the shorter forms; `ISOWEEKNUM`, `GCD`, `LCM`, `T.TEST`, `Z.TEST`, `CHISQ.TEST`, `NEGBINOM.DIST`, `VLOOKUP`,
+  `XLOOKUP`, `DATE`, `TIME`, `AVERAGEA` and some twenty more are more exact.
+- Az `ÖSSZ.MUNKANAP` egy elírt, több milliárdos dátumnál befagyasztotta a programot; most `#SZÁM!` hibát ad. / `NETWORKDAYS` froze the program for a mistyped day of
+  thousands of millions; now it gives `#NUM!`.
+- Kimutatás: a sorcímkék más számformátuma és az időközben kiürült lista sem akasztja meg a frissítést; ha a kimutatásnak más oszlopai lettek, a belőle készült
+  diagramról a program szól. / Pivot tables: neither another number format for the labels nor a list that has been emptied stops a refresh; when a table has got other
+  columns, the program tells about the chart made from it.
+- Szűrő: ha egy oszlopban ugyanaz a nap dátumként és szövegként is szerepel, mindkettő látszik, ha kiválasztod. / Filter: when a column has the same day as a day and as
+  a text, both are shown when it is chosen.
+- Excel-makrók: az értékadás bal oldala a jobb oldal után számolódik ki, mint az Excelben (`a(n) = Kov()`); a `Len` a számok helyigényét adja; pontosabb a hetek száma
+  (`Format`, `DatePart`), a `FormatNumber`, az `StrConv`, a 0. nap szövege; ami eltérne (például `Rows.Insert CopyOrigin`), annál megáll. / Macros of Excel: where a
+  value goes is worked out after the value, as in Excel (`a(n) = Nxt()`); `Len` gives the room numbers take; the numbers of weeks (`Format`, `DatePart`),
+  `FormatNumber`, `StrConv` and the text of day 0 are right; it stops at what would come out differently (`Rows.Insert CopyOrigin`, for example).
+
 ## 0.1.0 – 2026-12-24
 
 Az első változat. / The first version.

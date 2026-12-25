@@ -91,7 +91,8 @@ internal static class ChartCache
         var written = now.Values.Select(v => v.Kind switch
         {
             ValueKind.Empty => null,
-            ValueKind.Error => Name(v.Error),
+            // Among numbers Excel knows this one error only, and takes a file with another one here for damaged; it writes 0 itself.
+            ValueKind.Error => v.Error is ErrorCode.NA or ErrorCode.Circular ? Name(ErrorCode.NA) : "0",
             ValueKind.Text => "0",
             _ => v.Number.ToString("R", CultureInfo.InvariantCulture),
         }).ToList();

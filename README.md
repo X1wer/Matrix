@@ -9,12 +9,15 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 > (`Matrix-<verzió>-Windows-x64-portable.zip`, mellette az ellenőrző összeg a `SHA256SUMS` fájlban). Kibontás után a
 > `Matrix.exe` telepítés nélkül indul.
 >
-> **Állapot: 0.1 – az első változat.** Magával az Excellel még nem próbáltuk ki, ezért fontos fájlnál tarts meg egy másolatot
-> az eredetiből (a program magától is félretesz egyet, mielőtt először felülír egy fájlt).
+> **Állapot: 0.2.** Az Excel 2024-gyel kipróbálva: az ő fájljait itt megnyitva és elmentve, az itt készülteket ott megnyitva. Régebbi
+> Excellel nem próbáltuk, ezért fontos fájlnál tarts meg egy másolatot az eredetiből (a program magától is félretesz egyet, mielőtt
+> először felülír egy fájlt).
 
 ## Mit tud?
 
-- **Fájlok:** xlsx, xlsm, xltx, xltm megnyitása és mentése; csv, tsv, txt. Több ablak, több munkalap.
+- **Fájlok:** xlsx, xlsm, xltx, xltm megnyitása és mentése; csv, tsv, txt; a bináris xlsb és a régi xls (Excel 97–2003) megnyitása és mentése új xlsx-ként. Több ablak, több munkalap.
+- **Jelszó egy fájlra:** az Excel jelszavas fájljait megnyitja, és ő is úgy menti őket, hogy az Excel ugyanazzal a jelszóval nyitja
+  meg (AES-256). Jelszót a Menüben adhatsz, cserélhetsz és vehetsz le. A program saját másolatai is ezt a jelszót kapják.
 - **Cellák:** beírás a cellába vagy a képletsorba; betű, méret, szín, kitöltés, szegély, igazítás, törés, döntés,
   egyesítés; számformátumok (pénznem, dátum, százalék és a többi); sor- és oszlopméret, elrejtés.
 - **Képletek:** több mint 400 függvény magyar és angol néven is (SZUM és SUM), beírás közben felkínálja és elmagyarázza őket;
@@ -25,11 +28,18 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 - **Összesítés egy kattintással:** kattints a listádba, és nyomd meg az „Összesítés” gombot az Adatok fülön: látod az összeget,
   az átlagot és a darabot, és azt, hogy mennyi van kategóriánként, havonta vagy évente. Új munkalapra is teheted, képletekkel.
 - **Kimutatás:** kattints a listádba, és nyomd meg a „Kimutatás” gombot a Beszúrás fülön. Válaszd ki, mi szerint csoportosítson
-  (dátumnál havonta, negyedévente vagy évente is), és mit számoljon: összeget, darabot, átlagot, legkisebbet vagy legnagyobbat.
-  Rögtön látod, milyen lesz, és később is bármikor átrendezheted, szűrheted. Valódi kimutatásként kerül a fájlba. Ha az adatok
-  megváltoztak, a lap tetején szól, és egy gombbal frissíthető, a lista új soraival együtt.
+  (dátumnál hetente, havonta, negyedévente vagy évente, számoknál számközönként is), és mit számoljon: összeget, darabot, átlagot,
+  legkisebbet vagy legnagyobbat.
+  Mutathatja az egész százalékában, sorról sorra gyűjtve, az előzőhöz képest vagy helyezésként is, és kérheted csak a legnagyobbakat.
+  Rögtön látod, milyen lesz, és később is bármikor átrendezheted, szűrheted; a csoportjai − és + gombbal be- és kicsukhatók. Kerülhet
+  új munkalapra vagy a lista mellé. Valódi kimutatásként kerül a fájlba. Ha az adatok megváltoztak, a lap tetején szól, és egy gombbal
+  frissíthető, a lista új soraival együtt.
 - **Meglévő kimutatások:** a fájlokban lévők a színeikkel együtt látszanak. Azt frissíti és rendezi át, amelynek minden beállítását
-  érti; a többinél megmondja, miért nem, és változatlanul megőrzi.
+  érti, a számított mezővel, kézi vagy számközös csoporttal, különleges szűrővel, saját részösszeggel, értékhez kötött színezéssel
+  készülteket is; a többinél megmondja, miért nem, és változatlanul megőrzi.
+- **Szeletelő és idősor:** nagy gombok a táblázat vagy a kimutatás mellé: egy kattintás a „Piac” gombra, és csak a piaci sorok látszanak.
+  Kimutatásnál hónapok sora is lehet, amelyen húzással jelölöd ki az időszakot, és egy szeletelő több kimutatást is szűrhet. Az Excelben
+  készültek itt is működnek, az itt készültek az Excelben is.
 - **Részösszeg és csoportok:** minden csoport alá összesítő sor kerül, és a csoportok a lap szélén lévő − és + jellel be- és
   kicsukhatók. A részösszegek eltávolítása után a lista sorai maradnak. Sorokat és oszlopokat magad is csoportosíthatsz
   (Alt+Shift+→).
@@ -111,12 +121,16 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 - **Gomb a munkalapon:** egy kattintásra lefuttat egy felvételt vagy makrót. Ezek a gombbal együtt a fájlban maradnak.
 - **Excel-makrók megnézése:** ha egy fájlban Excelhez írt (VBA-) makró van, elolvashatod, kereshetsz benne, és kimásolhatod.
   Hétköznapi szavakkal azt is elmondja, mit csinálna az Excelben, és mi indítaná el; ha gyanús dolgot lát, piros sávval szól,
-  és megmutatja, melyik sorban van. Megnézni mindig veszélytelen: magától egyik sem indul el.
+  és megmutatja, melyik sorban van. A makrók írójának saját ablakait (UserForm) is megmutatja képen, felsorolással, a hozzájuk
+  tartozó makrókkal. Megnézni mindig veszélytelen: magától egyik sem indul el.
 - **Excel-makrók futtatása, egyenként adott engedéllyel:** a gyakori, csak a munkafüzetben dolgozó makrók itt is lefutnak, a
-  listából vagy a munkalapon lévő gombjukkal. Cellákat írnak és olvasnak, képletet tesznek be, formáznak, rendeznek, szűrnek,
-  munkalapot vesznek fel, üzennek és kérdeznek. Minden makró első indítása előtt megkérdezi, engeded-e; az engedély bármikor
-  visszavonható. Az eredmény egyetlen visszavonással eltűnik. Ha egy makróban akár egy olyan utasítás van, amit nem ismer,
-  vagy ami fájlhoz, programhoz, internethez nyúlna, a makró el sem indul, és megmondja, melyik sor miatt.
+  listából vagy a munkalapon lévő gombjukkal. Cellákat írnak és olvasnak, képletet tesznek be, formáznak, rendeznek,
+  szűrnek, munkalapot vesznek fel, üzennek és kérdeznek; saját típusuk és osztályuk is lehet. Minden makró első indítása
+  előtt megkérdezi, engeded-e; az engedély bármikor visszavonható. Az eredmény egyetlen visszavonással eltűnik. A makró
+  írójának saját ablakai (UserForm) is megnyílnak és használhatók: szövegmezők, gombok, jelölőnégyzetek, listák, keretek,
+  lapok. Nagyíthatók, és egér nélkül, képernyőolvasóval is kezelhetők; ami rajtuk történt, lépésenként vonható vissza. Ha
+  egy makróban akár egy olyan utasítás van, amit nem ismer, vagy ami fájlhoz, programhoz, internethez nyúlna, a makró el sem
+  indul, és megmondja, melyik sor miatt.
 - **Nyomtatás** előnézettel: papír, tájolás, margó, minden oszlop egy lapra, fejléc minden lapon, oldalszám.
 - **Kényelem:** betűméret 70–250%, betűvastagság, a jelek mérete, világos, sötét és neon színek; minden művelet
   visszavonható. A nagy betűkhöz a gombok és a panelek is átrendeződnek, hogy a munkalapból maradjon látható.
@@ -131,7 +145,7 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 
 ## Hogyan vigyáz a fájljaidra?
 
-- **Amit nem ismer, azt megőrzi.** Az Excel makrói (bájtra pontosan), szeletelők, különleges kimutatások és diagramok: ezeket még nem
+- **Amit nem ismer, azt megőrzi.** Az Excel makrói (bájtra pontosan), alakzatok, különleges kimutatások és diagramok: ezeket még nem
   szerkeszti, de mentéskor benne maradnak a fájlban, és megnyitáskor szól róluk.
 - **Más felvétele és makrója csak kérdés után indul el.** Előbb azt is megnézheted, mit csinál. A megnyitott munkafüzeten kívül
   egyik sem fér hozzá semmihez: fájlhoz, programhoz, internethez sem. A túl sokáig futó vagy túl sok memóriát kérő makró magától
@@ -150,13 +164,15 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
   felirat áll, a nyomtatásban is. Diagramot kivágni vagy diagramként másolni nem lehet, csak képként. Értékgörbét még nem
   készít. A térbeli diagram síkban látszik; a trendvonal, a hibasáv és a diagram alatti adattábla nem látszik, de a
   fájlban megmarad.
-- Kimutatásban nem tud százalékos eredményt, számított mezőt, „első 10” szűrőt, kézzel vagy számközönként csoportosított elemeket
-  és szeletelőt; az ilyen kimutatást megmutatja és megőrzi, de nem frissíti. A kimutatás csoportjait nem lehet be- és kicsukni.
-  Mindig új munkalapra készül.
-- Az Excel makróit nem szerkeszti, és csak a gyakori részüket futtatja: űrlapot (UserForm), saját osztályt, diagramot, kimutatást,
-  másik munkafüzetet, mentést és nyomtatást nem. Ami az Excelben magától indulna (megnyitáskor, egy cella átírásakor), itt nem
-  indul el, ezért az eredmény eltérhet. Amit a makrókról mond, azt a szövegükből következteti ki: tévedhet, és nem
-  helyettesíti a vírusirtót. A saját felvételeit és makróit pedig az Excel nem ismeri: ott a gomb csak egy feliratos alakzat.
+- Kimutatásban nem tud egyesített címkéket, egymás mellé tett szűrőket, és olyat sem, amelynek az adatai nem a
+  fájlból valók; az ilyen kimutatást megmutatja és megőrzi, de nem frissíti. Számított mezőt, kézi csoportot, saját részösszeget újat nem
+  készít: ami az Excelben készült, azt frissíti.
+- Az Excel makróit nem szerkeszti, és csak a gyakori részüket futtatja: diagramot, kimutatást, másik munkafüzetet, mentést
+  és nyomtatást nem. Olyan ablakot sem nyit meg, amelyen más program vezérlője (ActiveX) van. Az ablakok minden futtatáskor
+  üresen nyílnak; az Excel két futás között is megőrizheti, ami bennük van. Ami az Excelben magától indulna (megnyitáskor, egy
+  cella átírásakor), itt nem indul el, ezért az eredmény eltérhet. Amit a makrókról mond, azt a szövegükből következteti ki:
+  tévedhet, és nem helyettesíti a vírusirtót. A saját felvételeit és makróit pedig az Excel nem ismeri: ott a gomb csak egy
+  feliratos alakzat.
 - A saját nyelvén írt makró nem készít diagramot, kimutatást, képet, és nem kérdez a futása közben; az üzeneteit a végén
   mutatja meg.
 - Felvételből kimarad a kép beszúrása, az adatlap beállítása és az, ami más programból vagy fájlból kerül a lapra; erről a program szól. A felvétel egy
@@ -180,9 +196,21 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 - Táblázatot egészben kivágni és máshová tenni nem lehet; a máshová másolt táblázat ott sima lista lesz. A fejléc nem
   kapcsolható ki, és a táblázatok kinézete csak hasonlít az Excelére: a sárga és szürke háttéren a betű itt sötét, hogy
   olvasható legyen.
-- Jelszóval védett fájlt, a régi xls-t és az xlsb-t nem nyitja meg.
-- Néhány ritka függvényt (kötvények, komplex számok, Bessel, kockafüggvények, webes lekérdezés) nem számol újra: ott az Excel által
-  tárolt eredmény látszik.
+- Az Excel 95 vagy korábbi xls-fájlját nem nyitja meg, és azt a védelmet sem ismeri, amelyet egy cég
+  jogosultságkezelése tesz a fájlra.
+- Régi xls-ből (Excel 97–2003) nem jönnek át a diagramok, alakzatok, a lapra tett gombok, a kimutatások (a számaik igen), a
+  makrólapok és a külső lekérdezések; a program felsorolja, mi maradt ki. Az xls-fájlt soha nem írja felül: új xlsx készül.
+- Bináris fájlból (xlsb) szinte minden átjön; kimaradnak az egyéni nézetek, a makrólapok, a kocka- és adatmodell-alapú kimutatások (a számaik
+  megmaradnak). Ezt is felsorolja, és az xlsb-t sem írja felül.
+- Ezeket a függvényeket nem számolja újra, ott az Excel által tárolt eredmény látszik (az angol nevük; a magyar nevük ugyanezt jelenti):
+  - kötvények, kincstárjegyek, értékcsökkenés francia módra: `ACCRINT`, `ACCRINTM`, `AMORDEGRC`, `AMORLINC`, `COUPDAYBS`, `COUPDAYS`, `COUPDAYSNC`, `COUPNCD`, `COUPNUM`, `COUPPCD`, `DISC`, `DURATION`, `INTRATE`, `MDURATION`,
+  `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, `ODDLYIELD`, `PRICE`, `PRICEDISC`, `PRICEMAT`, `RECEIVED`, `TBILLEQ`, `TBILLPRICE`, `TBILLYIELD`, `YIELD`, `YIELDDISC`, `YIELDMAT`;
+  - komplex számok: `COMPLEX` és az összes `IM…` kezdetű; Bessel: `BESSELI`, `BESSELJ`, `BESSELK`, `BESSELY`;
+  - előrejelzés: `FORECAST.ETS` és a hozzá tartozó `.CONFINT`, `.SEASONALITY`, `.STAT`; összesítés képlettel: `GROUPBY`, `PIVOTBY`, `PERCENTOF`, `TRIMRANGE`;
+  - kockák és külső adatok: a `CUBE…` kezdetűek, `RTD`, `WEBSERVICE`, `FILTERXML`, `FIELDVALUE`, `STOCKHISTORY`, `IMAGE`, `TRANSLATE`, `DETECTLANGUAGE`, `COPILOT`;
+  - keleti nyelvek és más ritkaságok: `ASC`, `DBCS`, `PHONETIC`, `BAHTTEXT`, a `THAI…` és `ROUNDBAHT…` kezdetűek, `DATESTRING`, `NUMBERSTRING`, `USDOLLAR`, `INFO`.
+- Képletben a pontot is tizedesjelnek veszi, ha szövegből lesz szám: `"1.5"+0` itt 1,5, a magyar Excelben január 5-e. Néhány képtelenül nagy
+  számnál (`SIN(1E+10)`, `MARADÉK(1E+17;7)`) az Excel hibát ad, a Mátrix eredményt.
 - A betűk azok, amelyek a Windowsban vannak. Más gépen, más nyomtatóval a sorok törése eltérhet az Excelétől.
 
 ## Indítás

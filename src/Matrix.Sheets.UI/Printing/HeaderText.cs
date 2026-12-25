@@ -126,7 +126,7 @@ public static class HeaderText
             var at = 0;
             foreach (var r in parts[i])
             {
-                ft.SetFontFamily(r.Font, at, r.Text.Length);
+                ft.SetFontFamily(FontNames.Source(r.Font), at, r.Text.Length);
                 ft.SetFontSize(r.Size * 96 / 72 * scale, at, r.Text.Length);
                 ft.SetFontWeight(r.Bold ? FontWeights.Bold : FontWeights.Normal, at, r.Text.Length);
                 ft.SetFontStyle(r.Italic ? FontStyles.Italic : FontStyles.Normal, at, r.Text.Length);

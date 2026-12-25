@@ -64,6 +64,8 @@ public sealed class MenuViewModel : ObservableObject, IPage
 
     public bool HasDocument => _shell.Document is not null;
 
+    public string PasswordText => Loc.Get(_shell.IsProtected ? "Menu_PasswordSet" : "Menu_Password");
+
     public IReadOnlyList<NewTile> NewTiles => [.. _shell.Host.Modules.Select(m => new NewTile(m.Glyph, Loc.Get(m.NewKey), m))];
 
     public IReadOnlyList<TemplateTile> Templates => [.. _shell.Host.Modules.SelectMany(m => m.Templates.Select(t => new TemplateTile(t, m)))];
@@ -196,6 +198,90 @@ public sealed class SettingsViewModel : ObservableObject, IPage
     public ICommand ResetTextCommand { get; }
 
     public ICommand ShowBackupsCommand { get; }
+}
+
+/// <summary>The page where the document gets a password, another one, or none any more.</summary>
+public sealed class PasswordViewModel : ObservableObject, IPage
+{
+    private readonly ShellViewModel _shell;
+
+    public PasswordViewModel(ShellViewModel shell)
+    {
+        _shell = shell;
+        SetCommand = new AsyncCommand(SetAsync);
+        RemoveCommand = new AsyncCommand(async () =>
+        {
+            if (await _shell.AskAsync(Loc.Get("Password_RemoveTitle"), Loc.Get("Password_RemoveText"), [Loc.Get("Password_RemoveGo")]) == 0)
+            {
+                await _shell.SetPasswordAsync(null);
+            }
+        });
+    }
+
+    public string Title => Loc.Get("Password_Title");
+
+    public bool IsProtected => _shell.IsProtected;
+
+    public string Glyph => char.ConvertFromUtf32(IsProtected ? 0xE72E : 0xE785);
+
+    /// <summary>How things are; what has been changed is only in the file after saving.</summary>
+    public string State => Loc.Get((_shell.IsProtected, _shell.IsPasswordNew) switch
+    {
+        (true, false) => "Password_Has",
+        (true, true) => "Password_NotYet",
+        (false, false) => "Password_None",
+        (false, true) => "Password_StillThere",
+    });
+
+    public string SetText => Loc.Get(IsProtected ? "Password_Change" : "Password_Set");
+
+    public string First
+    {
+        get;
+        set => Set(ref field, value);
+    } = "";
+
+    public string Second
+    {
+        get;
+        set => Set(ref field, value);
+    } = "";
+
+    public bool IsShown
+    {
+        get;
+        set => Set(ref field, value);
+    }
+
+    /// <summary>Why it cannot be set like that.</summary>
+    public string? Wrong
+    {
+        get;
+        private set => Set(ref field, value);
+    }
+
+    public ICommand SetCommand { get; }
+
+    public ICommand RemoveCommand { get; }
+
+    private async Task SetAsync()
+    {
+        // The same words once more are to be heard once more.
+        Wrong = null;
+        if (First.Length == 0)
+        {
+            Wrong = Loc.Get("Password_Empty");
+            return;
+        }
+        if (First != Second)
+        {
+            Wrong = Loc.Get(Second.Length == 0 ? "Password_Again" : "Password_Different");
+            return;
+        }
+        await _shell.SetPasswordAsync(First);
+    }
+
+    public void Leave() => First = Second = "";
 }
 
 /// <summary>Version, privacy, licences.</summary>

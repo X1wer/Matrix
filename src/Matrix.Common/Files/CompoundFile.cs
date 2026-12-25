@@ -13,6 +13,9 @@ public sealed record CompoundEntry(string Path, bool IsStorage, int Size)
 {
     internal uint First { get; init; }
 
+    /// <summary>For a storage: which program's thing is kept in it.</summary>
+    public Guid Class { get; init; }
+
     public string Name => Path[(Path.LastIndexOf('/') + 1)..];
 }
 
@@ -27,7 +30,7 @@ public sealed class CompoundFile
     public const int MaxEntries = 50_000;
 
     /// <summary>Storages deeper than this are not looked into: the names would add up without end.</summary>
-    private const int MaxDepth = 8;
+    private const int MaxDepth = 20;
 
     private const uint LastSector = 0xFFFFFFFA;
     private const int EntrySize = 128;
@@ -39,6 +42,7 @@ public sealed class CompoundFile
     private readonly uint[] _next;
     private readonly uint[] _nextSmall;
     private readonly byte[] _small;
+    private readonly CompoundEntry? _root;
 
     private CompoundFile(byte[] file)
     {
@@ -57,6 +61,7 @@ public sealed class CompoundFile
         _next = ReadTable();
         _nextSmall = ReadSmallTable();
         Entries = ReadEntries(out var root);
+        _root = root;
         // The small streams lie one after the other in a stream of their own, which belongs to the root.
         _small = root is null ? [] : Chain(root.First, root.Size, out _);
     }
@@ -79,6 +84,39 @@ public sealed class CompoundFile
         var bytes = entry.IsStorage ? [] : entry.Size < _smallBelow ? SmallChain(entry.First, size, out isWhole) : Chain(entry.First, size, out isWhole);
         isWhole = bytes.Length == entry.Size;
         return bytes;
+    }
+
+    /// <summary>The whole file with other bytes in a stream; there have to be as many as before.</summary>
+    internal byte[] With(CompoundEntry entry, byte[] bytes)
+    {
+        var file = (byte[])_file.Clone();
+        var isSmall = entry.Size < _smallBelow;
+        // The small streams lie in one stream, whose sectors may lie anywhere.
+        var home = new List<long>();
+        if (isSmall)
+        {
+            var sector = _root!.First;
+            for (var turns = 0; sector < _next.Length && turns < _next.Length; turns++)
+            {
+                home.Add(PlaceOf(sector));
+                sector = _next[sector];
+            }
+        }
+        var (at, now, size, next) = (0, entry.First, 1 << (isSmall ? _smallShift : _shift), isSmall ? _nextSmall : _next);
+        for (var turns = 0; at < bytes.Length && now < next.Length && turns < next.Length; turns++)
+        {
+            var inside = (long)now << _smallShift;
+            if (isSmall && inside >> _shift >= home.Count)
+            {
+                break;
+            }
+            var place = isSmall ? home[(int)(inside >> _shift)] + (inside & ((1 << _shift) - 1)) : PlaceOf(now);
+            var n = (int)Math.Min(Math.Min(size, Math.Max(0, file.Length - place)), bytes.Length - at);
+            bytes.AsSpan(at, n).CopyTo(file.AsSpan((int)Math.Min(place, file.Length)));
+            at += n;
+            now = next[now];
+        }
+        return at == bytes.Length ? file : throw new InvalidDataException("a stream is cut off");
     }
 
     private int Sectors => (int)((((long)_file.Length + (1 << _shift) - 1) >> _shift) - 1);
@@ -193,7 +231,7 @@ public sealed class CompoundFile
             var name = Encoding.Unicode.GetString(bytes, i * EntrySize, length).Replace('/', '_');
             // The upper half of the length only means something with large sectors.
             var size = _shift == 12 && Field(i, 124) != 0 ? uint.MaxValue : Field(i, 120);
-            return new CompoundEntry(folder + name, bytes[(i * EntrySize) + 66] == 1, (int)Math.Min(size, _file.Length)) { First = Field(i, 116) };
+            return new CompoundEntry(folder + name, bytes[(i * EntrySize) + 66] == 1, (int)Math.Min(size, _file.Length)) { First = Field(i, 116), Class = new Guid(bytes.AsSpan((i * EntrySize) + 80, 16)) };
         }
         root = null;
         var found = new List<CompoundEntry>();

@@ -15,7 +15,17 @@ public static partial class FunctionTable
         const int Many = 255;
 
         Add("AVERAGE", "ÁTLAG", 1, Many, "r", C, Stat(l => Mean(l), ErrorCode.Div0));
-        Add("AVERAGEA", "ÁTLAGA", 1, Many, "r", C, Stat(l => Mean(l), ErrorCode.Div0, true));
+        Add("AVERAGEA", "ÁTLAGA", 1, Many, "r", C, (e, a) =>
+        {
+            var list = new List<double>();
+            if (Numbers(e, a, list, true) is { } error)
+            {
+                return error;
+            }
+            // The only one of its kind that counts the texts of a list that was worked out, too.
+            var count = list.Count + a.Where(x => x.Ref is null && !x.IsSingle).Sum(x => e.Values(x).Count(v => v.IsText));
+            return count == 0 ? ErrorCode.Div0 : Sum(list) / count;
+        });
         Add("AVERAGEIF", "ÁTLAGHA", 2, 3, "rar", C, (e, a) => PerCriterion(e, a, 1, c => PickIfs(e, Has(a, 2) ? a[2] : a[0], [a[0], c], 0, l => l.Count == 0 ? ErrorCode.Div0 : Mean(l))));
         Add("AVERAGEIFS", "ÁTLAGHATÖBB", 3, Many, "r|ra", C, (e, a) => a.Length % 2 == 0 ? ErrorCode.Value : PerCriteria(e, a, 1, b => PickIfs(e, b[0], b, 1, l => l.Count == 0 ? ErrorCode.Div0 : Mean(l))));
         Add("MAXIFS", "MAXHA", 3, Many, "r|ra", C, (e, a) => a.Length % 2 == 0 ? ErrorCode.Value : PerCriteria(e, a, 1, b => PickIfs(e, b[0], b, 1, l => l.Count == 0 ? 0 : l.Max())));
@@ -229,27 +239,27 @@ public static partial class FunctionTable
             }
             return n;
         });
-        Add("NEGBINOMDIST", "NEGBINOM.ELOSZL", 3, 3, "nnn", C, (_, a) => N(a, 0) < 0 || N(a, 1) < 1 || N(a, 2) is < 0 or > 1 ? ErrorCode.Num
+        Add("NEGBINOMDIST", "NEGBINOM.ELOSZL", 3, 3, "nnn", C, (_, a) => N(a, 0) < 0 || N(a, 1) < 1 || N(a, 2) is <= 0 or >= 1 ? ErrorCode.Num
             : Math.Exp(LnCombinations(Math.Truncate(N(a, 0)) + Math.Truncate(N(a, 1)) - 1, Math.Truncate(N(a, 1)) - 1)) * Math.Pow(N(a, 2), Math.Truncate(N(a, 1))) * Math.Pow(1 - N(a, 2), Math.Truncate(N(a, 0))));
-        Add("NEGBINOM.DIST", "NEGBINOM.ELOSZLÁS", 4, 4, "nnnb", C, (_, a) => N(a, 0) < 0 || N(a, 1) < 1 || N(a, 2) is < 0 or > 1 ? ErrorCode.Num
+        Add("NEGBINOM.DIST", "NEGBINOM.ELOSZLÁS", 4, 4, "nnnb", C, (_, a) => N(a, 0) < 0 || N(a, 1) < 1 || N(a, 2) is <= 0 or >= 1 ? ErrorCode.Num
             : B(a, 3, false) ? BetaI(N(a, 2), Math.Truncate(N(a, 1)), Math.Truncate(N(a, 0)) + 1)
             : Math.Exp(LnCombinations(Math.Truncate(N(a, 0)) + Math.Truncate(N(a, 1)) - 1, Math.Truncate(N(a, 1)) - 1)) * Math.Pow(N(a, 2), Math.Truncate(N(a, 1))) * Math.Pow(1 - N(a, 2), Math.Truncate(N(a, 0))));
         FunctionBody hypergeometric = (_, a) =>
         {
             double k = Math.Truncate(N(a, 0)), n = Math.Truncate(N(a, 1)), good = Math.Truncate(N(a, 2)), all = Math.Truncate(N(a, 3));
-            if (k < 0 || n <= 0 || n > all || good < 0 || good > all || k > Math.Min(n, good))
+            if (k < 0 || n < 0 || n > all || good < 0 || good > all)
             {
                 return ErrorCode.Num;
             }
-            double One(double i) => i < Math.Max(0, n - all + good) ? 0 : Math.Exp(LnCombinations(good, i) + LnCombinations(all - good, n - i) - LnCombinations(all, n));
-            return B(a, 4, false) ? Enumerable.Range(0, (int)k + 1).Sum(i => One(i)) : One(k);
+            double One(double i) => i < Math.Max(0, n - all + good) || i > Math.Min(n, good) ? 0 : Math.Exp(LnCombinations(good, i) + LnCombinations(all - good, n - i) - LnCombinations(all, n));
+            return B(a, 4, false) ? Enumerable.Range(0, (int)Math.Min(k, Math.Min(n, good)) + 1).Sum(i => One(i)) : One(k);
         };
         Add("HYPGEOMDIST", "HIPERGEOM.ELOSZLÁS", 4, 4, "nnnn", C, hypergeometric);
         Add("HYPGEOM.DIST", "HIPGEOM.ELOSZLÁS", 5, 5, "nnnnb", C, hypergeometric);
         Both("POISSON", "POISSON", "POISSON.DIST", "POISSON.ELOSZLÁS", 3, 3, "nnb", (_, a) => N(a, 0) < 0 || N(a, 1) < 0 ? ErrorCode.Num : B(a, 2, false) ? GammaQ(Math.Truncate(N(a, 0)) + 1, N(a, 1)) : Poisson(Math.Truncate(N(a, 0)), N(a, 1)));
         Both("EXPONDIST", "EXP.ELOSZLÁS", "EXPON.DIST", "EXP.ELOSZL", 3, 3, "nnb", (_, a) => N(a, 0) < 0 || N(a, 1) <= 0 ? ErrorCode.Num : B(a, 2, false) ? 1 - Math.Exp(-N(a, 1) * N(a, 0)) : N(a, 1) * Math.Exp(-N(a, 1) * N(a, 0)));
         Both("WEIBULL", "WEIBULL", "WEIBULL.DIST", "WEIBULL.ELOSZLÁS", 4, 4, "nnnb", (_, a) => N(a, 0) < 0 || N(a, 1) <= 0 || N(a, 2) <= 0 ? ErrorCode.Num
-            : Math.Exp(-Math.Pow(N(a, 0) / N(a, 2), N(a, 1))) is var x && B(a, 3, false) ? 1 - x : N(a, 1) / Math.Pow(N(a, 2), N(a, 1)) * Math.Pow(N(a, 0), N(a, 1) - 1) * x);
+            : Math.Exp(-Math.Pow(N(a, 0) / N(a, 2), N(a, 1))) is var x && B(a, 3, false) ? 1 - x : N(a, 0) == 0 ? 0 : N(a, 1) / Math.Pow(N(a, 2), N(a, 1)) * Math.Pow(N(a, 0), N(a, 1) - 1) * x);
 
         Add("GAMMA", "GAMMA", 1, 1, "n", C, Fn(Gamma));
         Both("GAMMALN", "GAMMALN", "GAMMALN.PRECISE", "GAMMALN.PONTOS", 1, 1, "n", Fn(GammaLn));
@@ -259,7 +269,7 @@ public static partial class FunctionTable
         Add("CHIDIST", "KHI.ELOSZLÁS", 2, 2, "nn", C, Fn((x, d) => x < 0 || d < 1 ? ErrorCode.Num : GammaQ(Math.Truncate(d) / 2, x / 2)));
         Add("CHISQ.DIST.RT", "KHINÉGYZET.ELOSZLÁS.JOBB", 2, 2, "nn", C, Fn((x, d) => x < 0 || d < 1 ? ErrorCode.Num : GammaQ(Math.Truncate(d) / 2, x / 2)));
         Add("CHISQ.DIST", "KHINÉGYZET.ELOSZLÁS", 3, 3, "nnb", C, (_, a) => N(a, 0) < 0 || N(a, 1) < 1 ? ErrorCode.Num
-            : Math.Truncate(N(a, 1)) / 2 is var k && B(a, 2, false) ? GammaP(k, N(a, 0) / 2) : Math.Exp((k - 1) * Math.Log(N(a, 0)) - N(a, 0) / 2 - k * Math.Log(2) - GammaLn(k)));
+            : Math.Truncate(N(a, 1)) / 2 is var k && B(a, 2, false) ? GammaP(k, N(a, 0) / 2) : (N(a, 0), k) is (0, 1) ? 0.5 : Math.Exp((k - 1) * Math.Log(N(a, 0)) - N(a, 0) / 2 - k * Math.Log(2) - GammaLn(k)));
         Add("CHIINV", "INVERZ.KHI", 2, 2, "nn", C, Fn(ChiInverse));
         Add("CHISQ.INV.RT", "KHINÉGYZET.INVERZ.JOBB", 2, 2, "nn", C, Fn(ChiInverse));
         Add("CHISQ.INV", "KHINÉGYZET.INVERZ", 2, 2, "nn", C, Fn((p, d) => p is < 0 or >= 1 || d < 1 ? ErrorCode.Num : p == 0 ? 0 : 2 * Solve(x => GammaP(Math.Truncate(d) / 2, x), p, 0, double.PositiveInfinity)));
@@ -267,27 +277,35 @@ public static partial class FunctionTable
         {
             var x = e.ToArray(a[0]);
             var y = e.ToArray(a[1]);
-            if (x.Rows != y.Rows || x.Cols != y.Cols)
+            if (x.Data.Length != y.Data.Length)
             {
                 return ErrorCode.NA;
             }
             var sum = 0.0;
             for (var i = 0; i < x.Data.Length; i++)
             {
-                if (y.Data[i].Number == 0)
+                if ((x.Data[i], y.Data[i]) is var (seen, meant) && (seen.IsError || meant.IsError))
                 {
-                    return ErrorCode.Div0;
+                    return seen.IsError ? seen : meant;
+                }
+                if (!seen.IsNumber || !meant.IsNumber)
+                {
+                    continue;
+                }
+                if (meant.Number <= 0)
+                {
+                    return meant.Number == 0 ? ErrorCode.Div0 : ErrorCode.Num;
                 }
                 sum += Math.Pow(x.Data[i].Number - y.Data[i].Number, 2) / y.Data[i].Number;
             }
             var df = x.Rows > 1 && x.Cols > 1 ? (x.Rows - 1) * (x.Cols - 1) : x.Data.Length - 1;
             return df < 1 ? ErrorCode.NA : GammaQ(df / 2.0, sum / 2);
         });
-        Add("BETADIST", "BÉTA.ELOSZLÁS", 3, 5, "nnnnn", C, (_, a) => (N(a, 0) - N(a, 3)) / (N(a, 4, 1) - N(a, 3)) is var x && x is < 0 or > 1 || N(a, 1) <= 0 || N(a, 2) <= 0 ? ErrorCode.Num : BetaI(x, N(a, 1), N(a, 2)));
+        Add("BETADIST", "BÉTA.ELOSZLÁS", 3, 5, "nnnnn", C, (_, a) => (N(a, 0) - N(a, 3)) / (N(a, 4, 1) - N(a, 3)) is var x && x is < 0 or > 1 || N(a, 3) >= N(a, 4, 1) || N(a, 1) <= 0 || N(a, 2) <= 0 ? ErrorCode.Num : BetaI(x, N(a, 1), N(a, 2)));
         Add("BETA.DIST", "BÉTA.ELOSZL", 4, 6, "nnnbnn", C, (_, a) =>
         {
             double low = N(a, 4), high = N(a, 5, 1), p = N(a, 1), q = N(a, 2), x = (N(a, 0) - low) / (high - low);
-            return x is < 0 or > 1 || p <= 0 || q <= 0 ? ErrorCode.Num : B(a, 3, false) ? BetaI(x, p, q)
+            return x is < 0 or > 1 || low >= high || p <= 0 || q <= 0 ? ErrorCode.Num : B(a, 3, false) ? BetaI(x, p, q)
                 : Math.Exp(GammaLn(p + q) - GammaLn(p) - GammaLn(q) + (p - 1) * Math.Log(x) + (q - 1) * Math.Log(1 - x)) / (high - low);
         });
         Both("BETAINV", "INVERZ.BÉTA", "BETA.INV", "BÉTA.INVERZ", 3, 5, "nnnnn", (_, a) => N(a, 0) is <= 0 or >= 1 || N(a, 1) <= 0 || N(a, 2) <= 0 ? ErrorCode.Num
@@ -309,7 +327,7 @@ public static partial class FunctionTable
         Add("F.DIST", "F.ELOSZL", 4, 4, "nnnb", C, (_, a) =>
         {
             double x = N(a, 0), m = Math.Truncate(N(a, 1)), n = Math.Truncate(N(a, 2));
-            return x < 0 || m < 1 || n < 1 ? ErrorCode.Num : B(a, 3, false) ? Distributions.F(x, m, n)
+            return x < 0 || m < 1 || n < 1 ? ErrorCode.Num : B(a, 3, false) ? Distributions.F(x, m, n) : (x, m) is (0, 2) ? 1.0
                 : Math.Exp(GammaLn((m + n) / 2) - GammaLn(m / 2) - GammaLn(n / 2) + m / 2 * Math.Log(m / n) + (m / 2 - 1) * Math.Log(x) - (m + n) / 2 * Math.Log(1 + m * x / n));
         });
         FunctionBody fTailInverse = (_, a) => N(a, 0) is <= 0 or > 1 || N(a, 1) < 1 || N(a, 2) < 1 ? ErrorCode.Num : Solve(x => 1 - FTail(x, Math.Truncate(N(a, 1)), Math.Truncate(N(a, 2))), 1 - N(a, 0), 0, double.PositiveInfinity);
@@ -342,12 +360,13 @@ public static partial class FunctionTable
             {
                 return error;
             }
-            if (l.Count < 2 && !Has(a, 2))
+            if (l.Count < 2)
             {
                 return ErrorCode.Div0;
             }
             var m = Mean(l);
-            return 1 - Normal((m - N(a, 1)) / (N(a, 2, Math.Sqrt(SumSquares(l, m) / Math.Max(1, l.Count - 1))) / Math.Sqrt(l.Count)));
+            var spread = N(a, 2, Math.Sqrt(SumSquares(l, m) / (l.Count - 1)));
+            return Has(a, 2) && N(a, 2) <= 0 ? ErrorCode.Num : spread == 0 ? ErrorCode.Div0 : 1 - Normal((m - N(a, 1)) / (spread / Math.Sqrt(l.Count)));
         });
         Both("CONFIDENCE", "MEGBÍZHATÓSÁG", "CONFIDENCE.NORM", "MEGBÍZHATÓSÁG.NORM", 3, 3, "nnn", (_, a) => N(a, 0) is <= 0 or >= 1 || N(a, 1) <= 0 || N(a, 2) < 1 ? ErrorCode.Num : -NormalInverse(N(a, 0) / 2) * N(a, 1) / Math.Sqrt(Math.Truncate(N(a, 2))));
         Add("CONFIDENCE.T", "MEGBÍZHATÓSÁG.T", 3, 3, "nnn", C, (_, a) => N(a, 0) is <= 0 or >= 1 || N(a, 1) <= 0 || N(a, 2) < 2 ? ErrorCode.Num : TInverse2(N(a, 0), Math.Truncate(N(a, 2)) - 1) * N(a, 1) / Math.Sqrt(Math.Truncate(N(a, 2))));
@@ -393,8 +412,9 @@ public static partial class FunctionTable
 
     private static CellValue Nth(List<double> l, double k, bool largest)
     {
-        var n = (int)Math.Ceiling(k);
-        if (n < 1 || n > l.Count)
+        // Excel rounds towards the smaller number in both cases: the largest but 1.5 is the second largest, the smallest but 1.5 the smallest.
+        var n = (int)(largest ? Math.Ceiling(k) : Math.Floor(k));
+        if (k < 1 || k > l.Count)
         {
             return ErrorCode.Num;
         }
@@ -500,7 +520,12 @@ public static partial class FunctionTable
             {
                 return ErrorCode.Div0;
             }
-            t = Mean(d) / Math.Sqrt(SumSquares(d, Mean(d)) / (d.Count - 1) / d.Count);
+            var spread = SumSquares(d, Mean(d));
+            if (spread == 0)
+            {
+                return ErrorCode.Div0;
+            }
+            t = Mean(d) / Math.Sqrt(spread / (d.Count - 1) / d.Count);
             df = d.Count - 1;
         }
         else
@@ -514,6 +539,10 @@ public static partial class FunctionTable
                 return ErrorCode.Div0;
             }
             double sx = SumSquares(x, Mean(x)), sy = SumSquares(y, Mean(y)), n = x.Count, m = y.Count;
+            if (sx + sy == 0)
+            {
+                return ErrorCode.Div0;
+            }
             if (type == 2)
             {
                 df = n + m - 2;

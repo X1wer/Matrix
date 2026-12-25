@@ -725,6 +725,9 @@ public sealed partial class Editor
             e.Attributes().Where(a => a.Name.LocalName is "uid" or "codeName" || a.Name.Namespace == Sheet.RelNs).Remove();
         }
         xml.Descendants().Where(e => e.Name.LocalName is "sheetView").Attributes("tabSelected").Remove();
+        // Slicers stay behind like charts; an entry of one without its part would make the file damaged for Excel.
+        xml.Elements().Where(e => e.Name.LocalName == "extLst").Elements().Where(e => e.Elements().Any(x => x.Name.LocalName is "slicerList" or "timelineRefs")).Remove();
+        xml.Elements().Where(e => e.Name.LocalName == "extLst" && !e.HasElements).Remove();
         copy.Xml = xml;
         copy.Columns = sheet.Columns;
         copy.Merges = sheet.Merges;

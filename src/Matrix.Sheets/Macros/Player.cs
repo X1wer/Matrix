@@ -18,6 +18,9 @@ public interface ILayout
 
     /// <summary>The place that begins in the same cell and is as large as the one given, whatever the rows and columns are like.</summary>
     DrawingPlace Place(Sheet sheet, DrawingPlace place);
+
+    /// <summary>How large something on the sheet is with the rows and columns as they are now, in EMU.</summary>
+    (double X, double Y) SizeOf(Sheet sheet, Files.Drawing drawing);
 }
 
 /// <summary>A step could not be done; everything before it has been taken back.</summary>

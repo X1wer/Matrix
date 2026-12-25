@@ -4,8 +4,11 @@
 # Builds a release: checks and tests, the single-file program (self-contained: nothing else to install), the portable
 # ZIP (one top folder "Matrix" with the program and the licences, "/" separators) and SHA256SUMS.
 #
-#   powershell -ExecutionPolicy Bypass -File tools/build-release.ps1 [-SkipTests]
-param([switch]$SkipTests)
+#   powershell -ExecutionPolicy Bypass -File tools/build-release.ps1 [-SkipTests] [-Trial]
+#
+# A release is made of what is committed, and nothing else. With -Trial it takes the files as they are; the ZIP then says in its
+# name that it is not a release, and goes into artifacts/trial instead of dist.
+param([switch]$SkipTests, [switch]$Trial)
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
@@ -16,7 +19,13 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 [xml]$props = Get-Content (Join-Path $root 'Directory.Build.props')
 $version = $props.Project.PropertyGroup.Version | Select-Object -First 1
 if (-not $version) { throw 'Version not found in Directory.Build.props' }
-$dist = Join-Path $root 'dist'
+if (-not $Trial) {
+    $changed = @(& git status --porcelain)
+    if ($LASTEXITCODE -ne 0) { throw 'git status failed' }
+    if ($changed) { throw "$($changed.Count) files are not committed: commit them first, or use -Trial for a package to try out" }
+    if ((Get-Content (Join-Path $root 'CHANGELOG.md') -Encoding UTF8 | Select-Object -First 5) -join ' ' -notmatch "## $([regex]::Escape($version)) \S+ \d{4}-\d\d-\d\d") { throw "CHANGELOG.md has no date for $version" }
+}
+$dist = Join-Path $root $(if ($Trial) { 'artifacts\trial' } else { 'dist' })
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory $dist | Out-Null
 
@@ -52,7 +61,7 @@ foreach ($dll in Get-ChildItem (Join-Path $root 'src\*\bin\Release') -Recurse -F
     if ($text.Contains($root)) { throw "the path of the build folder is in $($dll.Name)" }
 }
 
-$zipName = "Matrix-$version-Windows-x64-portable.zip"
+$zipName = if ($Trial) { "Matrix-$version-trial.zip" } else { "Matrix-$version-Windows-x64-portable.zip" }
 $zipPath = Join-Path $dist $zipName
 $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
 try {
@@ -118,6 +127,6 @@ finally {
 $sha = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), "$sha  $zipName`n", (New-Object Text.UTF8Encoding $false))
 
-Write-Output "Release v$version in $dist :"
+Write-Output "$(if ($Trial) { 'Trial package of' } else { 'Release' }) v$version in $dist :"
 Get-ChildItem $dist | ForEach-Object { Write-Output ("  {0,-50} {1,14:N0} bytes" -f $_.Name, $_.Length) }
 Write-Output "SHA-256: $sha"
