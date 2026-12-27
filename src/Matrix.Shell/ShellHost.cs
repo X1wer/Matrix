@@ -48,6 +48,8 @@ public sealed class ShellHost : IDisposable
         Clipboard = Paths.IsTestMode ? new TestClipboard() : new WindowsClipboard();
         Picker = new WindowsFilePicker();
         Opener = Paths.IsTestMode ? new TestOpener() : new WindowsOpener();
+        Spelling = new WindowsSpelling();
+        Printing = Paths.IsTestMode ? new TestPrinting(Path.Combine(Paths.DataDir, "printed.xps")) : new WindowsPrinting();
         NoActivate = Environment.GetEnvironmentVariable("MATRIX_NO_ACTIVATE") == "1" || Environment.GetEnvironmentVariable("REPOSHELF_WINDOWS_NO_ACTIVATE") == "1";
         Texts.AddFrom(typeof(ShellHost).Assembly);
         foreach (var m in modules)
@@ -64,6 +66,7 @@ public sealed class ShellHost : IDisposable
             // Windows is being shut down: unsaved work is offered again at the next start.
             foreach (var w in Windows)
             {
+                w.ViewModel.EndAside();
                 // A macro that is waiting for an answer has changed things that nobody has agreed to yet: they are taken back.
                 w.ViewModel.Document?.Interrupt();
                 w.ViewModel.Document?.EndEditing();
@@ -99,7 +102,12 @@ public sealed class ShellHost : IDisposable
 
     public IFilePicker Picker { get; set; }
 
+    /// <summary>Knows wrong words; tests put one of their own here.</summary>
+    public ISpelling Spelling { get; set; }
+
     public IOpener Opener { get; }
+
+    public IPrinting Printing { get; }
 
     /// <summary>Automated tests: windows open behind all others and take no keyboard focus from the user.</summary>
     public bool NoActivate { get; }

@@ -326,6 +326,14 @@ public sealed class Player
         return Drawing.Of(sheet).FirstOrDefault(d => d.Name == name) ?? throw new EditRefusedException("refused.macroObject", step.Name);
     }
 
+    /// <summary>Something on another sheet of the recording than the one the step is about.</summary>
+    internal (Sheet Sheet, Drawing Drawing) Object(string on, string called)
+    {
+        var sheet = SheetOf(on);
+        var name = _objects.GetValueOrDefault((sheet, called), called);
+        return (sheet, Drawing.Of(sheet).FirstOrDefault(d => d.Name == name) ?? throw new EditRefusedException("refused.macroObject", called));
+    }
+
     internal string Axis(ObjectStep step, int axis) => Chart.Of(Sheet(step), Object(step))?.Axes.ElementAtOrDefault(axis)?.Id ?? throw new EditRefusedException("refused.macroObject", step.Name);
 
     /// <summary>Where something is laid: from the same cell on, and as large as it was.</summary>

@@ -317,7 +317,11 @@ public sealed class SummaryPanel : GroupingPanel
         {
             areas = [List.Column(_value)];
         }
-        var t = Editor.TotalsOf(Book.Sheet, areas);
+        var sheet = Book.Sheet;
+        if (Book.FindOut(() => Editor.TotalsOf(sheet, areas)) is not { } t)
+        {
+            return;
+        }
         TotalsOf = Loc.F("Summary_Of", string.Join(", ", areas.Take(3).Select(a => A1.Range(a))) + (areas.Count > 3 ? ", …" : ""));
         var format = Format(areas[0]);
         Totals = t.Filled == 0 ? [] : t.Numbers == 0 ? [new(Loc.Get("Summary_Count"), t.Filled.ToString("#,##0", Book.Book.Culture))] :
@@ -349,7 +353,8 @@ public sealed class SummaryPanel : GroupingPanel
     protected override void Refresh()
     {
         Total();
-        var rows = HasList && GroupColumn < List.Area.Cols && _value < List.Area.Cols ? Editor.Summarize(List, Plan) : [];
+        var (list, plan) = (List, Plan);
+        var rows = HasList && GroupColumn < List.Area.Cols && _value < List.Area.Cols ? Book.FindOut(() => Editor.Summarize(list, plan)) ?? [] : [];
         var format = _value < 0 || rows.Count == 0 ? "#,##0" : Format(List.Column(_value));
         Lines = [.. rows.Take(MostShown).Select(r => new SummaryLine(r.Name, Said(r.Result, format)))];
         More = rows.Count > MostShown ? Loc.F("Summary_More", rows.Count - MostShown) : null;
@@ -445,8 +450,9 @@ public sealed class SubtotalPanel : GroupingPanel
 
     protected override void Refresh()
     {
-        HasSubtotals = HasList && Editor.SubtotalRows(List).Count > 0;
-        WillSort = CanAdd && GroupColumn < List.Area.Cols && !Editor.IsGrouped(List, GroupColumn, HasUnits ? Unit : GroupUnit.Value);
+        var (list, column, unit) = (List, GroupColumn, HasUnits ? Unit : GroupUnit.Value);
+        HasSubtotals = HasList && Book.FindOut(() => Editor.SubtotalRows(list).Count > 0);
+        WillSort = CanAdd && column < list.Area.Cols && Book.FindOut(() => !Editor.IsGrouped(list, column, unit));
     }
 
     private void Add()
@@ -552,8 +558,8 @@ public sealed class RepeatsPanel : ListPanel
     {
         int[] columns = [.. Columns.Where(c => c.IsOn).Select(c => c.Column)];
         // Every box ticked means every column, also of a list too wide for the panel.
-        _found = !HasList || columns.Length == 0 ? null : Editor.FindRepeats(List, columns.Length == Columns.Count ? [] : columns);
-        _extra = [.. _found?.Extra ?? []];
+        var (list, wanted) = (List, columns.Length == Columns.Count ? [] : columns);
+        (_found, _extra) = !HasList || columns.Length == 0 ? (null, []) : Book.FindOut(() => Editor.FindRepeats(list, wanted) is var all ? (all, all.Extra.ToHashSet()) : default) is ({ } found, { } extra) ? (found, extra) : ((Repeats?)null, []);
         Result = !HasList ? "" : columns.Length == 0 ? Loc.Get("Repeats_NoColumn") : _extra.Count == 0 ? Loc.Get("Repeats_None") : Loc.F("Repeats_Found", _extra.Count);
         CommandManager.InvalidateRequerySuggested();
     }
@@ -712,7 +718,8 @@ public sealed class SplitPanel : PanelViewModel
 
     private void Refresh()
     {
-        Preview = Book.IsWorksheet && _column.Rows > 0 ? Editor.PreviewSplit(_list, _column, Plan) : null;
+        var (list, column, plan) = (_list, _column, Plan);
+        Preview = Book.IsWorksheet && column.Rows > 0 ? Book.FindOut(() => Editor.PreviewSplit(list, column, plan)) : null;
         Lines = Preview is null ? [] : [.. Preview.Rows.Where(r => r.Count > 0).Take(MostShown).Select(r => new SplitLine(r))];
         Result = Preview is not { Columns: > 1 } p ? Loc.Get("Split_Nothing") : Loc.F("Split_Parts", p.Columns);
         WillInsert = Preview is { Columns: > 1, IsFree: false };

@@ -64,6 +64,21 @@ internal static class ChartSample
 
     public static string Scatter(string series, string style = "lineMarker") => $"<c:scatterChart><c:scatterStyle val=\"{style}\"/><c:varyColors val=\"0\"/>{series}{Ids()}</c:scatterChart>";
 
+    public static string Bubble(int i, char x, char y, char size, string look = "") =>
+        $"<c:ser><c:idx val=\"{i}\"/><c:order val=\"{i}\"/><c:tx><c:strRef><c:f>Adatok!${y}$1</c:f></c:strRef></c:tx>{look}<c:invertIfNegative val=\"0\"/><c:xVal><c:numRef><c:f>Adatok!${x}$2:${x}$7</c:f></c:numRef></c:xVal><c:yVal><c:numRef><c:f>Adatok!${y}$2:${y}$7</c:f></c:numRef></c:yVal><c:bubbleSize><c:numRef><c:f>Adatok!${size}$2:${size}$7</c:f></c:numRef></c:bubbleSize><c:bubble3D val=\"0\"/></c:ser>";
+
+    public static string Bubbles(string series, int scale = 100, string rest = "") => $"<c:bubbleChart><c:varyColors val=\"0\"/>{series}<c:bubbleScale val=\"{scale}\"/><c:showNegBubbles val=\"0\"/>{rest}{Ids()}</c:bubbleChart>";
+
+    public static string Radar(string series, string style = "marker") => $"<c:radarChart><c:radarStyle val=\"{style}\"/><c:varyColors val=\"0\"/>{series}{Ids()}</c:radarChart>";
+
+    /// <param name="kind">The file's word for the kind.</param>
+    /// <param name="more">What belongs to the kind.</param>
+    /// <param name="shows">The equation and how well it fits are written.</param>
+    public static string Trend(string kind, string more = "", int shows = 0) =>
+        $"<c:trendline><c:spPr><a:ln w=\"19050\"><a:solidFill><a:srgbClr val=\"303030\"/></a:solidFill><a:prstDash val=\"sysDash\"/></a:ln></c:spPr><c:trendlineType val=\"{kind}\"/>{more}<c:dispRSqr val=\"{shows}\"/><c:dispEq val=\"{shows}\"/></c:trendline>";
+
+    public static string WebAxes => Axes(catGrid: Grid);
+
     public static string Pie(string series, int first = 0) => $"<c:pieChart><c:varyColors val=\"1\"/>{series}<c:firstSliceAng val=\"{first}\"/></c:pieChart>";
 
     public static string Ring(string series, int hole = 60) => $"<c:doughnutChart><c:varyColors val=\"1\"/>{series}<c:firstSliceAng val=\"0\"/><c:holeSize val=\"{hole}\"/></c:doughnutChart>";
@@ -117,7 +132,11 @@ internal static class ChartSample
         ("Másodlagos tengely", Space(Bars(Series(0, 'B', Accent(1))) + Lines(Series(1, 'E', Accent(2, true) + NoMark, after: Straight), a: 3, b: 4) + Axes() + Axis("catAx", 3, 4, "b", hidden: true) + Axis("valAx", 4, 3, "r", format: "0%", end: "<c:crossBetween val=\"between\"/>", crosses: "max"), "Két tengely")),
         ("Két szintű kategóriák", Space(Bars(Series(0, 'B', Accent(1), TwoLevels)) + Axes(), "Negyedévek", legend: "")),
         ("Logaritmikus", Space(Bars(Series(0, 'B', Accent(3))) + Axes(scaling: "<c:logBase val=\"10\"/><c:orientation val=\"minMax\"/>", catGrid: Named("Hónap")), "Logaritmikus skála", legend: "")),
-        ("Buborék", Space("<c:bubbleChart><c:varyColors val=\"0\"/><c:ser><c:idx val=\"0\"/><c:order val=\"0\"/><c:xVal><c:numRef><c:f>Adatok!$H$2:$H$7</c:f></c:numRef></c:xVal><c:yVal><c:numRef><c:f>Adatok!$I$2:$I$7</c:f></c:numRef></c:yVal><c:bubbleSize><c:numRef><c:f>Adatok!$J$2:$J$7</c:f></c:numRef></c:bubbleSize></c:ser>" + Ids() + "</c:bubbleChart>" + TwoValues())),
+        ("Buborék", Space(Bubbles(Bubble(0, 'H', 'I', 'J', "<c:spPr><a:solidFill><a:schemeClr val=\"accent1\"><a:alpha val=\"75000\"/></a:schemeClr></a:solidFill></c:spPr>")) + TwoValues(), "Buborékok", legend: "")),
+        ("Sugár", Space(Radar(Series(0, 'B', Accent(1, true) + NoMark) + Series(1, 'C', Accent(2, true))) + WebAxes, "Sugár")),
+        ("Kitöltött sugár", Space(Radar(Series(0, 'B', Accent(1) + Labels("v")), "filled") + WebAxes, legend: "")),
+        ("Trendvonalak", Space(Scatter(Points(0, 'H', 'I', "<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>" + Trend("poly", "<c:order val=\"2\"/><c:forward val=\"1\"/>", 1)) + Points(1, 'H', 'J', Accent(2, true) + Trend("movingAvg", "<c:period val=\"2\"/>"), Straight)) + TwoValues(), "Trendvonalak", legend: "r")),
+        ("Felület", Space("<c:surfaceChart><c:wireframe val=\"0\"/>" + Series(0, 'B') + Series(1, 'C') + "<c:bandFmts/><c:axId val=\"1\"/><c:axId val=\"2\"/><c:axId val=\"3\"/></c:surfaceChart>" + Axes() + "<c:serAx><c:axId val=\"3\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:crossAx val=\"1\"/></c:serAx>")),
     ];
 
     /// <summary>The sample; a chart sheet called "Nagy diagram" is its last sheet.</summary>

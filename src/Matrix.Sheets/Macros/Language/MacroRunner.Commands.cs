@@ -120,10 +120,10 @@ public sealed partial class MacroRunner
 
     // ---- Moving cells about ----
 
-    internal void Copy(MacroExpression from, MacroExpression to, bool move, PasteWhat what, bool turned)
+    internal void Copy(MacroExpression from, MacroExpression to, bool move, PasteHow how)
     {
         var ((sheet, source), (on, target)) = (Place(from), Place(to));
-        Do(on, target, () => Editor.Paste(move ? Editor.Cut(sheet, source) : Editor.Copy(sheet, source), on, target, what, turned));
+        Do(on, target, () => Editor.Paste(move ? Editor.Cut(sheet, source) : Editor.Copy(sheet, source), on, target, how));
     }
 
     internal void Fill(MacroExpression from, MacroExpression until)

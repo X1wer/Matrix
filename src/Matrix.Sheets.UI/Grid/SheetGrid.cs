@@ -88,7 +88,7 @@ public sealed partial class SheetGrid : FrameworkElement
 
     public Metrics Metrics => _metrics ??= new Metrics(Sheet, Place.Zoom, _px, Painter.Texts);
 
-    private CellPainter Painter => _painter ??= new CellPainter(
+    internal CellPainter Painter => _painter ??= new CellPainter(
         new TextMaker(VisualTreeHelper.GetDpi(this).PixelsPerDip, (FontWeight)Application.Current.Resources["MxBodyWeight"]),
         Appearance.ColorOf("MxSheetBrush"), Appearance.ColorOf("MxSheetTextBrush"), Appearance.IsDark);
 
@@ -139,6 +139,12 @@ public sealed partial class SheetGrid : FrameworkElement
 
     private void Render()
     {
+        if (_vm is { Shell.IsAway: true })
+        {
+            // Another thread is changing the workbook: the picture of it as it was stays until it is through.
+            _vm.Shell.WhenBack(Render);
+            return;
+        }
         _overlayDue = false;
         if (_vm is null || RenderSize.Width < 1 || PixelsPerUnit(this) is not { } scale)
         {
@@ -281,6 +287,7 @@ public sealed partial class SheetGrid : FrameworkElement
             DrawFoldButtons(dc, p);
             DrawNoteMarks(dc, p);
             _drawer.DrawPictures(dc, p, pictures, PressedButton);
+            DrawPageEdges(dc, p);
             dc.Pop();
         }
         // The lines beside frozen rows and columns.
@@ -292,6 +299,39 @@ public sealed partial class SheetGrid : FrameworkElement
         if (_frozenColCount > 0)
         {
             dc.DrawLine(pen, new Point(_frozenRight, 0), new Point(_frozenRight, size.Height));
+        }
+    }
+
+    /// <summary>Where pages begin on paper: thick where somebody has set a break, thin where the paper is full.</summary>
+    private void DrawPageEdges(DrawingContext dc, Pane p)
+    {
+        if (!Sheet.IsWorksheet || _vm!.EdgesOf(Sheet) is not { IsEmpty: false } edges)
+        {
+            return;
+        }
+        var pixel = Metrics.Pixel;
+        var ink = Appearance.Brush("MxAccentBrush");
+        var set = new Pen(ink, 3 * pixel) { DashStyle = new DashStyle([5, 2], 0), DashCap = PenLineCap.Flat };
+        var full = new Pen(ink, 2 * pixel) { DashStyle = new DashStyle([2, 3], 0), DashCap = PenLineCap.Flat };
+        double right = _cols[p.Cols + p.ColCount - 1].End, bottom = _rows[p.Rows + p.RowCount - 1].End;
+        if (edges.Around is { } around)
+        {
+            foreach (var a in around)
+            {
+                var r = _drawer.RectIn(p, a);
+                if (r.IntersectsWith(p.Clip))
+                {
+                    dc.DrawRectangle(null, full, r);
+                }
+            }
+        }
+        foreach (var strip in _rows.Skip(p.Rows).Take(p.RowCount).Where(s => edges.Set.Rows.Contains(s.Index)))
+        {
+            dc.DrawLine(set, new Point(p.Clip.Left, strip.At - (pixel / 2)), new Point(right, strip.At - (pixel / 2)));
+        }
+        foreach (var strip in _cols.Skip(p.Cols).Take(p.ColCount).Where(s => edges.Set.Cols.Contains(s.Index)))
+        {
+            dc.DrawLine(set, new Point(strip.At - (pixel / 2), p.Clip.Top), new Point(strip.At - (pixel / 2), bottom));
         }
     }
 
@@ -427,6 +467,13 @@ public sealed partial class SheetGrid : FrameworkElement
             {
                 Outline(dc, _drawer.RectIn(p, target), Appearance.Brush("MxCautionBrush"), 3, pixel);
             }
+            if (_moveTarget is { } move)
+            {
+                var to = _drawer.RectIn(p, move.Area);
+                dc.DrawRectangle(new SolidColorBrush(Appearance.ColorOf("MxAccentBrush")) { Opacity = 0.15 }, null, to);
+                Outline(dc, to, accent, 3, pixel);
+                DrawMoveSign(dc, p, to, move.Copy, move.Area);
+            }
             if (_vm!.CopiedArea is { } copied && _vm.CopiedSheet == Sheet)
             {
                 var r = _drawer.RectIn(p, copied);
@@ -448,12 +495,26 @@ public sealed partial class SheetGrid : FrameworkElement
             DrawZoomButtons(dc, p);
             dc.Pop();
         }
+        DrawTraces(dc);
         if (ChoiceArrow is { } arrow)
         {
             DrawFilterButton(dc, arrow, true);
         }
         DrawPointedValue(dc);
         DrawHeads(dc);
+    }
+
+    /// <summary>Beside dragged cells stands what is going to happen, and where: "Moves to D5:E8".</summary>
+    private void DrawMoveSign(DrawingContext dc, Pane p, Rect to, bool copy, Area area)
+    {
+        var text = new FormattedText(Loc.F(copy ? "Move_SignCopy" : "Move_Sign", A1.Range(area)), Loc.Instance.Texts.Culture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+            Math.Clamp(15 * Place.Zoom, 14, 34), Appearance.Brush("MxOnAccentBrush"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var size = new Size(text.Width + 16, text.Height + 8);
+        // Under the cells, or above them where there is no room below.
+        var top = to.Bottom + 6 + size.Height <= p.Clip.Bottom ? to.Bottom + 6 : Math.Max(p.Clip.Top, to.Top - 6 - size.Height);
+        var left = Math.Max(p.Clip.Left, Math.Min(to.Left, p.Clip.Right - size.Width));
+        dc.DrawRoundedRectangle(Appearance.Brush("MxAccentBrush"), null, new Rect(new Point(left, top), size), 5, 5);
+        dc.DrawText(text, new Point(left + 8, top + 4));
     }
 
     /// <summary>Keeps the frame of the selected cells below the buttons on the sheet, so that what is written on them can be read.</summary>

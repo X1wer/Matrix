@@ -30,7 +30,31 @@ public sealed class Printer
         return p._sb.ToString();
     }
 
+    /// <summary>The same with the place of one of its parts: which is that very object.</summary>
+    public static (string Text, int Start, int Length) Print(Node node, FormulaSyntax syntax, int hostRow, int hostCol, Node part)
+    {
+        var p = new Printer(syntax, hostRow, hostCol) { _part = part };
+        p.Write(node);
+        return (p._sb.ToString(), p._found.Start, p._found.Length);
+    }
+
+    private Node? _part;
+    private (int Start, int Length) _found;
+
     private void Write(Node node)
+    {
+        if (_part is null || !ReferenceEquals(node, _part))
+        {
+            WriteNode(node);
+            return;
+        }
+        var start = _sb.Length;
+        _part = null;
+        WriteNode(node);
+        _found = (start, _sb.Length - start);
+    }
+
+    private void WriteNode(Node node)
     {
         switch (node)
         {
@@ -141,9 +165,50 @@ public sealed class Printer
                 Write(p.Arg);
                 _sb.Append(')');
                 break;
+            case KnownNode k:
+                WriteKnown(k.Value);
+                break;
             default:
                 throw new InvalidOperationException(node.GetType().Name);
         }
+    }
+
+    /// <summary>What a part has given; of many values the first ones.</summary>
+    private void WriteKnown(Val v)
+    {
+        const int Most = 12, Letters = 60;
+        if (v.Ref is { } cells)
+        {
+            _sb.Append(string.Join(_syntax.Argument, cells.Areas.Take(Most).Select(a => SheetPrefix(new SheetSpec(a.Sheet.Name)) + A1.Range(a.Area))));
+        }
+        else if (v.Array is { } all)
+        {
+            _sb.Append('{');
+            for (var i = 0; i < Math.Min(all.Data.Length, Most); i++)
+            {
+                _sb.Append(i == 0 ? "" : i % all.Cols == 0 ? _syntax.ArrayRow : _syntax.ArrayColumn);
+                One(all.Data[i]);
+            }
+            _sb.Append(all.Data.Length > Most ? "…}" : "}");
+        }
+        else if (v.Lambda is not null)
+        {
+            _sb.Append("LAMBDA");
+        }
+        else
+        {
+            One(v.Single);
+        }
+
+        void One(CellValue x) => _sb.Append(x.Kind switch
+        {
+            ValueKind.Empty => _syntax.Hungarian ? "(üres)" : "(empty)",
+            ValueKind.Text => "\"" + (x.Text.Length > Letters ? x.Text[..Letters] + "…" : x.Text).Replace("\"", "\"\"") + "\"",
+            ValueKind.Bool => Bool(x.Bool),
+            ValueKind.Error => Errors.Name(x.Error, _syntax.Hungarian),
+            // The digits a cell has; those behind them are noise.
+            _ => Number(double.Parse(x.Number.ToString("G15", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)).Replace('.', _syntax.Decimal),
+        });
     }
 
     public static string Number(double v)
@@ -385,7 +450,9 @@ public sealed class Printer
         }
         else if (items.Count == 0 && t.FirstColumn == t.LastColumn)
         {
-            _sb.Append('[').Append(ColumnName(t.FirstColumn!)).Append(']');
+            // A name with a space at its edge gets brackets of its own, as Excel writes it: without them it may be taken for another.
+            var (open, close) = t.FirstColumn!.StartsWith(' ') || t.FirstColumn.EndsWith(' ') ? ("[[", "]]") : ("[", "]");
+            _sb.Append(open).Append(ColumnName(t.FirstColumn)).Append(close);
         }
         else if (items.Count == 1 && t.FirstColumn is null)
         {

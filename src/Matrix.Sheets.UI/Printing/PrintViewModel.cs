@@ -2,19 +2,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Printing;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Matrix.Common.Files;
 using Matrix.Sheets.Editing;
+using Matrix.Sheets.Files;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.UI.Panels;
+using Matrix.Shell.Pdf;
 
 namespace Matrix.Sheets.UI.Printing;
 
 /// <summary>How large the sheet comes out on paper.</summary>
-public enum PrintFit { Normal, Width, Page, Custom }
+public enum PrintFit { Normal, Width, Page, Pages, Custom }
 
 public enum PrintMargins { Normal, Narrow, Wide, Own }
+
+public enum PrintWhat { Sheet, Selection, Book }
+
+/// <summary>One of the sheets when the whole workbook is printed.</summary>
+public sealed class SheetChoice(Sheet sheet, Action changed) : ObservableObject
+{
+    private bool _isChosen = true;
+
+    public Sheet Sheet => sheet;
+
+    public string Name => sheet.Name;
+
+    public bool IsChosen
+    {
+        get => _isChosen;
+        set
+        {
+            if (Set(ref _isChosen, value))
+            {
+                changed();
+            }
+        }
+    }
+
+    public override string ToString() => Name;
+}
+
+/// <summary>One of the six places for words above and below a page.</summary>
+public sealed class EndField(PrintViewModel page, bool isFooter, int part) : ObservableObject
+{
+    public string Label => Loc.Get($"Ends_{(isFooter ? "Footer" : "Header")}{part}");
+
+    public string Text
+    {
+        get => page.EndText(isFooter, part);
+        set => page.SetEnd(isFooter, part, value);
+    }
+
+    internal void Changed() => Raise(nameof(Text));
+}
 
 /// <summary>One printed page on the screen, as large as there is room for.</summary>
 public sealed class PagePreview : FrameworkElement
@@ -58,18 +100,34 @@ public sealed class PrintViewModel : ObservableObject
 {
     private readonly WorkbookViewModel _book;
     private readonly Sheet _sheet;
-    private SheetPages _pages = null!;
+    private readonly DateTime _now = DateTime.Now;
+    private readonly Dictionary<Sheet, PrintExtent> _extents = [];
+    private readonly Dictionary<Sheet, (PageSettings Page, PrintWhat What, SheetPages Pages)> _known = [];
+
+    /// <summary>For sheets that consist of a chart: such sheets are kept as they are, so what is set here is good for this once.</summary>
+    private readonly Dictionary<Sheet, PageSettings> _own = [];
+    private BookPages _pages = null!;
     private int _shown;
-    private bool _onlySelection;
+    private PrintWhat _what;
+    private bool _forAll = true;
+    private bool _isEndsOpen;
     private string _scaleText = "";
+    private string? _endsWrong;
 
     public PrintViewModel(WorkbookViewModel book)
     {
         _book = book;
+        RelayCommand.MadeFor(book.Shell);
         _sheet = book.Sheet;
+        Sheets = [.. _sheet.Book.Sheets.Where(s => s.State == SheetState.Visible && (s.IsWorksheet || book.PicturesOf(s).Any(p => p.Chart is not null))).Select(s => new SheetChoice(s, Recount))];
+        Ends = [.. new[] { false, true }.SelectMany(f => Enumerable.Range(0, 3).Select(i => new EndField(this, f, i)))];
+        (HeaderEnds, FooterEnds) = ([.. Ends.Take(3)], [.. Ends.Skip(3)]);
         NextCommand = new RelayCommand(() => Shown++, () => Shown < _pages.PageCount - 1);
         PreviousCommand = new RelayCommand(() => Shown--, () => Shown > 0);
         PrintCommand = new RelayCommand(Print, () => _pages.PageCount > 0);
+        PdfCommand = new AsyncCommand(_ => SavePdfAsync(), _ => _pages.PageCount > 0);
+        ClearBreaksCommand = new RelayCommand(ClearBreaks);
+        SameEndsCommand = new RelayCommand(() => Change((_, p) => p with { OtherFirst = false, OtherEven = false }));
         Recount();
     }
 
@@ -79,78 +137,151 @@ public sealed class PrintViewModel : ObservableObject
 
     public ICommand PrintCommand { get; }
 
-    public SheetPages Pages => _pages;
+    public ICommand PdfCommand { get; }
 
-    private PageSettings Page => _own ?? PageSettings.Of(_sheet);
+    public ICommand ClearBreaksCommand { get; }
 
-    /// <summary>For a sheet that consists of a chart: such sheets are kept as they are, so what is set here is good for this once.</summary>
-    private PageSettings? _own;
+    public ICommand SameEndsCommand { get; }
+
+    public BookPages Pages => _pages;
+
+    /// <summary>The sheet whose page is seen: what is set is shown as it is there.</summary>
+    private Sheet Current => _what == PrintWhat.Book && _pages is { PageCount: > 0 } ? _pages.At(_shown).Part.Sheet : _what == PrintWhat.Book ? Chosen.FirstOrDefault() ?? _sheet : _sheet;
+
+    private PageSettings Page => SettingsOf(Current);
+
+    private PageSettings SettingsOf(Sheet sheet) => _own.GetValueOrDefault(sheet) ?? PageSettings.Of(sheet);
+
+    private IReadOnlyList<Sheet> Chosen => [.. Sheets.Where(s => s.IsChosen).Select(s => s.Sheet)];
+
+    private IReadOnlyList<Sheet> Printed => _what == PrintWhat.Book ? Chosen : [_sheet];
 
     /// <summary>It has cells; much of what can be set is only about them.</summary>
-    public bool IsWorksheet => _sheet.IsWorksheet;
+    public bool IsWorksheet => Current.IsWorksheet;
 
     /// <summary>The settings are kept in the workbook, so the file prints the same way next time.</summary>
-    private void Change(PageSettings page)
+    private void Change(Func<Sheet, PageSettings, PageSettings> change)
     {
-        if (!IsWorksheet)
+        var sheets = _what == PrintWhat.Book && _forAll ? Printed : [Current];
+        var changed = new List<(Sheet, PageSettings)>();
+        foreach (var s in sheets)
         {
-            _own = page;
+            var page = change(s, SettingsOf(s));
+            if (!s.IsWorksheet)
+            {
+                _own[s] = page;
+            }
+            else if (page != SettingsOf(s))
+            {
+                changed.Add((s, page));
+            }
         }
-        else if (page != Page)
+        if (changed.Count > 0)
         {
-            _book.Do(() => _book.Editor.SetPage(_sheet, page));
+            _book.Do(() => _book.Editor.SetPages(changed));
         }
         Recount();
     }
 
     private void Recount()
     {
-        _pages = new SheetPages(_sheet, Page, _book.PicturesOf(_sheet), _book.Shell.FilePath ?? _book.SuggestedName, DateTime.Now, _onlySelection ? _book.Place.Area : null);
-        _shown = Math.Clamp(_shown, 0, Math.Max(0, _pages.PageCount - 1));
-        _scaleText = Math.Round(_pages.Scale * 100).ToString(_sheet.Book.Culture);
-        RaiseAll();
+        var before = _pages is { PageCount: > 0 } ? _pages.At(_shown) : ((SheetPages Part, int Number)?)null;
+        _pages = new BookPages([.. Printed.Select(PagesOf)]);
+        // The same sheet stays in view when another one has got more pages.
+        _shown = before is { } b && _pages.StartOf(b.Part.Sheet) is >= 0 and var start ? start + Math.Min(b.Number, _pages.Parts.First(p => p.Sheet == b.Part.Sheet).PageCount - 1) : _shown;
+        Show(_shown);
     }
+
+    private SheetPages PagesOf(Sheet sheet)
+    {
+        var page = SettingsOf(sheet);
+        if (_known.TryGetValue(sheet, out var known) && known.Page == page && known.What == _what)
+        {
+            return known.Pages;
+        }
+        var pages = new SheetPages(sheet, page, _book.PicturesOf(sheet), _book.Shell.FilePath ?? _book.SuggestedName, _now, _what == PrintWhat.Selection ? _book.Place.Areas : null, _what == PrintWhat.Selection || page.PrintArea is not null ? null : _extents.GetValueOrDefault(sheet));
+        if (_what != PrintWhat.Selection && page.PrintArea is null)
+        {
+            _extents[sheet] = pages.Extent;
+        }
+        _known[sheet] = (page, _what, pages);
+        return pages;
+    }
+
+    private void Show(int page)
+    {
+        _shown = Math.Clamp(page, 0, Math.Max(0, _pages.PageCount - 1));
+        _scaleText = Math.Round(Scale * 100).ToString(_sheet.Book.Culture);
+        RaiseAll();
+        foreach (var f in Ends)
+        {
+            f.Changed();
+        }
+    }
+
+    public double Scale => _pages.PageCount > 0 ? _pages.At(_shown).Part.Scale : 1;
 
     public int Shown
     {
         get => _shown;
-        set
-        {
-            _shown = Math.Clamp(value, 0, Math.Max(0, _pages.PageCount - 1));
-            RaiseAll();
-        }
+        set => Show(value);
     }
 
     public System.Windows.Documents.DocumentPage? Preview => _pages.PageCount == 0 ? null : _pages.GetPage(_shown);
 
     public bool IsEmpty => _pages.PageCount == 0;
 
-    public string PageText => IsEmpty ? "" : Loc.F("Print_PageOf", _shown + 1, _pages.PageCount);
+    public string EmptyText => Loc.Get(_what == PrintWhat.Book ? "Print_EmptyBook" : "Print_Empty");
 
-    public string ScaleShown => Loc.F("Print_ScaleNow", Math.Round(_pages.Scale * 100));
+    public string PageText => IsEmpty ? "" : Loc.F("Print_PageOf", _shown + 1, _pages.PageCount) + (_what == PrintWhat.Book ? " – " + Current.Name : "");
 
-    /// <summary>Shapes and the rarer charts come out as an empty box for now: the user should know before the paper is used up.</summary>
-    public bool HasMissing => _book.PicturesOf(_sheet).Any(p => p.Image is null && p.Chart is null && p.Drawing.Prints);
+    public string ScaleShown => Loc.F("Print_ScaleNow", Math.Round(Scale * 100));
+
+    /// <summary>The rarer charts and shapes come out as a box with a caption: the user should know before the paper is used up.</summary>
+    public bool HasMissing => Printed.Any(s => _book.PicturesOf(s).Any(p => p is { Image: null, Chart: null, Slicer: null, Shape: null, IsButton: false } && p.Drawing.Prints));
 
     // ---- What ----
 
-    public bool OnlySelection
+    public PrintWhat What
     {
-        get => _onlySelection;
+        get => _what;
         set
         {
-            _onlySelection = value;
-            Recount();
+            if (value != _what)
+            {
+                _what = value;
+                _shown = 0;
+                _pages = new BookPages([.. Printed.Select(PagesOf)]);
+                Show(value == PrintWhat.Book ? Math.Max(0, _pages.StartOf(_sheet)) : 0);
+            }
         }
     }
 
-    public string WholeText => Page.PrintArea is { } a ? Loc.F("Print_Area", A1.Range(a)) : Loc.F("Print_Whole", _sheet.Name);
+    public string WholeText => SettingsOf(_sheet) is { PrintArea: not null } p ? Loc.F("Print_Area", string.Join(", ", p.AllAreas.Select(a => A1.Range(a)))) : Loc.F("Print_Whole", _sheet.Name);
 
-    public string SelectionText => Loc.F("Print_Selection", A1.Range(_book.Place.Area));
+    public string SelectionText => Loc.F("Print_Selection", string.Join(", ", _book.Place.Areas.Select(a => A1.Range(a))) is { Length: <= 60 } areas ? areas : A1.Range(_book.Place.Areas[0]) + "…");
+
+    public string BookText => Loc.F("Print_Book", Sheets.Count);
+
+    /// <summary>With one sheet the whole workbook is the same as the sheet.</summary>
+    public bool HasSheets => Sheets.Count > 1;
+
+    public bool IsBook => _what == PrintWhat.Book;
+
+    public bool CanSelect => _sheet.IsWorksheet;
+
+    public IReadOnlyList<SheetChoice> Sheets { get; }
+
+    /// <summary>What is set holds for every sheet that is printed; otherwise only for the one that is seen.</summary>
+    public bool ForAll
+    {
+        get => _forAll;
+        set => Set(ref _forAll, value);
+    }
 
     // ---- Paper ----
 
-    public IReadOnlyList<Option<int>> Papers => [.. new[] { 9, 8, 11, 1, 5 }.Concat(new[] { Page.Paper }).Distinct().Select(p => new Option<int>(p, p switch { 9 => "A4", 8 => "A3", 11 => "A5", 1 => "Letter", 5 => "Legal", _ => Loc.F("Print_OtherPaper", p) }))];
+    public IReadOnlyList<Option<int>> Papers => [.. new[] { 9, 8, 11, 1, 5 }.Concat(new[] { Page.Paper }).Distinct().Select(p => new Option<int>(p, p switch { 9 => "A4", 8 => "A3", 11 => "A5", 70 => "A6", 66 => "A2", 1 => "Letter", 5 => "Legal", 13 => "B5 (JIS)", 12 => "B4 (JIS)", 27 => "DL", 28 => "C5", _ => Loc.F("Print_OtherPaper", p) }))];
 
     public Option<int>? Paper
     {
@@ -159,7 +290,7 @@ public sealed class PrintViewModel : ObservableObject
         {
             if (value is not null && value.Value != Page.Paper)
             {
-                Change(Page with { Paper = value.Value });
+                Change((_, p) => p with { Paper = value.Value });
             }
         }
     }
@@ -167,22 +298,66 @@ public sealed class PrintViewModel : ObservableObject
     public bool Landscape
     {
         get => Page.Landscape;
-        set => Change(Page with { Landscape = value });
+        set => Change((_, p) => p with { Landscape = value });
     }
 
     public PrintFit Fit
     {
-        get => Page switch { { FitWidth: true, FitHeight: true } => PrintFit.Page, { FitWidth: true } => PrintFit.Width, { FitHeight: true } => PrintFit.Page, { Scale: 100 } => PrintFit.Normal, _ => PrintFit.Custom };
+        get => Page switch
+        {
+            { FitWidth: true, Wide: 1, FitHeight: true, Tall: 1 } => PrintFit.Page,
+            { FitWidth: true, Wide: 1, FitHeight: false } => PrintFit.Width,
+            { FitWidth: true } or { FitHeight: true } => PrintFit.Pages,
+            { Scale: 100 } => PrintFit.Normal,
+            _ => PrintFit.Custom,
+        };
         set
         {
-            if (value != Fit)
+            if (value == Fit)
             {
-                Change(Page with { FitWidth = value is PrintFit.Width or PrintFit.Page, FitHeight = value == PrintFit.Page, Scale = value == PrintFit.Custom ? Math.Clamp((int)Math.Round(_pages.Scale * 100) is 100 ? 90 : (int)Math.Round(_pages.Scale * 100), 10, 400) : 100 });
+                return;
             }
+            var now = (int)Math.Round(Scale * 100);
+            Change((_, p) => value switch
+            {
+                PrintFit.Width => p with { FitWidth = true, Wide = 1, FitHeight = false, Tall = 1, Scale = 100 },
+                PrintFit.Page => p with { FitWidth = true, Wide = 1, FitHeight = true, Tall = 1, Scale = 100 },
+                PrintFit.Pages => p with { FitWidth = true, Wide = 1, FitHeight = true, Tall = 2, Scale = 100 },
+                PrintFit.Custom => p with { FitWidth = false, FitHeight = false, Wide = 1, Tall = 1, Scale = now == 100 ? 90 : Math.Clamp(now, 10, 400) },
+                _ => p with { FitWidth = false, FitHeight = false, Wide = 1, Tall = 1, Scale = 100 },
+            });
         }
     }
 
     public bool IsCustom => Fit == PrintFit.Custom;
+
+    public bool IsPages => Fit == PrintFit.Pages;
+
+    /// <summary>On how many pages side by side; empty for as many as it takes.</summary>
+    public string WideText
+    {
+        get => Page.FitWidth ? Page.Wide.ToString(_sheet.Book.Culture) : "";
+        set => SetCount(value, (p, n) => p with { FitWidth = n is not null, Wide = n ?? 1 });
+    }
+
+    public string TallText
+    {
+        get => Page.FitHeight ? Page.Tall.ToString(_sheet.Book.Culture) : "";
+        set => SetCount(value, (p, n) => p with { FitHeight = n is not null, Tall = n ?? 1 });
+    }
+
+    private void SetCount(string text, Func<PageSettings, int?, PageSettings> set)
+    {
+        var typed = text.Trim();
+        if (typed.Length == 0 || int.TryParse(typed, out var n) && n is >= 1 and <= 999)
+        {
+            Change((_, p) => set(p, typed.Length == 0 ? null : int.Parse(typed, System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        else
+        {
+            RaiseAll();
+        }
+    }
 
     public string ScaleText
     {
@@ -191,7 +366,7 @@ public sealed class PrintViewModel : ObservableObject
         {
             if (int.TryParse(value.Trim().TrimEnd('%'), out var v) && v is >= 10 and <= 400)
             {
-                Change(Page with { FitWidth = false, FitHeight = false, Scale = v });
+                Change((_, p) => p with { FitWidth = false, FitHeight = false, Wide = 1, Tall = 1, Scale = v });
             }
             else
             {
@@ -213,8 +388,8 @@ public sealed class PrintViewModel : ObservableObject
         {
             if (value is not null && value.Value is not PrintMargins.Own && value.Value != MarginsNow)
             {
-                var p = Presets.First(x => x.Kind == value.Value);
-                Change(Page with { Left = p.Side, Right = p.Side, Top = p.End, Bottom = p.End });
+                var x = Presets.First(x => x.Kind == value.Value);
+                Change((_, p) => p with { Left = x.Side, Right = x.Side, Top = x.End, Bottom = x.End });
             }
         }
     }
@@ -224,122 +399,326 @@ public sealed class PrintViewModel : ObservableObject
     public bool GridLines
     {
         get => Page.GridLines;
-        set => Change(Page with { GridLines = value });
+        set => Change((_, p) => p with { GridLines = value });
     }
 
     public bool Headings
     {
         get => Page.Headings;
-        set => Change(Page with { Headings = value });
+        set => Change((_, p) => p with { Headings = value });
     }
 
     public bool Center
     {
         get => Page.Center;
-        set => Change(Page with { Center = value });
+        set => Change((_, p) => p with { Center = value });
+    }
+
+    public bool Plain
+    {
+        get => Page.Plain;
+        set => Change((_, p) => p with { Plain = value });
     }
 
     /// <summary>The rows at the top come on every page: the frozen ones, or the first.</summary>
     public bool RepeatTop
     {
         get => Page.TitleRows is not null;
-        set
-        {
-            var first = Page.PrintArea?.Row1 ?? 0;
-            Change(Page with { TitleRows = value ? _sheet.FrozenRows > 0 ? (0, _sheet.FrozenRows - 1) : (first, first) : null });
-        }
+        set => Change((s, p) => p with { TitleRows = value ? s.FrozenRows > 0 ? (0, s.FrozenRows - 1) : (p.PrintArea?.Row1 ?? 0, p.PrintArea?.Row1 ?? 0) : null });
     }
 
     public string RepeatText => Page.TitleRows is { } t ? Loc.F("Print_RepeatRows", t.First == t.Last ? $"{t.First + 1}" : $"{t.First + 1}–{t.Last + 1}") : Loc.Get("Print_Repeat");
 
+    /// <summary>The same for the columns at the left, for a list wider than the paper.</summary>
+    public bool RepeatLeft
+    {
+        get => Page.TitleCols is not null;
+        set => Change((s, p) => p with { TitleCols = value ? s.FrozenCols > 0 ? (0, s.FrozenCols - 1) : (p.PrintArea?.Col1 ?? 0, p.PrintArea?.Col1 ?? 0) : null });
+    }
+
+    public string RepeatLeftText => Page.TitleCols is { } t ? Loc.F("Print_RepeatColsNow", t.First == t.Last ? A1.Col(t.First) : $"{A1.Col(t.First)}–{A1.Col(t.Last)}") : Loc.Get("Print_RepeatCols");
+
+    // ---- Notes ----
+
+    /// <summary>There are notes on what is printed.</summary>
+    public bool HasNotes => Printed.Any(s => s.IsWorksheet && !s.Notes.IsEmpty);
+
+    public IReadOnlyList<Option<NotesOnPaper>> NoteChoices =>
+        [.. Enum.GetValues<NotesOnPaper>().Where(n => n != NotesOnPaper.AsShown || Page.Notes == n || Printed.Any(s => s.IsWorksheet && PaperParts.NotesOf(s).Count > 0)).Select(n => new Option<NotesOnPaper>(n, Loc.Get("PaperNotes_" + n)))];
+
+    public Option<NotesOnPaper>? Notes
+    {
+        get => NoteChoices.First(n => n.Value == Page.Notes);
+        set
+        {
+            if (value is not null && value.Value != Page.Notes)
+            {
+                Change((_, p) => p with { Notes = value.Value });
+            }
+        }
+    }
+
+    // ---- Page breaks ----
+
+    private int Breaks => Printed.Where(s => s.IsWorksheet).Sum(s => PageBreaks.Of(s).Count);
+
+    public bool HasBreaks => Breaks > 0;
+
+    public string BreaksText => Loc.F(Printed.Any(s => s.IsWorksheet && !PageBreaks.Of(s).IsEmpty && SettingsOf(s).FitHeight) ? "Print_BreaksIdle" : "Print_Breaks", Breaks);
+
+    private void ClearBreaks()
+    {
+        _book.Do(() => _book.Editor.ClearBreaks(Printed));
+        _known.Clear();
+        Recount();
+    }
+
+    // ---- Header and footer ----
+
+    private static string NameOf(HeaderField field) => Loc.Get("EndsField_" + field);
+
+    private static bool Holds(string code, HeaderField field) => HeaderCode.Split(code).Any(p => HeaderCode.Read(p).Any(x => x.Field == field));
+
+    private static string Without(string code, HeaderField field) => HeaderCode.Join([.. HeaderCode.Split(code).Select(p => HeaderCode.Read(p).Any(x => x.Field == field) ? "" : p)]);
+
+    /// <summary>Puts something where there is room for it: in the middle, or at the right, or at the left; otherwise behind what is there.</summary>
+    private static string With(string code, string what)
+    {
+        var parts = HeaderCode.Split(code);
+        var at = parts[1].Length == 0 ? 1 : parts[2].Length == 0 ? 2 : parts[0].Length == 0 ? 0 : 1;
+        parts[at] = parts[at].Length == 0 ? what : parts[at] + " " + what;
+        return HeaderCode.Join(parts);
+    }
+
     public bool PageNumbers
     {
-        get => Page.Footer.Contains("&P", StringComparison.OrdinalIgnoreCase);
+        get => Holds(Page.Footer, HeaderField.Page) || Holds(Page.Header, HeaderField.Page);
         set
         {
             if (value != PageNumbers)
             {
-                // A footer of the file's own that has more in it is only taken away when the user asks for it.
-                Change(Page with { Footer = value ? Page.Footer + (Page.Footer.Contains("&C", StringComparison.Ordinal) ? "&R&P / &N" : "&C&P / &N") : "" });
+                Change((_, p) => value ? Holds(p.Footer, HeaderField.Page) ? p : p with { Footer = Short(With(p.Footer, "&P / &N"), p.Footer) } : p with { Header = Without(p.Header, HeaderField.Page), Footer = Without(p.Footer, HeaderField.Page) });
             }
         }
     }
 
     public bool SheetTitle
     {
-        get => Page.Header.Length > 0;
+        get => Holds(Page.Header, HeaderField.Sheet);
         set
         {
             if (value != SheetTitle)
             {
-                Change(Page with { Header = value ? "&C&\"-,Bold\"&A" : "" });
+                Change((_, p) => value ? Holds(p.Header, HeaderField.Sheet) ? p : p with { Header = Short(With(p.Header, "&\"-,Bold\"&A"), p.Header) } : p with { Header = Without(p.Header, HeaderField.Sheet) });
             }
         }
     }
 
+    private static string Short(string code, string before) => code.Length <= HeaderCode.MaxLength ? code : before;
+
+    /// <summary>The fields for words of the user's own are shown.</summary>
+    public bool IsEndsOpen
+    {
+        get => _isEndsOpen;
+        set => Set(ref _isEndsOpen, value);
+    }
+
+    public IReadOnlyList<EndField> Ends { get; }
+
+    // Always the same ones: a field that was made anew would lose the keyboard while somebody is writing in it.
+    public IReadOnlyList<EndField> HeaderEnds { get; }
+
+    public IReadOnlyList<EndField> FooterEnds { get; }
+
+    public string EndsHint => Loc.F("Ends_Hint", $"[{NameOf(HeaderField.Page)}]");
+
+    /// <summary>What can be put in: the numbers of the pages, the date…</summary>
+    public IReadOnlyList<Option<string>> EndsPieces { get; } = [.. new[] { HeaderField.Page, HeaderField.Pages, HeaderField.Date, HeaderField.Time, HeaderField.Sheet, HeaderField.File }.Select(f => new Option<string>($"[{NameOf(f)}]", NameOf(f)))];
+
+    public string? EndsWrong => _endsWrong;
+
+    public bool HasEndsWrong => _endsWrong is not null;
+
+    internal string EndText(bool isFooter, int part) => HeaderCode.Say(HeaderCode.Read(HeaderCode.Split(isFooter ? Page.Footer : Page.Header)[part]), NameOf);
+
+    internal void SetEnd(bool isFooter, int part, string text)
+    {
+        text = text.ReplaceLineEndings("\n");
+        if (text == EndText(isFooter, part))
+        {
+            if (_endsWrong is not null)
+            {
+                _endsWrong = null;
+                RaiseAll();
+            }
+            return;
+        }
+        string New(string code)
+        {
+            var parts = HeaderCode.Split(code);
+            var look = HeaderCode.LookOf(HeaderCode.Read(parts[part]));
+            if (parts[part].Length == 0 && EndsLook is { } others)
+            {
+                // Words in an empty place look like the others.
+                look = new HeaderLook(Size: others.Size, Bold: EndsBold);
+            }
+            parts[part] = HeaderCode.Write(HeaderCode.Understand(text, NameOf, look));
+            return HeaderCode.Join(parts);
+        }
+        if (New(isFooter ? Page.Footer : Page.Header).Length > HeaderCode.MaxLength)
+        {
+            _endsWrong = Loc.F("Ends_Long", HeaderCode.MaxLength);
+            RaiseAll();
+            return;
+        }
+        _endsWrong = null;
+        Change((_, p) => isFooter ? p with { Footer = Short(New(p.Footer), p.Footer) } : p with { Header = Short(New(p.Header), p.Header) });
+    }
+
+    private IReadOnlyList<HeaderLook> EndsLooks => [.. new[] { Page.Header, Page.Footer }.SelectMany(HeaderCode.Split).Select(HeaderCode.Read).Where(p => p.Count > 0).Select(HeaderCode.LookOf)];
+
+    private HeaderLook? EndsLook => EndsLooks.Count > 0 ? EndsLooks[0] : null;
+
+    public IReadOnlyList<Option<int>> EndsSizes => [.. new[] { 0, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28 }.Append((int)Math.Round(EndsLook?.Size ?? 0)).Distinct().Order().Select(n => new Option<int>(n, n == 0 ? Loc.Get("Ends_SizeUsual") : n.ToString(_sheet.Book.Culture)))];
+
+    public Option<int>? EndsSize
+    {
+        get => EndsSizes.First(n => n.Value == (int)Math.Round(EndsLook?.Size ?? 0));
+        set
+        {
+            if (value is not null && value.Value != (int)Math.Round(EndsLook?.Size ?? 0))
+            {
+                Dress(l => l with { Size = value.Value });
+            }
+        }
+    }
+
+    public bool EndsBold
+    {
+        get => EndsLooks is { Count: > 0 } looks && looks.All(l => l.Bold);
+        set => Dress(l => l with { Bold = value });
+    }
+
+    private void Dress(Func<HeaderLook, HeaderLook> look) => Change((_, p) => p with { Header = Short(HeaderCode.Dress(p.Header, look), p.Header), Footer = Short(HeaderCode.Dress(p.Footer, look), p.Footer) });
+
+    /// <summary>There is nothing above and below the first page, as on a cover.</summary>
+    public bool FirstBare
+    {
+        get => Page is { OtherFirst: true, FirstHeader: "", FirstFooter: "" };
+        set => Change((_, p) => p with { OtherFirst = value, FirstHeader = "", FirstFooter = "" });
+    }
+
+    /// <summary>The file says something else for the first page, or for every second one: that cannot be seen in the fields.</summary>
+    public bool HasOtherEnds => Page is { OtherFirst: true } and not { FirstHeader: "", FirstFooter: "" } || Page.OtherEven;
+
     // ---- Printing ----
+
+    private PaperKind PaperOf(int page)
+    {
+        var settings = _pages.At(page).Part.Settings;
+        var (w, h) = (settings with { Landscape = false }).Size;
+        PageMediaSizeName? name = settings.Paper switch
+        {
+            8 => PageMediaSizeName.ISOA3,
+            9 or 10 => PageMediaSizeName.ISOA4,
+            11 => PageMediaSizeName.ISOA5,
+            66 => PageMediaSizeName.ISOA2,
+            70 => PageMediaSizeName.ISOA6,
+            1 or 2 => PageMediaSizeName.NorthAmericaLetter,
+            5 => PageMediaSizeName.NorthAmericaLegal,
+            7 => PageMediaSizeName.NorthAmericaExecutive,
+            12 => PageMediaSizeName.JISB4,
+            13 => PageMediaSizeName.JISB5,
+            20 => PageMediaSizeName.NorthAmericaNumber10Envelope,
+            27 => PageMediaSizeName.ISODLEnvelope,
+            28 => PageMediaSizeName.ISOC5Envelope,
+            _ => null,
+        };
+        return new PaperKind(name, w * 96, h * 96, settings.Landscape);
+    }
+
+    /// <summary>The name of the document, for the printer's list and for a PDF.</summary>
+    private string DocumentName => (_book.Shell.FilePath is { } p ? Path.GetFileNameWithoutExtension(p) : _book.SuggestedName) + (_what != PrintWhat.Book && HasSheets ? " – " + _sheet.Name : "");
 
     private void Print()
     {
         try
         {
-            var dialog = new PrintDialog { UserPageRangeEnabled = true, MinPage = 1, MaxPage = (uint)_pages.PageCount, PageRange = new PageRange(1, _pages.PageCount) };
-            Prepare(dialog.PrintTicket);
-            if (dialog.ShowDialog() != true)
+            if (_book.Shell.Host.Printing.Print(DocumentName, _pages, PaperOf))
             {
-                return;
+                _book.Shell.ShowToast(Loc.Get("Print_Sent"));
             }
-            // The user may have chosen another printer in the dialog: our paper goes with it.
-            Prepare(dialog.PrintTicket);
-            System.Windows.Documents.DocumentPaginator what = dialog.PageRangeSelection == PageRangeSelection.UserPages ? new Part(_pages, dialog.PageRange) : _pages;
-            Mouse.OverrideCursor = Cursors.Wait;
-            dialog.PrintDocument(what, _book.Shell.Title);
-            _book.Shell.ShowToast(Loc.Get("Print_Sent"));
         }
-        catch (Exception e) when (e is PrintSystemException or System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception e) when (e is PrintSystemException or PrintingCanceledException or System.Runtime.InteropServices.COMException or InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
             _book.Shell.ShowToast(Loc.F("Print_Failed", e.Message));
         }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
     }
 
-    private void Prepare(PrintTicket? ticket)
+    // ---- PDF ----
+
+    public async Task SavePdfAsync()
     {
-        if (ticket is null)
+        var shell = _book.Shell;
+        if (shell.IsProtected && await shell.AskAsync(Loc.Get("Pdf_OpenTitle"), Loc.Get("Pdf_OpenText"), [Loc.Get("Pdf_OpenGo")]) != 0)
         {
             return;
         }
-        var page = Page;
-        ticket.PageOrientation = page.Landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
-        var (w, h) = (page with { Landscape = false }).Size;
-        ticket.PageMediaSize = page.Paper switch
+        const string Ending = ".pdf";
+        var name = string.Concat(DocumentName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var path = shell.Host.Picker.Save($"{Loc.Get("Pdf_Files")} (*{Ending})|*{Ending}", 1, shell.FilePath is { } own ? Path.GetDirectoryName(own)! : shell.Host.Paths.Documents, name + Ending);
+        if (path is null)
         {
-            8 => new PageMediaSize(PageMediaSizeName.ISOA3, w * 96, h * 96),
-            9 => new PageMediaSize(PageMediaSizeName.ISOA4, w * 96, h * 96),
-            11 => new PageMediaSize(PageMediaSizeName.ISOA5, w * 96, h * 96),
-            1 or 2 => new PageMediaSize(PageMediaSizeName.NorthAmericaLetter, w * 96, h * 96),
-            5 => new PageMediaSize(PageMediaSizeName.NorthAmericaLegal, w * 96, h * 96),
-            _ => new PageMediaSize(w * 96, h * 96),
-        };
+            return;
+        }
+        path = Path.GetFullPath(path);
+        if (!path.EndsWith(Ending, StringComparison.OrdinalIgnoreCase))
+        {
+            path += Ending;
+        }
+        var pages = _pages;
+        try
+        {
+            using (var file = new NewFile(path))
+            {
+                var pdf = new PdfDocument(file.Content, DocumentName, _sheet.Book.Culture.Name);
+                var next = 0;
+                var done = await shell.InPiecesAsync(() =>
+                {
+                    WritePage(pdf, pages, next++);
+                    return next < pages.PageCount;
+                }, () => Loc.F("Pdf_Busy", next, pages.PageCount));
+                if (!done)
+                {
+                    shell.ShowToast(Loc.Get("Pdf_Stopped"));
+                    return;
+                }
+                pdf.Finish();
+                file.Keep();
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // 0x70 and 0x27: the disk is full; 0x20 and 0x21: another program holds the file.
+            await shell.TellAsync(Loc.Get("Pdf_Failed"), Loc.F(e is UnauthorizedAccessException ? "Save_NoAccess" : (e.HResult & 0xFFFF) switch { 0x70 or 0x27 => "Save_DiskFull", 0x20 or 0x21 => "Pdf_InUse", _ => "Save_IoError" }, Path.GetFileName(path)));
+            return;
+        }
+        switch (await shell.AskAsync(Loc.Get("Pdf_DoneTitle"), Loc.F("Pdf_DoneText", Path.GetFileName(path), pages.PageCount), [Loc.Get("Pdf_Open"), Loc.Get("Pdf_Folder")], Loc.Get("Common_Ok")))
+        {
+            case 0 when !shell.Host.Opener.OpenPdf(path):
+                shell.ShowToast(Loc.Get("Pdf_NoProgram"));
+                break;
+            case 1:
+                shell.Host.Opener.ShowInFolder(path);
+                break;
+        }
     }
 
-    /// <summary>Some of the pages.</summary>
-    private sealed class Part(SheetPages all, PageRange range) : System.Windows.Documents.DocumentPaginator
+    /// <summary>One page, with the links on it; every sheet has a line in the list at the side of the reader.</summary>
+    public static void WritePage(PdfDocument pdf, BookPages pages, int number)
     {
-        private readonly int _first = Math.Clamp(Math.Min(range.PageFrom, range.PageTo), 1, all.PageCount) - 1;
-        private readonly int _last = Math.Clamp(Math.Max(range.PageFrom, range.PageTo), 1, all.PageCount) - 1;
-
-        public override bool IsPageCountValid => true;
-
-        public override int PageCount => _last - _first + 1;
-
-        public override Size PageSize { get => all.PageSize; set => all.PageSize = value; }
-
-        public override System.Windows.Documents.IDocumentPaginatorSource? Source => null;
-
-        public override System.Windows.Documents.DocumentPage GetPage(int pageNumber) => all.GetPage(_first + pageNumber);
+        var (part, own) = pages.At(number);
+        var page = part.GetPage(own);
+        pdf.Add(page.Visual, page.Size, own == 0 ? part.Sheet.Name : null, part.LinksOn(own));
     }
 }

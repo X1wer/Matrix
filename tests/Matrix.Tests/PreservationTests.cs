@@ -31,6 +31,8 @@ public class PreservationTests
         var errors = new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(doc).Where(e => !untouched.Any(u => e.Part?.Uri.ToString().StartsWith(u, StringComparison.Ordinal) == true))
             // The boxes older programs show instead of slicers all have the number 0, as Excel writes them.
             .Where(e => !(e.Path?.XPath.Contains("mc:Fallback[1]/xdr:sp[1]/xdr:nvSpPr[1]/xdr:cNvPr[1]", StringComparison.Ordinal) == true && e.Description.Contains("unique", StringComparison.Ordinal)))
+            // The size of the steps of a histogram: the validator wants it as a text, and that Excel takes for damaged (tried on 2026-12-26).
+            .Where(e => !(e.Node is { LocalName: "binSize" or "binCount" } && e.Node.GetAttributes().Any(a => a.LocalName == "val") && (e.Description.Contains("'val' attribute is not declared", StringComparison.Ordinal) || e.Description.Contains("text value cannot be empty", StringComparison.Ordinal))))
             // Texts and days in one filter: Excel writes it so (tried on 2026-12-25), and so does the standard; only the validator does not know.
             .Where(e => !(e.Description.Contains("main:dateGroupItem", StringComparison.Ordinal) && e.Node?.FirstChild?.LocalName == "filter")).Select(e => $"{e.Part?.Uri} {e.Path?.XPath}: {e.Description} {(e.Node?.OuterXml is { } x ? x[..Math.Min(700, x.Length)] : "")}").ToList();
         Assert.True(errors.Count == 0, string.Join("\n", errors.Take(10)));
@@ -139,10 +141,9 @@ public class PreservationTests
     public void NoticesTellWhatIsNotShown()
     {
         var (book, _) = Open(FullSample.Build(true));
-        foreach (var key in new[] { "macros", "shapes" })
-        {
-            Assert.Contains(key, book.Notices);
-        }
+        Assert.Contains("macros", book.Notices);
+        // Shapes are drawn; only one nobody here knows is mentioned (ShapeTests).
+        Assert.DoesNotContain("shapes", book.Notices);
         // Colouring rules are drawn; only a kind this program does not know is mentioned.
         Assert.DoesNotContain("conditionalFormats", book.Notices);
         Assert.DoesNotContain("validations", book.Notices);
@@ -393,6 +394,13 @@ public class SampleFiles
             File.WriteAllBytes(Path.Combine(folder, "old-locked.xls"), OldSample.Costs().Locked("early", "Régi Jelszó 7"));
             File.WriteAllBytes(Path.Combine(folder, "binary.xlsb"), BinarySample.CostsWithMacro().File());
             File.WriteAllBytes(Path.Combine(folder, "older.xls"), new OldSample { Version = 0x500 }.Add("Lap").File());
+            File.WriteAllBytes(Path.Combine(folder, "shapes-looks.xlsx"), ShapeExcelTests.Workbook("looks"));
+            File.WriteAllBytes(Path.Combine(folder, "shapes-groups.xlsx"), ShapeExcelTests.Workbook("groups"));
+            File.WriteAllBytes(Path.Combine(folder, "shapes-damaged.xlsx"), ShapeDamageTests.Workbook(400));
+            var foreign = ForeignExcelTests.Files();
+            File.WriteAllBytes(Path.Combine(folder, "foreign.ods"), foreign["hand-libre.ods"]);
+            File.WriteAllBytes(Path.Combine(folder, "foreign-xml.xls"), foreign["hand-program.xls"]);
+            File.WriteAllBytes(Path.Combine(folder, "foreign.mht"), foreign["lists.mht"]);
         }
     }
 }

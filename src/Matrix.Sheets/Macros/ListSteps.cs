@@ -9,18 +9,39 @@ using Matrix.Sheets.Pivots;
 
 namespace Matrix.Sheets.Macros;
 
-/// <summary>A column to sort by.</summary>
-public readonly record struct SortBy(ColumnRef Column, bool Descending);
+/// <summary>A column to sort by. What is not said is not written, so that recordings made before there was a choice stay as they are.</summary>
+public readonly record struct SortBy(ColumnRef Column, bool Descending)
+{
+    public SortOn? On { get; init; }
+
+    public Rgb? Color { get; init; }
+
+    public IReadOnlyList<string>? Order { get; init; }
+
+    public bool? MatchCase { get; init; }
+
+    public bool? TextAsNumbers { get; init; }
+}
 
 public sealed record SortStep(IReadOnlyList<SortBy> By, bool Header) : MacroStep
 {
+    /// <summary>The columns were put in order, by what stands in some rows.</summary>
+    public bool? Across { get; init; }
+
     internal override void Play(Player p)
     {
         var list = p.List(this, Header);
-        p.Editor.Sort(list.Sheet, list.Area, [.. By.Select(b => new SortKey(p.Column(list, b.Column), b.Descending))], Header);
+        var across = Across == true;
+        p.Editor.Sort(list.Sheet, list.Area, [.. By.Select(b => new SortKey(!across ? p.Column(list, b.Column) : b.Column.At < list.Area.Rows ? b.Column.At : throw new EditRefusedException("refused.macroColumn", b.Column.At + 1), b.Descending)
+        {
+            On = b.On ?? SortOn.Values, Color = b.Color, Order = b.Order, MatchCase = b.MatchCase == true, TextAsNumbers = b.TextAsNumbers == true,
+        })], Header, across);
     }
 
-    internal override bool IsSound() => base.IsSound() && By.Count is > 0 and <= 64 && By.All(b => IsColumn(b.Column));
+    internal override bool IsSound() => base.IsSound() && By.Count is > 0 and <= 64 && By.All(b => IsColumn(b.Column) && (b.Order is null || b.Order.Count is > 0 and <= MostWords && b.Order.All(w => w is { Length: > 0 and <= MaxText })));
+
+    /// <summary>More words than this no order of one's own has.</summary>
+    public const int MostWords = 1000;
 }
 
 /// <summary>The filter buttons put on a list, or taken away.</summary>
@@ -52,7 +73,9 @@ public sealed record FilterStep(ColumnRef Column, FilterChoice? Choice) : MacroS
     }
 
     internal override bool IsSound() => base.IsSound() && IsColumn(Column) && (Choice is null || (Choice.Values is null || Choice.Values.Count <= 100_000 && Choice.Values.All(v => v is { Length: <= MaxText }))
-        && Choice.Rules.Count <= 2 && Choice.Rules.All(r => r is { Value.Length: <= MaxText } && Operators.Contains(r.Operator)));
+        && Choice.Rules.Count <= 2 && Choice.Rules.All(r => r is { Value.Length: <= MaxText } && Operators.Contains(r.Operator))
+        && (Choice.Days is null || Choice.Days.Count <= 100_000 && Choice.Days.All(d => d.IsSound())) && Choice.Top is null or { Count: >= 1 and <= TopChoice.Most } && (Choice.Period is null || FilterChoice.IsPeriod(Choice.Period))
+        && (Choice.Values is not null || Choice.Rules.Count > 0 || Choice.Top is not null || Choice.Period is not null || Choice.Color is not null));
 
     private static readonly string[] Operators = ["equal", "notEqual", "greaterThan", "greaterThanOrEqual", "lessThan", "lessThanOrEqual"];
 }

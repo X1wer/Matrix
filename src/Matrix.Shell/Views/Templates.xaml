@@ -67,6 +67,12 @@
               <TextBlock Text="{l:T Menu_Print}" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button Style="{StaticResource Tile}" Command="{Binding Shell.PrintCommand}" CommandParameter="pdf" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+              <s:Symbol Glyph="&#xEA90;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />
+              <TextBlock Text="{l:T Menu_Pdf}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
           <Button Style="{StaticResource Tile}" Command="{Binding Shell.PasswordCommand}" Visibility="{Binding HasDocument, Converter={StaticResource VisibleWhen}}">
             <StackPanel Orientation="Horizontal">
               <s:Symbol Glyph="&#xE72E;" Size="{DynamicResource MxBigIconSize}" Margin="0,0,14,0" />

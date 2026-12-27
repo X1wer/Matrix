@@ -10,7 +10,6 @@ using Matrix.Sheets.Formats;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.UI.Grid;
-using SortKey = Matrix.Sheets.Editing.SortKey;
 
 namespace Matrix.Sheets.UI.Panels;
 
@@ -26,7 +25,14 @@ public sealed record Option<TValue>(TValue Value, string Text)
 /// </summary>
 public abstract class PanelViewModel(WorkbookViewModel book, string titleKey) : ObservableObject
 {
-    public WorkbookViewModel Book { get; } = book;
+    public WorkbookViewModel Book { get; } = Its(book);
+
+    /// <summary>The commands of the panel are made right after this.</summary>
+    private static WorkbookViewModel Its(WorkbookViewModel book)
+    {
+        RelayCommand.MadeFor(book.Shell);
+        return book;
+    }
 
     protected Editor Editor => Book.Editor;
 
@@ -73,7 +79,18 @@ public abstract class PanelViewModel(WorkbookViewModel book, string titleKey) : 
     public bool IsOverSheet
     {
         get;
-        internal set => Set(ref field, value);
+        internal set
+        {
+            if (Set(ref field, value))
+            {
+                RoomChanged();
+            }
+        }
+    }
+
+    /// <summary>The panel has come to lie over the sheet, or beside it.</summary>
+    protected virtual void RoomChanged()
+    {
     }
 
     public virtual void Closed()
@@ -107,6 +124,11 @@ public sealed class FindPanel : PanelViewModel
         SwitchCommand = new RelayCommand(() => book.Open(new FindPanel(book, !replacing)));
         _timer.Tick += (_, _) =>
         {
+            if (Book.Shell.IsAway)
+            {
+                // It ticks again.
+                return;
+            }
             _timer.Stop();
             Search();
         };
@@ -213,7 +235,9 @@ public sealed class FindPanel : PanelViewModel
     private void Search()
     {
         const int Most = 100_000;
-        var all = Text.Length == 0 || !Book.IsWorksheet ? [] : Editor.FindAll(Book.Sheet, Options).Take(Most + 1).ToList();
+        var (sheet, options) = (Book.Sheet, Options);
+        // Whoever goes on typing the word must not lose a letter.
+        var all = Text.Length == 0 || !Book.IsWorksheet ? [] : Book.FindOut(() => Editor.FindAll(sheet, options).Take(Most + 1).ToList(), ShellViewModel.TypingPatience) ?? [];
         _found = all.Take(3000).ToLookup(x => x.Sheet, x => (x.Row, x.Col));
         Result = Text.Length == 0 ? "" : all.Count == 0 ? Loc.Get("Find_None") : all.Count > Most ? Loc.F("Find_Many", Most) : Loc.F("Find_Count", all.Count);
         Book.SheetView.Grid.RedrawOverlay();
@@ -254,415 +278,22 @@ public sealed class FindPanel : PanelViewModel
         Go(false);
     }
 
-    private void ReplaceAll() => Book.Do(() =>
+    private void ReplaceAll()
     {
-        var (changed, failed) = Editor.ReplaceAll(Book.Sheet, Options, With);
-        Book.Shell.ShowToast(failed > 0 ? Loc.F("Find_ReplacedSome", changed, failed) : Loc.F("Find_Replaced", changed));
-        Search();
-    });
+        if (Book.Do(() =>
+        {
+            var (changed, failed) = Editor.ReplaceAll(Book.Sheet, Options, With);
+            Book.Shell.ShowToast(failed > 0 ? Loc.F("Find_ReplacedSome", changed, failed) : Loc.F("Find_Replaced", changed));
+        }))
+        {
+            Search();
+        }
+    }
 
     public override void Closed()
     {
         _timer.Stop();
         Book.SheetView.Grid.RedrawOverlay();
-    }
-}
-
-/// <summary>One line of the sorting panel.</summary>
-public sealed class SortLine : ObservableObject
-{
-    private Option<int>? _column;
-    private bool _descending;
-
-    public required int Number { get; init; }
-
-    public string Label => Loc.Get(Number == 0 ? "Sort_By" : "Sort_Then");
-
-    public Option<int>? Column
-    {
-        get => _column;
-        set => Set(ref _column, value);
-    }
-
-    public bool Descending
-    {
-        get => _descending;
-        set => Set(ref _descending, value);
-    }
-}
-
-/// <summary>Sorting by several columns.</summary>
-public sealed class SortPanel : PanelViewModel
-{
-    private readonly Sheet _sheet;
-    private bool _header;
-    private string _names = "";
-    private bool _isList;
-
-    public SortPanel(WorkbookViewModel book)
-        : base(book, "Sort_Title2")
-    {
-        _sheet = book.Sheet;
-        FindArea();
-        _header = book.Editor.LooksLikeHeader(book.Sheet, Area);
-        Lines = [.. Enumerable.Range(0, 3).Select(i => new SortLine { Number = i })];
-        Lines[0].Column = Columns.FirstOrDefault(c => c.Value == book.Place.Active.Col - Area.Col1) ?? Columns[0];
-        SortCommand = new RelayCommand(Sort, () => Lines.Any(l => l.Column is { Value: >= 0 }) && Area.Rows > 1);
-    }
-
-    public Area Area { get; private set; }
-
-    public string AreaText => Loc.F("Sort_Area", A1.Range(Area));
-
-    /// <summary>Several selected cells, or else the list around the active one.</summary>
-    private void FindArea()
-    {
-        Area = Book.Place.Area is { Count: > 1 } a && !Book.IsMerged ? a.IsWholeCols || a.IsWholeRows ? a.Intersect(_sheet.UsedArea) ?? a with { Row2 = a.Row1, Col2 = a.Col1 } : a : Editor.ListRegion(_sheet, Book.Place.Area);
-        _names = NamesAbove();
-        _isList = Editor.ListRegion(_sheet, Area.Of(Area.Row1, Area.Col1)) == Area;
-    }
-
-    private string NamesAbove() => string.Join('\t', Enumerable.Range(Area.Col1, Math.Min(Area.Cols, 300)).Select(c => Editor.Shown(_sheet, Area.Row1, c)));
-
-    public override void SheetChanged() => Book.ClosePanel();
-
-    /// <summary>Rows or columns put in or taken out have moved the list, or made it longer.</summary>
-    public override void ContentChanged()
-    {
-        if (!Book.Book.Sheets.Contains(_sheet) || Book.Sheet != _sheet || NamesAbove() == _names && (!_isList || Editor.ListRegion(_sheet, Area.Of(Area.Row1, Area.Col1)) == Area))
-        {
-            return;
-        }
-        var chosen = Lines.Select(l => l.Column?.Value).ToList();
-        FindArea();
-        ShowColumns(chosen);
-        Raise(nameof(AreaText));
-    }
-
-    private void ShowColumns(List<int?> chosen)
-    {
-        Raise(nameof(Columns));
-        for (var i = 0; i < Lines.Count; i++)
-        {
-            Lines[i].Column = Columns.FirstOrDefault(c => c.Value == chosen[i]);
-        }
-    }
-
-    public IReadOnlyList<SortLine> Lines { get; }
-
-    public ICommand SortCommand { get; }
-
-    public override ICommand? DefaultCommand => SortCommand;
-
-    public bool Header
-    {
-        get => _header;
-        set
-        {
-            var chosen = Lines.Select(l => l.Column?.Value).ToList();
-            if (Set(ref _header, value))
-            {
-                ShowColumns(chosen);
-            }
-        }
-    }
-
-    public IReadOnlyList<Option<int>> Columns =>
-    [
-        new(-1, "–"),
-        .. Enumerable.Range(0, Math.Min(Area.Cols, 300)).Select(i =>
-        {
-            var letter = A1.Col(Area.Col1 + i);
-            var name = Header ? Editor.Shown(_sheet, Area.Row1, Area.Col1 + i).ReplaceLineEndings(" ").Trim() : "";
-            return new Option<int>(i, name.Length > 0 ? $"{name} ({letter})" : Loc.F("Column_Name", letter));
-        }),
-    ];
-
-    private void Sort()
-    {
-        if (!Book.FinishTyping())
-        {
-            return;
-        }
-        // The list may have become longer by what has just been typed.
-        ContentChanged();
-        var keys = Lines.Where(l => l.Column is { Value: >= 0 }).DistinctBy(l => l.Column!.Value).Select(l => new SortKey(l.Column!.Value, l.Descending)).ToList();
-        if (Book.Do(() => Editor.Sort(_sheet, Area, keys, Header)))
-        {
-            Book.Place.Select(Area);
-            _names = NamesAbove();
-            Book.Shell.ShowToast(Loc.Get("Sort_DoneShort"));
-        }
-    }
-}
-
-/// <summary>A value in the list of a filtered column.</summary>
-public sealed class FilterItem(string text, bool isOn, bool isBlank, Action changed) : ObservableObject
-{
-    private bool _isOn = isOn;
-
-    public string Text { get; } = text;
-
-    public bool IsBlank { get; } = isBlank;
-
-    /// <summary>What a screen reader says of it.</summary>
-    public override string ToString() => Text;
-
-    public bool IsOn
-    {
-        get => _isOn;
-        set
-        {
-            if (Set(ref _isOn, value))
-            {
-                changed();
-            }
-        }
-    }
-
-    public void SetQuietly(bool on) => Set(ref _isOn, on, nameof(IsOn));
-}
-
-/// <summary>What a filtered column shows.</summary>
-public sealed class FilterPanel : PanelViewModel
-{
-    private const int MostShown = 2000;
-
-    private readonly Sheet _sheet;
-    private readonly int _row;
-    private readonly int _col;
-    private readonly string _header;
-    private List<FilterItem> _all = [];
-    private List<(string Text, bool Shown)> _read = [];
-    private string _search = "";
-    private Option<string>? _operator1;
-    private Option<string>? _operator2;
-    private string _value1 = "";
-    private string _value2 = "";
-    private bool _either;
-
-    public FilterPanel(WorkbookViewModel book, int row, int col)
-        : base(book, "Filter_Title")
-    {
-        _sheet = book.Sheet;
-        _row = row;
-        _col = col;
-        _header = Editor.Shown(_sheet, row, col);
-        ApplyCommand = new RelayCommand(Apply, () => _all.Exists(i => i.IsOn));
-        ApplyRulesCommand = new RelayCommand(ApplyRules, () => Operator1?.Value.Length > 0 && Value1.Length > 0);
-        ClearCommand = new RelayCommand(() => Set(null));
-        AllCommand = new RelayCommand(on => SetAll((bool)on!));
-        SortUpCommand = new RelayCommand(() => Sort(false));
-        SortDownCommand = new RelayCommand(() => Sort(true));
-        Read();
-    }
-
-    public ICommand ApplyCommand { get; }
-
-    public ICommand ApplyRulesCommand { get; }
-
-    public ICommand ClearCommand { get; }
-
-    public ICommand AllCommand { get; }
-
-    public ICommand SortUpCommand { get; }
-
-    public ICommand SortDownCommand { get; }
-
-    public override ICommand? DefaultCommand => ApplyCommand;
-
-    public string ColumnName => Editor.Shown(_sheet, _row, _col) is { Length: > 0 } t ? $"{t} ({A1.Col(_col)})" : Loc.F("Column_Name", A1.Col(_col));
-
-    public IReadOnlyList<FilterItem> Items { get; private set; } = [];
-
-    /// <summary>Said when not every value fits in the list.</summary>
-    public string? MoreText { get; private set; }
-
-    public string Search
-    {
-        get => _search;
-        set
-        {
-            if (Set(ref _search, value))
-            {
-                ShowItems();
-                // What is searched for is what the user wants to see.
-                foreach (var i in _all)
-                {
-                    i.SetQuietly(value.Length == 0 || Fits(i));
-                }
-            }
-        }
-    }
-
-    public IReadOnlyList<Option<string>> Operators =>
-    [
-        new("", "–"),
-        .. new[] { "equal", "notEqual", "greaterThan", "greaterThanOrEqual", "lessThan", "lessThanOrEqual", "begins", "ends", "contains", "lacks" }.Select(o => new Option<string>(o, Loc.Get("Rule_" + o))),
-    ];
-
-    public Option<string>? Operator1
-    {
-        get => _operator1;
-        set => Set(ref _operator1, value);
-    }
-
-    public Option<string>? Operator2
-    {
-        get => _operator2;
-        set => Set(ref _operator2, value);
-    }
-
-    public string Value1
-    {
-        get => _value1;
-        set => Set(ref _value1, value);
-    }
-
-    public string Value2
-    {
-        get => _value2;
-        set => Set(ref _value2, value);
-    }
-
-    /// <summary>One of the two conditions is enough.</summary>
-    public bool Either
-    {
-        get => _either;
-        set => Set(ref _either, value);
-    }
-
-    private void Read()
-    {
-        Take(ReadValues());
-        ShowItems();
-        Raise(nameof(ColumnName));
-    }
-
-    /// <summary>What there is in the column, and whether it is shown; the empty cells, if there are any, come last with no text.</summary>
-    private List<(string Text, bool Shown)> ReadValues()
-    {
-        if (Editor.FilterAt(_sheet, _row, _col) is not { } f)
-        {
-            return [];
-        }
-        var (values, hasBlanks, blanksShown) = Editor.FilterValues(_sheet, f.Area, f.Filter, f.Column);
-        List<(string, bool)> all = [.. values.Select(v => (v.Text, v.Shown))];
-        if (hasBlanks)
-        {
-            all.Add(("", blanksShown));
-        }
-        return all;
-    }
-
-    private void Take(List<(string Text, bool Shown)> values)
-    {
-        _read = values;
-        _all = [.. values.Select(v => new FilterItem(v.Text.Length == 0 ? Loc.Get("Filter_Blank") : v.Text, v.Shown, v.Text.Length == 0, () => { }))];
-    }
-
-    private bool Fits(FilterItem i) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(i.Text, _search, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
-
-    private void ShowItems()
-    {
-        var fitting = _search.Length == 0 ? _all : _all.Where(Fits).ToList();
-        Items = [.. fitting.Take(MostShown)];
-        MoreText = fitting.Count > MostShown ? Loc.F("Filter_More", fitting.Count - MostShown) : null;
-        Raise(nameof(Items));
-        Raise(nameof(MoreText));
-    }
-
-    private void SetAll(bool on)
-    {
-        foreach (var i in _search.Length == 0 ? _all : _all.Where(Fits))
-        {
-            i.SetQuietly(on);
-        }
-    }
-
-    private void Apply()
-    {
-        if (_all.TrueForAll(i => i.IsOn))
-        {
-            Set(null);
-            return;
-        }
-        Set(new FilterChoice { Values = [.. _all.Where(i => i.IsOn && !i.IsBlank).Select(i => i.Text)], Blanks = _all.Exists(i => i.IsOn && i.IsBlank) });
-    }
-
-    private void ApplyRules()
-    {
-        static FilterRule Rule(string op, string value) => op switch
-        {
-            "begins" => new FilterRule("equal", value + "*"),
-            "ends" => new FilterRule("equal", "*" + value),
-            "contains" => new FilterRule("equal", "*" + value + "*"),
-            "lacks" => new FilterRule("notEqual", "*" + value + "*"),
-            _ => new FilterRule(op, value),
-        };
-        var rules = new List<FilterRule> { Rule(Operator1!.Value, Value1) };
-        if (Operator2?.Value.Length > 0 && Value2.Length > 0)
-        {
-            rules.Add(Rule(Operator2.Value, Value2));
-        }
-        Set(new FilterChoice { Rules = rules, And = !Either });
-    }
-
-    private void Set(FilterChoice? choice)
-    {
-        if (Editor.FilterAt(_sheet, _row, _col) is not { } f || !Book.Do(() => Editor.SetFilter(_sheet, f.Area, f.Table, f.Column, choice)))
-        {
-            return;
-        }
-        var total = f.Area.Rows - 1;
-        var shown = Enumerable.Range(f.Area.Row1 + 1, Math.Min(total, 100_000)).Count(r => !_sheet.Cells.Props(r).Hidden);
-        Book.Shell.ShowToast(choice is null ? Loc.Get("Filter_Cleared") : Loc.F("Filter_Shown", shown, total));
-        if (choice is null)
-        {
-            _search = "";
-            Raise(nameof(Search));
-        }
-        Read();
-    }
-
-    private void Sort(bool descending)
-    {
-        if (Editor.FilterAt(_sheet, _row, _col) is { } f)
-        {
-            Book.Do(() => Editor.Sort(_sheet, f.Area, [new SortKey(f.Column, descending)], header: true));
-        }
-    }
-
-    public override void SheetChanged() => Book.ClosePanel();
-
-    public override void ContentChanged()
-    {
-        if (!Book.Book.Sheets.Contains(_sheet) || Editor.FilterAt(_sheet, _row, _col) is null || Editor.Shown(_sheet, _row, _col) != _header)
-        {
-            // The filter has gone, or another column has come into this place.
-            Book.ClosePanel();
-            return;
-        }
-        var now = ReadValues();
-        if (now.SequenceEqual(_read))
-        {
-            return;
-        }
-        // The cells or the filter have changed (by undoing, for example); what has been ticked here since stays ticked.
-        var ticked = new Dictionary<string, bool>();
-        foreach (var (item, read) in _all.Zip(_read).Where(x => x.First.IsOn != x.Second.Shown))
-        {
-            ticked[read.Text] = item.IsOn;
-        }
-        Take(now);
-        foreach (var (item, read) in _all.Zip(now))
-        {
-            if (ticked.TryGetValue(read.Text, out var on))
-            {
-                item.SetQuietly(on);
-            }
-        }
-        ShowItems();
     }
 }
 
@@ -801,81 +432,6 @@ public sealed class SheetPanel : PanelViewModel
     }
 }
 
-/// <summary>A name in the list, with what it stands for.</summary>
-public sealed record NameItem(DefinedName Name, string What)
-{
-    public string Text => Name.Name;
-}
-
-/// <summary>Names for cells.</summary>
-public sealed class NamesPanel : PanelViewModel
-{
-    private string _newName = "";
-    private string? _problem;
-
-    public NamesPanel(WorkbookViewModel book)
-        : base(book, "Names_Title")
-    {
-        AddCommand = new RelayCommand(Add, () => NewName.Trim().Length > 0);
-        GoCommand = new RelayCommand(n => book.GoTo(((NameItem)n!).Name));
-        DeleteCommand = new RelayCommand(n => book.Do(() => Editor.DeleteName(((NameItem)n!).Name, book.Sheet)));
-    }
-
-    public ICommand AddCommand { get; }
-
-    public ICommand GoCommand { get; }
-
-    public ICommand DeleteCommand { get; }
-
-    public override ICommand? DefaultCommand => AddCommand;
-
-    public string NewName
-    {
-        get => _newName;
-        set
-        {
-            Set(ref _newName, value);
-            Problem = null;
-        }
-    }
-
-    public string? Problem
-    {
-        get => _problem;
-        private set => Set(ref _problem, value);
-    }
-
-    public string Selected => Loc.F("Names_For", A1.Range(Book.Place.Area));
-
-    public IReadOnlyList<NameItem> Items => [.. Book.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).OrderBy(n => n.Name, StringComparer.CurrentCulture)
-        .Select(n => new NameItem(n, (n.Tree is { } t ? Printer.Print(t, Editor.Syntax, 0, 0).Replace("$", "") : n.Text) + (n.Scope is { } s ? $"  ({s.Name})" : "")))];
-
-    public bool IsEmpty => Items.Count == 0;
-
-    public override void PlaceChanged() => Raise(nameof(Selected));
-
-    public override void ContentChanged()
-    {
-        Raise(nameof(Items));
-        Raise(nameof(IsEmpty));
-    }
-
-    private void Add()
-    {
-        var name = NewName.Trim();
-        if (!Editor.IsValidName(name))
-        {
-            Problem = Loc.F("refused.name", name);
-            return;
-        }
-        if (Book.Do(() => Editor.DefineName(name, Book.Sheet, Book.Place.Area)))
-        {
-            NewName = "";
-            ContentChanged();
-        }
-    }
-}
-
 /// <summary>All functions, to be searched by name or by what they do.</summary>
 public sealed class FunctionsPanel : PanelViewModel
 {
@@ -1008,6 +564,7 @@ public sealed class FormatPanel : PanelViewModel
             Raise(nameof(LineColor));
         });
         TurnCommand = new RelayCommand(t => Book.Style(new StyleChange { Rotation = (int)t! }));
+        ProtectCommand = Book.ProtectCommand;
         Read();
     }
 
@@ -1022,6 +579,32 @@ public sealed class FormatPanel : PanelViewModel
     public ICommand LineColorCommand { get; }
 
     public ICommand TurnCommand { get; }
+
+    public ICommand ProtectCommand { get; }
+
+    /// <summary>On a protected sheet the cells cannot be written into.</summary>
+    public bool IsShut
+    {
+        get => Book.Look.Locked;
+        set
+        {
+            Book.LockCells(value);
+            Read();
+        }
+    }
+
+    /// <summary>On a protected sheet only the result is to be seen.</summary>
+    public bool HidesFormula
+    {
+        get => Book.Look.HidesFormula;
+        set
+        {
+            Book.Style(new StyleChange { HidesFormula = value });
+            Read();
+        }
+    }
+
+    public string LockText => Loc.Get(Book.IsProtected ? "Format_LockNow" : "Format_LockHint");
 
     public override ICommand? DefaultCommand => IsCustom ? ApplyCodeCommand : null;
 

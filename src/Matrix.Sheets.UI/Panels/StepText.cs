@@ -20,6 +20,9 @@ public static class StepText
     /// <summary>"3 steps, on the sheet in front".</summary>
     public static string About(Recording r) => Loc.F("Record_About", r.Steps.Count, Loc.Get("PlayWhere_" + r.Where));
 
+    /// <summary>The name of a kind of shape; those that are only known from files have none.</summary>
+    private static string ShapeWord(string kind) => Loc.Has("Shape_" + kind) ? Low(Loc.Get("Shape_" + kind)) : Low(Loc.Get(Matrix.Sheets.Shapes.ShapeKinds.IsLine(kind) ? "Grid_Kind_Line" : "Grid_Kind_Shape"));
+
     /// <summary>What the step does.</summary>
     public static string What(MacroStep step) => step switch
     {
@@ -39,8 +42,12 @@ public static class StepText
         GridLinesStep s => Loc.Get(s.Shown ? "Step_GridLines" : "Step_NoGridLines"),
         NameStep s => Loc.F("Step_Name", s.Name),
         DeleteNameStep s => Loc.F("Step_DeleteName", s.Name),
-        PasteStep s => Loc.F(s.Cut ? "Step_Move" : "Step_Copy", Cells(s.FromOn, s.From, s.On)) + (s.What == PasteWhat.All ? "" : " – " + Low(Loc.Get("Paste_" + s.What))) + (s.Turned ? " – " + Low(Loc.Get("Paste_Turned")) : ""),
-        FillStep s => Loc.F(s.CopyOnly ? "Step_FillCopy" : "Step_Fill", A1.Range(s.From)),
+        NameFormulaStep { Old: null } s => Loc.F("Step_NameFormula", Short(s.Name, 60), Short(s.Text ?? "", 60)),
+        NameFormulaStep s => string.Equals(s.Old, s.Name, StringComparison.OrdinalIgnoreCase) ? Loc.F("Step_NameChange", Short(s.Name, 60)) : Loc.F("Step_NameRename", Short(s.Old!, 60), Short(s.Name, 60)),
+        GoalStep s => Loc.F("Step_Goal", s.Goal.ToString("G10", Loc.Instance.Texts.Culture), (string.Equals(s.ChangingOn, s.On, StringComparison.OrdinalIgnoreCase) ? "" : s.ChangingOn + ": ") + s.Changing),
+        PasteStep s => Paste(s),
+        ExampleFillStep => Loc.Get("Flash_Title"),
+        FillStep s => Loc.F(s.CopyOnly ? "Step_FillCopy" : "Step_Fill", A1.Range(s.From)) + (s.How is { } how ? " – " + Low(Loc.Get("FillHow_" + how)) : ""),
         ReplaceStep s => Loc.F("Step_Replace", Short(s.Find.Text, 60), Short(s.With, 60)),
         LinkStep s => Loc.F("Step_Link", Short(s.Address ?? s.Target ?? "")),
         DeleteLinksStep => Name("undo.deleteLink"),
@@ -57,6 +64,8 @@ public static class StepText
         FoldStep s => Name(s.Fold ? "undo.fold" : "undo.unfold"),
         FoldLevelStep s => s.Level == 0 ? Loc.Get("Group_UnfoldAll") : s.Level == 1 ? Loc.Get("Group_FoldAll") : Loc.F("Step_FoldLevel", s.Level),
         PageStep => Name("undo.page"),
+        PageBreakStep s => Loc.Get((s.Set, s.Rows) switch { (true, true) => "Break_Row", (true, _) => "Break_Col", _ => "Break_None" }),
+        ClearBreaksStep => Loc.Get("Break_Clear"),
         AddSheetStep s => Loc.F("Step_AddSheet", s.Name ?? s.Made),
         RenameSheetStep s => Loc.F("Step_RenameSheet", s.Name),
         DeleteSheetStep => Name("undo.deleteSheet"),
@@ -64,9 +73,9 @@ public static class StepText
         HideSheetStep s => Name(s.Hidden ? "undo.hideSheet" : "undo.showSheet"),
         CopySheetStep s => Loc.F("Step_CopySheet", s.Made),
         TabColorStep s => s.Color is { } c ? Loc.F("Step_TabColor", Swatches.Nearest(c)) : Loc.Get("Step_NoTabColor"),
-        SortStep s => Loc.F("Step_Sort", List(s.By.Select(b => Loc.F(b.Descending ? "Step_SortDown" : "Step_SortUp", Column(b.Column, s))))),
+        SortStep s => Loc.F("Step_Sort", List(s.By.Select(b => By(b, s)))),
         FilterButtonsStep s => Loc.Get(s.Shown ? "Step_FilterOn" : "Step_FilterOff"),
-        FilterStep s => s.Choice is { } choice ? Loc.F("Step_Filter", Column(s.Column, s), Filter(choice)) : Loc.F("Step_FilterClear", Column(s.Column, s)),
+        FilterStep s => s.Choice is { } choice ? Loc.F("Step_Filter", Column(s.Column, s), Of(choice)) : Loc.F("Step_FilterClear", Column(s.Column, s)),
         ShowAllStep => Loc.Get("Tool_ShowAll"),
         RefilterStep => Loc.Get("Tool_Refilter"),
         SplitStep => Name("undo.split"),
@@ -104,9 +113,33 @@ public static class StepText
         ChartLegendStep s => Loc.F("Step_ChartLegend", Low(Loc.Get(s.Side is { } side ? "ChartSide_" + side : "Chart_LegendNone"))),
         ChartLabelsStep s => Loc.Get(s.Shown ? "Step_ChartLabels" : "Step_NoChartLabels"),
         ChartColorStep s => Loc.F("Step_ChartColor", s.Color is { } c ? Swatches.Nearest(c) : Low(Loc.Get("Color_Automatic"))),
+        ChartSeriesStep s => Loc.F("Step_ChartSeries", Low(Loc.Get("ChartMark_" + s.Kind)), Loc.Get(s.Second ? "Step_OwnAxis" : "Step_SharedAxis")),
+        ChartTrendStep s => s.Look is { } look ? Loc.F("Step_ChartTrend", Low(Loc.Get("Trend_" + look.Kind))) : Loc.Get("Step_NoChartTrend"),
+        ChartBinsStep s => s.Width is { } width ? Loc.F("Step_BinsWidth", Number(width)) : s.Count is { } count ? Loc.F("Step_BinsCount", count) : Loc.Get("Step_BinsAutomatic"),
+        ChartTotalsStep s => Loc.F("Step_ChartTotals", s.Points.Count),
+        PasteChartStep s => Loc.Get(s.Cut ? "Step_MoveChart" : "Step_PasteChart"),
+        SparksStep s => Loc.F("Step_Sparks", Low(Loc.Get("Spark_" + s.Look.Kind)), Cells(s.Of, s.From, s.On)),
+        SparkLookStep s => Loc.F("Step_SparkLook", Low(Loc.Get("Spark_" + s.Look.Kind))),
+        DeleteSparksStep => Loc.Get("Spark_Delete"),
+        ShapeStep s => Loc.F(s.Text.Length > 0 ? "Step_ShapeText" : "Step_Shape", ShapeWord(s.Kind), Short(s.Text, 60)),
+        DressShapeStep => Loc.Get("Step_DressShape"),
+        ShapeTextStep s => Loc.F("Step_ShapeWords", Text(s.Text)),
+        ShapeKindStep s => Loc.F("Step_ShapeKind", ShapeWord(s.Kind)),
+        TurnObjectStep s => Loc.F("Step_TurnObject", Number(s.Turn)),
+        OrderObjectStep s => Loc.Get("Shape_Order" + s.Way),
+        PasteShapeStep s => Loc.Get(s.Cut ? "Step_MoveShape" : "Step_PasteShape"),
         PlaceObjectStep s => Loc.Get(s.Sized ? "Step_SizeObject" : "Step_MoveObject"),
         DescribeObjectStep s => Loc.F("Step_DescribeObject", Text(s.Text)),
         DeleteObjectStep => Loc.Get("Step_DeleteObject"),
+        ProtectStep => Name("undo.protect"),
+        UnprotectStep => Name("undo.unprotect"),
+        ProtectBookStep s => Name(s.Set ? "undo.protectBook" : "undo.unprotectBook"),
+        LettersStep s => Loc.F("Step_Letters", s.Start + 1, s.Start + s.Length, List(Changes(s.Change), 12)),
+        NamedStyleStep s => Loc.F("Step_NamedStyle", s.BuiltIn is { } id && BuiltInCellStyles.Find(id) is { } own ? Loc.Instance.Texts.Culture.TwoLetterISOLanguageName == "hu" ? own.Hungarian : own.English : s.Name),
+        NewStyleStep s => Loc.F(s.Replace == true ? "Step_ChangeStyle" : "Step_NewStyle", s.Name),
+        DeleteStyleStep s => Loc.F("Step_DeleteStyle", s.Name),
+        BoxStep s => Name(s.Set ? "undo.boxes" : "undo.noBoxes"),
+        TickStep s => Loc.Get(s.Ticked ? "Step_Tick" : "Step_NoTick"),
         SkippedStep s => Loc.F("Step_Skipped", Loc.Get(s.What)),
         _ => step.GetType().Name,
     };
@@ -127,19 +160,19 @@ public static class StepText
                 break;
             case ReplaceStep { At.Count: 0, Find.AllSheets: true }:
                 return Loc.Get("Step_AllSheets");
-            case ReplaceStep { At.Count: 0 } or GridLinesStep or FreezeStep or FoldLevelStep or ShowAllStep or RefilterStep or PageStep or RefreshPivotsStep { At.Count: 0 }:
+            case ReplaceStep { At.Count: 0 } or GridLinesStep or FreezeStep or FoldLevelStep or ShowAllStep or RefilterStep or PageStep or ClearBreaksStep or ProtectStep or UnprotectStep or RefreshPivotsStep { At.Count: 0 }:
                 parts.Add(Loc.Get("Rules_WholeSheet"));
                 break;
             case TableRowsStep:
                 parts.Add(RuleText.Where([step.At[1]]));
                 break;
-            case AddSheetStep or RenameSheetStep or DeleteSheetStep or MoveSheetStep or HideSheetStep or CopySheetStep or TabColorStep or ChartStep or DeleteNameStep:
+            case AddSheetStep or RenameSheetStep or DeleteSheetStep or MoveSheetStep or HideSheetStep or CopySheetStep or TabColorStep or ChartStep or DeleteNameStep or NameFormulaStep or ProtectBookStep or DeleteStyleStep:
                 break;
             default:
                 parts.Add(RuleText.Where(step.At.Take(MostItems)) + (step.At.Count > MostItems ? "…" : ""));
                 break;
         }
-        var ofSheet = parts.Count == 0 && step is not (ChartStep or DeleteNameStep or AddSheetStep);
+        var ofSheet = parts.Count == 0 && step is not (ChartStep or DeleteNameStep or NameFormulaStep or AddSheetStep or ProtectBookStep or DeleteStyleStep);
         if (ofSheet || !string.Equals(step.On, recording.Home, StringComparison.OrdinalIgnoreCase))
         {
             parts.Add(Loc.F("Step_OnSheet", recording.FindSheet(book, step.On)?.Name ?? step.On));
@@ -197,13 +230,17 @@ public static class StepText
         foreach (var (value, yes, no) in new[]
         {
             (c.Bold, "Step_Bold", "Step_NotBold"), (c.Italic, "Step_Italic", "Step_NotItalic"), (c.Underline is { } u ? u != Underline.None : null, "Step_Underlined", "Step_NotUnderlined"),
-            (c.Strike, "Step_Struck", "Step_NotStruck"), (c.Wrap, "Step_Wrapped", "Step_NotWrapped"), (c.Locked, "Step_Locked", "Step_NotLocked"),
+            (c.Strike, "Step_Struck", "Step_NotStruck"), (c.Wrap, "Step_Wrapped", "Step_NotWrapped"), (c.Locked, "Step_Locked", "Step_NotLocked"), (c.HidesFormula, "Step_HidesFormula", "Step_ShowsFormula"),
         })
         {
             if (value is { } on)
             {
                 yield return Loc.Get(on ? yes : no);
             }
+        }
+        if (c.Raise is { } raise)
+        {
+            yield return Low(Loc.Get(raise switch { Raise.Super => "Letters_Super", Raise.Sub => "Letters_Sub", _ => "Letters_OnLine" }));
         }
         if (c.Color is { } ink)
         {
@@ -239,24 +276,54 @@ public static class StepText
         }
     }
 
-    private static string Filter(FilterChoice choice)
+    /// <summary>What a filter lets through.</summary>
+    public static string Of(FilterChoice choice)
     {
         if (choice.Values is { } values)
         {
-            return List([.. values.Select(v => Short(v, 40)), .. choice.Blanks ? (string[])[Loc.Get("Filter_Blank")] : []]);
+            return List([.. values.Select(v => Short(v, 40)), .. (choice.Days ?? []).Select(Day), .. choice.Blanks ? (string[])[Loc.Get("Filter_Blank")] : []]);
+        }
+        if (choice.Top is { } top)
+        {
+            return Loc.F((top.Smallest, top.Percent) switch { (false, false) => "Step_Largest", (true, false) => "Step_Smallest", (false, true) => "Step_LargestPercent", _ => "Step_SmallestPercent" }, top.Count);
+        }
+        if (choice.Period is { } period)
+        {
+            return period == FilterChoice.AboveAverage ? Low(Loc.Get("Filter_Above")) : period == FilterChoice.BelowAverage ? Low(Loc.Get("Filter_Below")) : PeriodText.Of(period);
+        }
+        if (choice.Color is { } color)
+        {
+            return Low(new ColorItem(color).Text);
         }
         static string Rule(FilterRule r)
         {
-            var (op, value) = (r.Operator, r.Value);
-            // Texts to look for are kept with stars, the way files have them.
-            if (op is "equal" or "notEqual" && value.Length > 1 && (value[0] == '*' || value[^1] == '*'))
-            {
-                (op, value) = (op == "notEqual" ? "lacks" : value[0] != '*' ? "begins" : value[^1] != '*' ? "ends" : "contains", value.Trim('*'));
-            }
+            var (op, value) = Parts(r);
             return Loc.Get("Rule_" + op) + ": " + Short(value, 40);
         }
         return string.Join(Loc.Get(choice.And ? "Step_And" : "Step_Or"), choice.Rules.Select(Rule));
     }
+
+    /// <summary>A condition in the words of the panel. Texts to look for are kept with stars, the way files have them.</summary>
+    internal static (string Operator, string Value) Parts(FilterRule r) => r.Operator is "equal" or "notEqual" && r.Value.Length > 1 && (r.Value[0] == '*' || r.Value[^1] == '*')
+        ? (r.Operator == "notEqual" ? "lacks" : r.Value[0] != '*' ? "begins" : r.Value[^1] != '*' ? "ends" : "contains", r.Value.Trim('*')) : (r.Operator, r.Value);
+
+    private static string Day(DayPart p)
+    {
+        var culture = Loc.Instance.Texts.Culture;
+        return p.Month is not { } month ? p.Year.ToString(culture) : p.Day is not { } day ? new DateTime(p.Year, month, 1).ToString("Y", culture)
+            : new DateTime(p.Year, month, Math.Clamp(day, 1, DateTime.DaysInMonth(p.Year, month)), p.Hour ?? 0, p.Minute ?? 0, p.Second ?? 0).ToString(p.Hour is null ? "d" : "g", culture);
+    }
+
+    private static string By(SortBy b, SortStep s)
+    {
+        var name = s.Across == true ? Loc.F("Row_Name", s.At[0].Row1 + b.Column.At + 1) : Column(b.Column, s);
+        var on = b.On is SortOn.Fill or SortOn.Text ? new ColorItem(new ColorChoice(b.Color, b.On == SortOn.Text)).Text : b.Order is { } order ? List(order, 3) : null;
+        return on is null ? Loc.F(b.Descending ? "Step_SortDown" : "Step_SortUp", name) : $"{name} ({Low(on)}, {Low(Loc.Get(b.On is null ? b.Descending ? "Sort_Down" : "Sort_Up" : b.Descending ? "Sort_AtBottom" : "Sort_OnTop"))})";
+    }
+
+    private static string Paste(PasteStep s) => Loc.F(s.Cut ? "Step_Move" : "Step_Copy", Cells(s.FromOn, s.From, s.On))
+        + string.Concat(new[] { s.What == PasteWhat.All || s.Linked == true ? null : "Paste_" + s.What, s.Turned ? "Paste_Turned" : null, s.Linked == true ? "Paste_Linked" : null, s.Sum is { } sum ? "PasteSum_" + sum : null, s.SkipBlanks == true ? "Paste_SkipBlanks" : null }
+            .OfType<string>().Select(k => " – " + Low(Loc.Get(k))));
 
     private static string Pivot(PivotSpec p, MacroStep step)
     {

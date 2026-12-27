@@ -60,6 +60,9 @@ internal static partial class VbaClasses
         "DAY", "HOUR", "MINUTE", "SECOND", "DATE", "TIME", "DATEVALUE", "TIMEVALUE", "DATEDIF",
     ], StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>In a cell it is worked out only when it is needed; here everything is known already.</summary>
+    private static readonly VbaMember WhenWrong = Call("IfError value otherwise", (r, _, a) => (r.Plain(a[0]) is VbaErrorValue ? r.Plain(a[1]) : r.Plain(a[0])) is var v && VbaConvert.IsNumber(v) ? r.Convert.ToDouble(v) : v);
+
     public static readonly VbaClass Application = MakeApplication();
 
     private static VbaClass MakeApplication()
@@ -75,6 +78,11 @@ internal static partial class VbaClasses
                 }
             }),
             Do("CalculateFull", (r, _, _) => r.Refresh()),
+            // The lists to sort by; one that is added is there until the macro ends.
+            Get("CustomListCount", (r, _) => r.OrderLists.Count, VbaType.Long),
+            Call("GetCustomListContents ListNum", (r, _, a) => r.Int(a[0]) is >= 1 and var n && n <= r.OrderLists.Count ? VbaArray.Of([.. r.OrderLists[n - 1]], 1) : throw new VbaError(1004)),
+            Do("AddCustomList ListArray ByRow?", (r, _, a) => r.AddOrderList(a[0])),
+            Do("DeleteCustomList ListNum", (r, _, a) => r.DropOrderList(r.Int(a[0]))),
             // Where the window of Excel stands: macros put their own windows in the middle of it with that. Here those stand where they can be read best.
             View("Left", 0.0), View("Top", 0.0), View("Width", 1000.0), View("Height", 700.0), View("UsableWidth", 980.0), View("UsableHeight", 560.0),
             Do("Volatile Volatile?", (_, _, _) => { }),
@@ -94,6 +102,7 @@ internal static partial class VbaClasses
                     : r.Ask(new VbaQuestion(Shortened(r.Text(a[0])), IsLeft(a[1]) ? "" : Shortened(r.Text(a[1]), 200), [], 0, 0, IsLeft(a[2]) ? "" : Shortened(r.Text(a[2]), 1024)) { WantsNumber = type == 1, WantsBool = type == 4, GivesFalse = true });
             }),
         ]);
+        app.With(WhenWrong);
         foreach (var f in ForMacros())
         {
             // Asked for in this way they give an error as a value, and do not stop the macro.
@@ -113,7 +122,7 @@ internal static partial class VbaClasses
 
     private static VbaMember OfFunction(FunctionInfo f, bool raises) => Call(NameOf(f) + " values*", (r, _, a) => r.Calculate(f, a, raises));
 
-    public static readonly VbaClass WorksheetFunction = new VbaClass("WorksheetFunction").With(ForMacros().Select(f => OfFunction(f, raises: true)));
+    public static readonly VbaClass WorksheetFunction = new VbaClass("WorksheetFunction").With(ForMacros().Select(f => OfFunction(f, raises: true)).Append(WhenWrong));
 
     // ---- The workbook ----
 
@@ -123,28 +132,49 @@ internal static partial class VbaClasses
         Get("ActiveSheet", (r, _) => new VbaSheet(r.Active), gives: "Worksheet"),
         Get("Names", (_, _) => One(ref s_names, Names!), gives: "Names"),
         Get("Application", (_, _) => One(ref s_app, Application), gives: "Application"),
-        Do("Activate", (_, _, _) => { }));
+        Do("Activate", (_, _, _) => { })).With(OfBookGuard());
 
     public static readonly VbaClass Names = new VbaClass("Names").With(
-        Get("Count", (r, _) => r.Book.Names.Count(n => !n.IsBuiltIn && !n.IsHidden), VbaType.Long),
+        Get("Count", (r, _) => r.SeenNames.Count, VbaType.Long),
         Call("Item Index", (r, _, a) =>
         {
-            var all = r.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList();
+            var all = r.SeenNames;
             var found = r.Plain(a[0]) is string s ? all.Find(n => n.Name.Equals(s, StringComparison.OrdinalIgnoreCase)) : r.Int(a[0]) is >= 1 and var i && i <= all.Count ? all[i - 1] : null;
             return new VbaPart(Name!, found?.Name ?? throw new VbaError(1004));
         }, gives: "Name"),
         Call("Add Name RefersTo?", (r, _, a) =>
         {
             var name = r.Text(a[0]);
-            r.DefineName(name, a[1] as VbaRange ?? (r.Text(a[1]) is ['=', _, ..] text ? r.RangeOf(text[1..], r.Active) : throw new VbaError(1004)));
+            if (a[1] is VbaRange cells)
+            {
+                r.DefineName(name, cells);
+            }
+            else
+            {
+                r.DefineName(null, name, r.Plain(a[1]));
+            }
             return new VbaPart(Name!, name);
         }, gives: "Name"));
+
+    /// <summary>What a name stands for, the way a formula says it.</summary>
+    private static string Meant(VbaRunner r, VbaObject o) => "=" + (Defined(r, o).Tree is { } tree ? Printer.Print(tree, FormulaSyntax.English, 0, 0) : throw new VbaError(1004));
 
     private static DefinedName Defined(VbaRunner r, VbaObject o) => r.Book.Names.FirstOrDefault(n => n.Name.Equals(((VbaPart)o).Name, StringComparison.OrdinalIgnoreCase)) ?? throw new VbaError(1004);
 
     public static readonly VbaClass Name = new VbaClass("Name").With(
-        Get("Name", (r, o) => Defined(r, o).Name, VbaType.String),
-        Get("RefersTo", (r, o) => "=" + (Defined(r, o).Tree is { } tree ? Printer.Print(tree, FormulaSyntax.English, 0, 0) : throw new VbaError(1004)), VbaType.String),
+        Property("Name", (r, o) => Defined(r, o).Name, (r, o, v) =>
+        {
+            var (old, name) = (Defined(r, o), r.Text(v).Trim());
+            // One that cannot be, or belongs to another already: Excel says nothing, and leaves it as it is.
+            if (r.CanBeCalled(old, name))
+            {
+                r.DefineName(old, name, null);
+                ((VbaPart)o).Name = name;
+            }
+        }, VbaType.String),
+        Property("RefersTo", (r, o) => Meant(r, o), (r, o, v) => r.DefineName(Defined(r, o), Defined(r, o).Name, r.Plain(v)), VbaType.String),
+        Property("Value", (r, o) => Meant(r, o), (r, o, v) => r.DefineName(Defined(r, o), Defined(r, o).Name, r.Plain(v)), VbaType.String),
+        Get("Visible", (r, o) => !Defined(r, o).IsHidden, VbaType.Boolean),
         Get("RefersToRange", (r, o) => r.RangeOf(((VbaPart)o).Name, r.Active), gives: "Range"),
         Do("Delete", (r, o, _) =>
         {
@@ -277,24 +307,41 @@ internal static partial class VbaClasses
             r.Editor.ShowAll(On(o));
             r.Touch(On(o), Area.Of(0, 0));
         }),
-        Get("ProtectContents", (_, o) => On(o).IsProtected, VbaType.Boolean),
         Get("Tab", (_, o) => new VbaPart(Tab!, o), gives: "Tab"),
         Get("Next", (r, o) => Beside(r, On(o), 1), gives: "Worksheet"),
         Get("Previous", (r, o) => Beside(r, On(o), -1), gives: "Worksheet"),
         Do("Paste Destination? Link?", (r, o, a) =>
         {
-            if (OrNo(r, a[1]))
+            var link = OrNo(r, a[1]);
+            if (link && !IsLeft(a[0]))
             {
-                throw VbaRunner.Unsupported("Paste Link");
+                throw new VbaError(1004);
             }
-            r.PasteOn(On(o), a[0]);
+            r.PasteOn(On(o), a[0], link);
         }),
-        Get("Sort", (r, o) => r.SortingOf(On(o)), gives: "Sort"));
+        Get("Sort", (r, o) => r.SortingOf(On(o)), gives: "Sort")).With(OfGuard());
 
     public static readonly VbaClass AutoFilter = new VbaClass("AutoFilter").With(
         Get("Range", (r, o) => r.Cells(((VbaPart)o).Sheet, ((VbaPart)o).Sheet.FilterArea ?? throw new VbaError(424)), gives: "Range"),
         Get("FilterMode", (_, o) => ((VbaPart)o).Sheet.Filters.Any(f => f.Filter.Elements().Any(e => e.Name.LocalName == "filterColumn")), VbaType.Boolean),
-        Do("ShowAllData", (r, o, _) => r.Editor.ShowAll(((VbaPart)o).Sheet)));
+        Do("ShowAllData", (r, o, _) => r.Editor.ShowAll(((VbaPart)o).Sheet)),
+        Do("ApplyFilter", (r, o, _) =>
+        {
+            r.Refresh();
+            r.Editor.Refilter(((VbaPart)o).Sheet);
+            r.Touch(((VbaPart)o).Sheet, ((VbaPart)o).Sheet.FilterArea ?? Area.Of(0, 0));
+        }),
+        Get("Filters", (_, o) => new VbaPart(Filters!, new VbaSheet(((VbaPart)o).Sheet)), gives: "Filters"));
+
+    public static readonly VbaClass Filters = new VbaClass("Filters").With(
+        Get("Count", (_, o) => ((VbaPart)o).Sheet.FilterArea?.Cols ?? throw new VbaError(424), VbaType.Long),
+        Call("Item Index", (r, o, a) => ((VbaPart)o).Sheet is var s && r.Int(a[0]) is >= 1 and var n && n <= (s.FilterArea?.Cols ?? 0) ? new VbaFilter(s, n - 1) : throw new VbaError(9), gives: "Filter"));
+
+    public static readonly VbaClass Filter = new VbaClass("Filter").With(
+        Get("On", (r, o) => r.FilterOf((VbaFilter)o) is not null, VbaType.Boolean),
+        Get("Operator", (r, o) => r.FilterOf((VbaFilter)o)?.Operation ?? 0, VbaType.Long),
+        Get("Criteria1", (r, o) => r.FilterOf((VbaFilter)o) is { First: { } first } ? first : throw new VbaError(1004)),
+        Get("Criteria2", (r, o) => r.FilterOf((VbaFilter)o) is { Second: { } second } ? second : throw new VbaError(1004)));
 
     private static Rgb? Tabbed(VbaRunner r, VbaObject o) => r.Book.Styles.Colors.Read(((VbaPart)o).Sheet.TabColor);
 
@@ -308,32 +355,54 @@ internal static partial class VbaClasses
 
     private static VbaObject AddKey(VbaRunner r, VbaObject o, object?[] a)
     {
-        if (Or(r, a[1], 0) != 0 || !IsLeft(a[3]) || Or(r, a[4], 0) != 0)
+        var (on, data) = (Or(r, a[1], 0), Or(r, a[4], 0));
+        if (on is not (0 or 1 or 2) || data is not (0 or 1) || a.Length > 5 && !IsLeft(a[5]))
         {
+            // The third is the one for icons.
             throw VbaRunner.Unsupported("SortFields.Add");
         }
-        ((VbaPart)o).Sorting.Keys.Add((a[0] as VbaRange ?? throw new VbaError(1004), Or(r, a[2], 1) == 2));
-        return o;
+        var field = new VbaSortField(((VbaPart)o).Sorting, a[0] as VbaRange ?? throw new VbaError(1004)) { SortOn = on, Descending = Or(r, a[2], 1) == 2, CustomOrder = IsLeft(a[3]) ? null : r.Plain(a[3]), TextAsNumbers = data == 1 };
+        field.Of.Keys.Add(field);
+        return field;
     }
+
+    private static VbaSortField Field(VbaObject o) => (VbaSortField)o;
+
+    public static readonly VbaClass SortField = new VbaClass("SortField").With(
+        Property("Key", (_, o) => Field(o).Key, (_, o, v) => Field(o).Key = v as VbaRange ?? throw new VbaError(1004)),
+        Property("Order", (_, o) => Field(o).Descending ? 2 : 1, (r, o, v) => Field(o).Descending = r.Convert.ToInt(v) == 2),
+        Property("SortOn", (_, o) => Field(o).SortOn, (r, o, v) => Field(o).SortOn = r.Convert.ToInt(v) is >= 0 and <= 2 and var on ? on : throw VbaRunner.Unsupported("SortOn")),
+        Property("CustomOrder", (_, o) => Field(o).CustomOrder ?? "", (r, o, v) => Field(o).CustomOrder = r.Plain(v)),
+        Property("DataOption", (_, o) => Field(o).TextAsNumbers ? 1 : 0, (r, o, v) => Field(o).TextAsNumbers = r.Convert.ToInt(v) == 1),
+        Get("Priority", (_, o) => Field(o).Of.Keys.IndexOf(Field(o)) + 1, VbaType.Long),
+        Get("SortOnValue", (_, o) => Field(o).SortOn == 0 ? throw new VbaError(1004) : new VbaPart(SortOnValue!, Field(o)), gives: "SortOnValue"),
+        Do("Delete", (_, o, _) => Field(o).Of.Keys.Remove(Field(o))));
+
+    public static readonly VbaClass SortOnValue = new VbaClass("SortOnValue").With(
+        Property("Color", (_, o) => (double)VbaRunner.FromColor(((VbaPart)o).Field.Color ?? Rgb.White), (r, o, v) => ((VbaPart)o).Field.Color = VbaRunner.ToColor(r.Convert.ToInt(v))));
 
     public static readonly VbaClass Sort = new VbaClass("Sort").With(
         Get("SortFields", (_, o) => new VbaPart(SortFields!, o), gives: "SortFields"),
         Do("SetRange Rng", (_, o, a) => ((VbaSorting)o).Range = a[0] as VbaRange ?? throw new VbaError(1004)),
         Property("Header", (_, o) => ((VbaSorting)o).Header, (r, o, v) => ((VbaSorting)o).Header = r.Convert.ToInt(v)),
-        Usual("MatchCase", false, IsNo),
-        Usual("Orientation", 1, (r, v) => r.Convert.ToInt(v) == 1),
+        Property("MatchCase", (_, o) => ((VbaSorting)o).MatchCase, (r, o, v) => ((VbaSorting)o).MatchCase = ToBool(r, v)),
+        Property("Orientation", (_, o) => ((VbaSorting)o).IsAcross ? 2 : 1, (r, o, v) => ((VbaSorting)o).IsAcross = r.Convert.ToInt(v) switch { 1 => false, 2 => true, _ => throw new VbaError(1004) }),
         Usual("SortMethod", 1, (_, _) => true),
         Do("Apply", (r, o, _) =>
         {
             var s = (VbaSorting)o;
-            r.Sort(s.Sheet, s.Range?.Area ?? throw new VbaError(1004), s.Keys.Count > 0 ? s.Keys : throw new VbaError(1004), s.Header);
+            if (s.Range is { } range)
+            {
+                r.Sort(s.Sheet, range.Area, s.Keys.Count > 0 ? s.Keys : throw new VbaError(1004), s.Header, s.MatchCase, s.IsAcross);
+            }
         }));
 
     public static readonly VbaClass SortFields = new VbaClass("SortFields").With(
         Get("Count", (_, o) => ((VbaPart)o).Sorting.Keys.Count, VbaType.Long),
-        Do("Clear", (_, o, _) => ((VbaPart)o).Sorting.Keys.Clear()),
-        Call("Add Key SortOn? Order? CustomOrder? DataOption?", AddKey),
-        Call("Add2 Key SortOn? Order? CustomOrder? DataOption? SubField?", AddKey));
+        Do("Clear", (_, o, _) => ((VbaPart)o).Sorting.Clear()),
+        Call("Add Key SortOn? Order? CustomOrder? DataOption?", AddKey, gives: "SortField"),
+        Call("Add2 Key SortOn? Order? CustomOrder? DataOption? SubField?", AddKey, gives: "SortField"),
+        Call("Item Index", (r, o, a) => ((VbaPart)o).Sorting.Keys is var keys && r.Int(a[0]) is >= 1 and var n && n <= keys.Count ? keys[n - 1] : throw new VbaError(9), gives: "SortField"));
 
     // ---- The window ----
 

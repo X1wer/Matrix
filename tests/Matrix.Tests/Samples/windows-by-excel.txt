@@ -1,0 +1,141 @@
+=== Module1
+Public nSaid As Long
+Public Step As String
+Public Sub Say(ByVal s As String)
+    nSaid = nSaid + 1: ThisWorkbook.Worksheets("Naplo").Cells(nSaid, 1).Value = s
+End Sub
+Public Sub Main(ByVal which As String)
+    Step = which: Say "== " & which
+    On Error GoTo Bad
+    Select Case which
+        Case "order": F.Show: Say "after show"
+        Case "nested": F.Show: Say "after show"
+        Case "nested-unload": F.Show: Say "after show"
+        Case "unload": F.Show: Say "after show"
+        Case "hide": F.Show: Say "after show": F.T1.Text = "z": Say "loaded " & UserForms.Count: Unload F: Say "after unload": Say "loaded " & UserForms.Count
+        Case "bound"
+            Worksheets("Munka1").Range("A1").Value = "elso"
+            Load F: Say "loaded [" & F.T2.Text & "]": F.T2.ControlSource = "Munka1!A1": Say "bound [" & F.T2.Text & "]"
+            Worksheets("Munka1").Range("A1").Value = "masodik": Say "cell changed [" & F.T2.Text & "]"
+            F.Show: Say "after show [" & Worksheets("Munka1").Range("A1").Value & "]"
+        Case "reload": F.Show: Say "again": F.Show: Say "after show"
+        Case "modeless": F.Show vbModeless: Say "after show": DoEvents: Say "after events": Unload F: Say "after unload"
+        Case "query": F.Show: Say "after show": Unload F: Say "after unload"
+        Case "click-hide", "click-inner": F.Show vbModeless: DoEvents: F.B1.Value = True: Say "clicked": DoEvents: Say "after events": Unload F: DoEvents: Say "end"
+        Case "show-twice": F.Show vbModeless: F.Show vbModeless: Say "twice": DoEvents: F.Hide: Say "hidden": DoEvents: F.Show vbModeless: Say "shown": DoEvents: Unload F: DoEvents: Say "end"
+        Case "set-first": Load F: F.B1.SetFocus: Say "focus set": F.Show: Say "after show"
+        Case "design-bound": Worksheets("Munka1").Range("A1").Value = "elso": Load F: Say "loaded [" & F.T1.Text & "]": F.Show: Say "after show"
+        Case "instance-unload"
+            Dim y As F: Set y = New F: y.Show: Say "shown": Unload y: Say "unloaded": Set y = Nothing: Say "nothing"
+            Dim z As Object: Set z = F: Say "held": Unload F: Say "unloaded": Set z = Nothing: Say "nothing"
+        Case "kinds"
+            Range("A1").Value = False: Range("A2").Value = "b": Range("A3").Value = 3: Range("A4").Value = "x": Range("A5").Value = False: Load F
+            F.C1.ControlSource = "Munka1!A1": Say "check " & F.C1.Value: F.L1.List = Array("a", "b", "c"): F.L1.ControlSource = "Munka1!A2": Say "list " & F.L1.ListIndex: F.S1.ControlSource = "Munka1!A3": Say "scroll " & F.S1.Value: F.K1.List = Array("x", "y"): F.K1.ControlSource = "Munka1!A4": Say "combo " & F.K1.Text: F.O1.ControlSource = "Munka1!A5": Say "option " & F.O1.Value
+            Range("A1").Value = True: Say "check " & F.C1.Value: Range("A2").Value = "c": Say "list " & F.L1.ListIndex: Range("A3").Value = 7: Say "scroll " & F.S1.Value: Range("A4").Value = "y": Say "combo " & F.K1.Text & F.K1.ListIndex: Range("A4").Value = "q": Say "combo " & F.K1.Text & F.K1.ListIndex: Range("A5").Value = True: Say "option " & F.O1.Value
+            F.C1.Value = False: Say "cell " & Range("A1").Value: F.L1.ListIndex = 0: Say "cell " & Range("A2").Value: F.S1.Value = 9: Say "cell " & Range("A3").Value: F.K1.Text = "x": Say "cell " & Range("A4").Value: F.O1.Value = False: Say "cell " & Range("A5").Value: Unload F: Say "end"
+        Case "store"
+            Range("A1").Value = "a": Range("A2").Value = False: F.Show vbModeless: DoEvents: F.T2.ControlSource = "Munka1!A1": F.C1.ControlSource = "Munka1!A2"
+            F.T2.Text = "kod": Say "cell " & Range("A1").Value: DoEvents: Say "later " & Range("A1").Value: F.B1.SetFocus: Say "moved " & Range("A1").Value: F.T2.SetFocus: F.B1.SetFocus: Say "been there " & Range("A1").Value
+            F.C1.Value = True: Say "check " & Range("A2").Value: DoEvents: Say "later " & Range("A2").Value: F.C1.SetFocus: F.B1.SetFocus: Say "been there " & Range("A2").Value
+            F.T2.Text = "vege": Unload F: DoEvents: Say "end " & Range("A1").Value & " " & Range("A2").Value
+        Case "kept": F.Show: Say "after show [" & Worksheets("Munka1").Range("A1").Value & "]"
+        Case "click-nested": F.Show vbModeless: DoEvents: Say "click": F.B1.Value = True: Say "clicked": DoEvents: Say "after events": Unload F: DoEvents: Say "end"
+        Case "pending": F.Show: Say "after show [" & Worksheets("Munka1").Range("A1").Value & "]"
+        Case "bound-many"
+            Range("A1").Value = 1: Range("B1").Value = 2: Range("C1").Formula = "=A1*10": Load F: F.T1.ControlSource = "Munka1!A1": F.T2.ControlSource = "Munka1!C1": Say "bound [" & F.T1.Text & "][" & F.T2.Text & "]"
+            Range("A1").Value = 5: Say "changed [" & F.T1.Text & "][" & F.T2.Text & "]": Range("A1").Value = 5: Say "same again": Range("A1:B1").Value = 7: Say "range": Range("A1").ClearContents: Say "cleared [" & F.T1.Text & "]": Unload F: Say "end"
+        Case "unload-click": F.Show vbModeless: DoEvents: F.B1.Value = True: Say "clicked": DoEvents: Say "end"
+        Case "instance"
+            Dim x As F: Set x = New F: Say "made": x.Show: Say "after show": Set x = Nothing: Say "nothing"
+            Set x = New F: Load x: Say "loaded": Set x = Nothing: Say "let go " & UserForms.Count: Unload UserForms(0): Say "end"
+    End Select
+    Exit Sub
+Bad: Say "error " & Err.Number & " " & Err.Description
+End Sub
+=== F
+Private n As Integer
+Private Sub UserForm_Initialize(): Say "F init": End Sub
+Private Sub UserForm_Activate()
+    n = n + 1: Say "F activate " & n
+    If n > 1 And Step <> "reload" Then Exit Sub
+    Select Case Step
+        Case "order": Say "active " & Me.ActiveControl.Name: Me.B1.SetFocus: Say "active " & Me.ActiveControl.Name: Unload Me: Say "after unload me"
+        Case "nested", "nested-unload": Say "before G": G.Show: Say "after G": Unload Me: Say "after unload me"
+        Case "unload": Unload Me: Say "after unload me": Say "forms " & UserForms.Count
+        Case "hide", "reload": Me.Hide: Say "after hide"
+        Case "bound"
+            Say "in form [" & Me.T2.Text & "]": Range("A1").Value = "harmadik": Say "cell changed [" & Me.T2.Text & "]"
+            Me.T2.Text = "negyedik": Say "text changed [" & Range("A1").Value & "]": Me.T2.SetFocus: Me.T2.Text = "otodik": Say "text changed with focus [" & Range("A1").Value & "]": Me.B1.SetFocus: Say "focus gone [" & Range("A1").Value & "]": Unload Me
+        Case "query": Unload Me: Say "after unload me"
+        Case "pending": Me.T2.ControlSource = "Munka1!A1": Me.T2.SetFocus: Me.T2.Text = "uj": Say "typed [" & Range("A1").Value & "]": Unload Me: Say "after unload me"
+        Case "design-bound", "instance-unload": Me.Hide
+        Case "kept": Range("A1").Value = "regi": Me.T2.ControlSource = "Munka1!A1": Me.T2.SetFocus: Me.T2.Text = "uj": Say "typed": Step = "keep": Me.B1.SetFocus: Say "active " & Me.ActiveControl.Name & " cell [" & Range("A1").Value & "] text [" & Me.T2.Text & "]": Step = "": Me.B1.SetFocus: Say "active " & Me.ActiveControl.Name & " cell [" & Range("A1").Value & "]": Unload Me
+        Case "instance", "set-first": Say "active " & Me.ActiveControl.Name: Me.Hide
+        Case Else: Say "nothing to do"
+    End Select
+End Sub
+Private Sub UserForm_Deactivate(): Say "F deactivate": End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    Say "F queryclose " & CloseMode
+    If Step = "query" Then Step = "": Cancel = True: Me.Hide: Say "cancelled"
+End Sub
+Private Sub UserForm_Terminate(): Say "F terminate": End Sub
+Private Sub T1_Enter(): Say "T1 enter": End Sub
+Private Sub T1_Exit(ByVal Cancel As MSForms.ReturnBoolean): Say "T1 exit": End Sub
+Private Sub T1_Change(): Say "T1 change " & T1.Text: End Sub
+Private Sub T2_Enter(): Say "T2 enter": End Sub
+Private Sub T2_Change(): Say "T2 change " & T2.Text: End Sub
+Private Sub T2_BeforeUpdate(ByVal Cancel As MSForms.ReturnBoolean)
+    Say "T2 beforeupdate [" & Worksheets("Munka1").Range("A1").Value & "]": If Step = "keep" Then Cancel = True
+End Sub
+Private Sub C1_Click(): Say "C1 click": End Sub
+Private Sub C1_Change(): Say "C1 change": End Sub
+Private Sub L1_Click(): Say "L1 click": End Sub
+Private Sub L1_Change(): Say "L1 change": End Sub
+Private Sub S1_Change(): Say "S1 change": End Sub
+Private Sub K1_Click(): Say "K1 click": End Sub
+Private Sub K1_Change(): Say "K1 change": End Sub
+Private Sub O1_Click(): Say "O1 click": End Sub
+Private Sub O1_Change(): Say "O1 change": End Sub
+Private Sub T2_AfterUpdate(): Say "T2 afterupdate [" & Worksheets("Munka1").Range("A1").Value & "]": End Sub
+Private Sub T2_Exit(ByVal Cancel As MSForms.ReturnBoolean): Say "T2 exit": End Sub
+Private Sub B1_Click()
+    Say "B1 click"
+    If Step = "click-hide" Then G.Show: Say "after G": Unload G: Say "G unloaded"
+    If Step = "click-inner" Then G.Show: Say "after G": DoEvents: Say "after events in click"
+    If Step = "click-nested" Then G.Show: Say "after G"
+    If Step = "unload-click" Then Unload Me: Say "after unload me": Say "forms " & UserForms.Count
+End Sub
+Private Sub B1_Enter(): Say "B1 enter": End Sub
+Private Sub B1_Exit(ByVal Cancel As MSForms.ReturnBoolean): Say "B1 exit": End Sub
+=== G
+Private Sub UserForm_Initialize(): Say "G init": End Sub
+Private Sub UserForm_Activate()
+    Say "G activate": If Step = "nested" Or Step = "click-hide" Then Me.Hide Else Unload Me
+    Say "G leaving"
+End Sub
+Private Sub UserForm_Deactivate(): Say "G deactivate": End Sub
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer): Say "G queryclose " & CloseMode: End Sub
+Private Sub UserForm_Terminate(): Say "G terminate": End Sub
+=== said
+== order | F init | T1 enter | F activate 1 | active T1 | T1 exit | B1 enter | active B1 | F queryclose 1 | B1 exit | F terminate | after unload me | after show
+== nested | F init | T1 enter | F activate 1 | before G | G init | F deactivate | G activate | G leaving | after G | F queryclose 1 | T1 exit | F terminate | after unload me | after show | G deactivate
+== nested-unload | F init | T1 enter | F activate 1 | before G | G init | F deactivate | G activate | G queryclose 1 | G terminate | G leaving | after G | F queryclose 1 | T1 exit | F terminate | after unload me | after show
+== unload | F init | T1 enter | F activate 1 | F queryclose 1 | T1 exit | F terminate | after unload me | forms 0 | after show
+== hide | F init | T1 enter | F activate 1 | after hide | after show | T1 change z | loaded 1 | F queryclose 1 | T1 exit | F terminate | after unload | loaded 0
+== bound | F init | loaded [] | T2 change elso | bound [elso] | T2 change masodik | cell changed [masodik] | T1 enter | F activate 1 | in form [masodik] | T2 change harmadik | cell changed [harmadik] | T2 change negyedik | text changed [harmadik] | T1 exit | T2 enter | T2 change otodik | text changed with focus [harmadik] | T2 beforeupdate [otodik] | T2 afterupdate [otodik] | T2 exit | B1 enter | focus gone [otodik] | F queryclose 1 | B1 exit | F terminate | after show [otodik]
+== reload | F init | T1 enter | F activate 1 | after hide | again | F activate 2 | after hide | after show
+== modeless | F init | T1 enter | after show | F activate 1 | nothing to do | after events | F queryclose 1 | T1 exit | F terminate | after unload
+== query | F init | T1 enter | F activate 1 | F queryclose 1 | cancelled | after unload me | after show | F queryclose 1 | T1 exit | F terminate | after unload
+== click-nested | F init | T1 enter | F activate 1 | nothing to do | click | B1 click | G init | F deactivate | G activate | G queryclose 1 | G terminate | G leaving | after G | clicked | F activate 2 | after events | F queryclose 1 | T1 exit | F terminate | end
+== click-hide | F init | T1 enter | F activate 1 | nothing to do | B1 click | G init | F deactivate | G activate | G leaving | after G | G queryclose 1 | G terminate | G unloaded | clicked | F activate 2 | after events | F queryclose 1 | T1 exit | F terminate | end
+== click-inner | F init | T1 enter | F activate 1 | nothing to do | B1 click | G init | F deactivate | G activate | G queryclose 1 | G terminate | G leaving | after G | F activate 2 | after events in click | clicked | after events | F queryclose 1 | T1 exit | F terminate | end
+== show-twice | F init | T1 enter | twice | F activate 1 | nothing to do | hidden | shown | F activate 2 | F queryclose 1 | T1 exit | F terminate | end
+== set-first | F init | B1 enter | focus set | F activate 1 | active B1 | after show
+== pending | F init | T1 enter | F activate 1 | T1 exit | T2 enter | T2 change uj | typed [] | F queryclose 1 | T2 beforeupdate [uj] | T2 afterupdate [uj] | T2 exit | F terminate | after unload me | after show [uj]
+== bound-many | F init | T1 change 1 | T2 change 10 | bound [1][10] | T2 change 50 | T1 change 5 | changed [5][50] | same again | T2 change 70 | T1 change 7 | range | T2 change 0 | T1 change  | cleared [] | F queryclose 1 | F terminate | end
+== unload-click | F init | T1 enter | F activate 1 | nothing to do | B1 click | F queryclose 1 | T1 exit | F terminate | after unload me | forms 0 | clicked | end
+== design-bound | F init | loaded [elso] | T1 enter | F activate 1 | after show
+== instance-unload | F init | T1 enter | F activate 1 | shown | F queryclose 1 | T1 exit | F terminate | unloaded | nothing | F init | held | F queryclose 1 | F terminate | unloaded | nothing
+== kinds | F init | check False | L1 change | L1 click | list 1 | S1 change | scroll 3 | K1 change | K1 click | combo x | option False | C1 change | C1 click | check True | L1 change | L1 click | list 2 | S1 change | scroll 7 | K1 change | K1 click | combo y1 | K1 change | combo q-1 | O1 change | O1 click | option True | C1 change | C1 click | cell True | L1 change | L1 click | cell c | S1 change | cell 7 | K1 change | K1 click | cell q | O1 change | cell True | F queryclose 1 | F terminate | end
+== store | F init | T1 enter | F activate 1 | nothing to do | T2 change a | T2 change kod | cell a | later kod | T1 exit | B1 enter | moved kod | B1 exit | T2 enter | T2 exit | B1 enter | been there kod | C1 change | C1 click | check False | later True | B1 exit | B1 enter | been there True | T2 change vege | F queryclose 1 | B1 exit | F terminate | end kod True

@@ -11,7 +11,7 @@ Mátrix collects no data and sends nothing anywhere. It has no internet connecti
 
 In the folder `%LOCALAPPDATA%\Matrix`, for your Windows account only:
 
-- **your settings:** text size, colours, language, the names and places of the recent files;
+- **your settings:** text size, colours, language, the names and places of the recent files, the orders of your own you have typed for sorting, your fill lists, and the words you have called always right when checking the spelling;
 - **copies put by:** before the program first writes over a file, it puts the original by. It keeps the last 40. This can be turned off in the Settings;
 - **a copy of your unsaved work,** in case the computer stops. It is deleted after saving or closing;
 - **your permissions:** which macros and recordings you have allowed to run, and which were made at this computer. Not their text is kept here, only a fingerprint (a long number);
@@ -21,9 +21,13 @@ These copies also hold the content of your spreadsheets, without encryption. If 
 
 **If you give the file a password,** its copies are made with this password as well. Those made before stay without one: if need be, delete them from the folder of the kept copies. The program writes the password itself down nowhere, and knows it only while the file is open; so it cannot tell you a forgotten one.
 
+**Spelling** is checked by Windows on this computer; the words are sent nowhere by the program, and are not added to the dictionary of Windows.
+
 ### What is in the saved file?
 
 What you have written into it. Other data in an Excel file you opened (such as the name of its author) are left in it unchanged. If you send the file to someone, they can see these as well, and the hidden rows and sheets, too.
+
+**A PDF** holds only what would get onto paper, the addresses of links, the names of the file and the sheets, and the time it was made. Your name, the name of the computer, hidden rows and what a camera wrote into a photograph (such as the place) are not in it.
 
 ### When does something leave the computer?
 

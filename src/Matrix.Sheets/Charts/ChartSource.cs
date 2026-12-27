@@ -53,12 +53,16 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     /// <summary>What a kind of chart makes of it: points in both directions need numbers for the one across, too.</summary>
     public ChartSource For(ChartForm form)
     {
-        if (form.Kind != ChartKind.Scatter || Lines.Count < 2 || Labels.Count > 0 && LabelsAreNumbers)
+        // Of bubbles there have to be a height and a size left when the first line goes across.
+        if (!form.IsPoints || Lines.Count < (form.Kind == ChartKind.Bubble ? 3 : 2) || Labels.Count > 0 && LabelsAreNumbers)
         {
             return this;
         }
         return InRows ? this with { Rows = [.. Lines], Top = 1 } : this with { Cols = [.. Lines], Left = 1 };
     }
+
+    /// <summary>The series a kind of chart makes of the lines: of bubbles two lines are one series, the second one says how large they are.</summary>
+    public IReadOnlyList<(int Line, int? Size)> SeriesFor(ChartKind kind) => kind == ChartKind.Bubble ? [.. Lines.Chunk(2).Select(p => (p[0], p.Length > 1 ? p[1] : (int?)null))] : [.. Lines.Select(l => (l, (int?)null))];
 
     /// <summary>The points are named by numbers or dates.</summary>
     public bool LabelsAreNumbers => Labels.Count == 1 && !Points.Take(1000).Any(p => At(Labels[0], p).IsText) && Points.Take(1000).Any(p => At(Labels[0], p).IsNumber);
@@ -138,10 +142,16 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
         {
             return null;
         }
+        // The sizes of bubbles stand in lines of their own, each behind that of the heights.
+        var sizes = series.Select(s => AreasOf(s.SizeXml, home)).ToList();
+        if (series.Where((s, i) => s.SizeXml is not null && sizes[i]?.Sheet != sheet).Any() || sizes.Exists(s => s is null) && sizes.Exists(s => s is not null) && sizes.FindIndex(s => s is null) != sizes.Count - 1)
+        {
+            return null;
+        }
         // One cell for every series tells nothing of the direction; then the names tell it.
         foreach (var inRows in (bool[])[false, true])
         {
-            if (Of(sheet, inRows, [.. values.Select(v => v!.Value.Areas)], [.. names.Select(n => n?.Areas)], [.. labels.Select(l => l?.Areas)]) is { } found)
+            if (Of(sheet, inRows, [.. values.Select(v => v!.Value.Areas)], [.. names.Select(n => n?.Areas)], [.. labels.Select(l => l?.Areas)], [.. sizes.Select(s => s?.Areas)]) is { } found)
             {
                 return found;
             }
@@ -149,7 +159,7 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
         return null;
     }
 
-    private static ChartSource? Of(Sheet sheet, bool inRows, List<IReadOnlyList<Area>> values, List<IReadOnlyList<Area>?> names, List<IReadOnlyList<Area>?> labels)
+    private static ChartSource? Of(Sheet sheet, bool inRows, List<IReadOnlyList<Area>> values, List<IReadOnlyList<Area>?> names, List<IReadOnlyList<Area>?> labels, List<IReadOnlyList<Area>?> sizes)
     {
         (List<int> Lines, List<int> Points)? Split(IReadOnlyList<Area> areas)
         {
@@ -184,6 +194,14 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
             }
             points = own;
             lines.Add(line);
+            if (sizes[i] is { } z)
+            {
+                if (Split(z) is not ([var size], var beside) || !beside.SequenceEqual(own))
+                {
+                    return null;
+                }
+                lines.Add(size);
+            }
             var head = new List<int>();
             if (names[i] is { } n)
             {

@@ -7,7 +7,7 @@ using Matrix.Sheets.Formats;
 namespace Matrix.Sheets.Vba.Run;
 
 /// <summary>"Format", and reckoning with days.</summary>
-internal static class VbaFormat
+internal static partial class VbaFormat
 {
     /// <summary>The number a text begins with; blanks in it do not count.</summary>
     public static double Val(string text)
@@ -16,11 +16,20 @@ internal static class VbaFormat
         if (s.StartsWith('&'))
         {
             var end = 2;
+            if (s.Length > 1 && s[1] is >= '0' and <= '7')
+            {
+                s = "&O" + s[1..];
+            }
             while (end < s.Length && (s[1] is 'h' or 'H' ? char.IsAsciiHexDigit(s[end]) : s[end] is >= '0' and <= '7'))
             {
                 end++;
             }
-            return VbaConvert.TryRadix(s[..Math.Min(end, s.Length)], out var n) ? System.Convert.ToDouble(n, CultureInfo.InvariantCulture) : 0;
+            if (!VbaConvert.TryBits(s[..Math.Min(end, s.Length)], out var n))
+            {
+                return 0;
+            }
+            // Only 32 bits count here. With "&" behind it, it is a number of the long kind.
+            return n is > 32767 and <= 65535 && !(end < s.Length && s[end] == '&') ? (double)unchecked((short)n) : unchecked((int)(uint)n);
         }
         var i = s.Length > 0 && s[0] is '+' or '-' ? 1 : 0;
         while (i < s.Length && (char.IsAsciiDigit(s[i]) || s[i] == '.' && !s.AsSpan(0, i).Contains('.')))
@@ -44,9 +53,14 @@ internal static class VbaFormat
 
     public static string Format(VbaConvert convert, object? value, string format, int firstDay = 1, int firstWeek = 1)
     {
-        if (value is VbaNull)
+        if (value is "")
         {
             return "";
+        }
+        if (value is null or VbaNull)
+        {
+            // Only a fourth part says something about nothing.
+            return format.Contains(';', StringComparison.Ordinal) && SectionsOf(format) is { Count: > 3 } all ? string.Concat(all[3].Pieces.Select(p => p.Text)) : "";
         }
         if (value is VbaArray or VbaErrorValue)
         {
@@ -69,7 +83,10 @@ internal static class VbaFormat
         {
             return OfText(convert.ToText(value), format, convert.Culture);
         }
-        var isDate = IsForDate(format);
+        // A day has one way to be written; what follows a semicolon is for numbers.
+        var only = FirstPart(format);
+        var isDate = IsForDate(only);
+        format = isDate ? only : format;
         if (value is string s)
         {
             // A text that is a number or a date is taken as one.
@@ -83,42 +100,76 @@ internal static class VbaFormat
         {
             return OfDate(convert.ToDate(value), format, convert.Culture, firstDay, firstWeek);
         }
-        if (value is null)
-        {
-            // Nothing is not the number 0 here.
-            return format.Split(';') is { Length: < 3 } ? NumberFormat.For(format).Format(0, convert.Culture).Text : "";
-        }
-        var n = convert.ToDouble(value);
-        return NumberFormat.IsWellFormed(format) ? NumberFormat.For(format).Format(n, convert.Culture).Text : throw new VbaError(5);
+        return OfNumber(convert.ToDouble(value), format, convert.Culture);
     }
 
     private static string? Named(VbaConvert convert, object? value, string name)
     {
         var c = convert.Culture;
-        string Number(string code) => value is string s && !convert.TryNumber(s, out var _) && !convert.TryDate(s, out var _) ? s : (value is string t && !convert.TryNumber(t, out var _) ? convert.ToDate(t).Days : convert.ToDouble(value)).ToString(code, c);
-        string Moment(Func<DateTime, string> how) => value is string s && !convert.TryDate(s, out var _) ? s : how(VbaConvert.Moment(convert.ToDate(value)));
+        if (name is not ("general number" or "currency" or "fixed" or "standard" or "percent" or "scientific" or "yes/no" or "true/false" or "on/off" or "general date" or "long date" or "medium date" or "short date" or "long time" or "medium time" or "short time"))
+        {
+            return null;
+        }
+        if (name == "general number" && value is not string)
+        {
+            return convert.Number(convert.ToDouble(value));
+        }
+        double number = 0;
+        if (value is string s && !convert.TryNumber(s, out number))
+        {
+            if (!convert.TryDate(s, out var day))
+            {
+                return s;
+            }
+            number = day.Days;
+        }
+        number = value is string ? number : convert.ToDouble(value);
+        DateTime When() => VbaConvert.Moment(convert.ToDate(number));
+        string Said(double d, int places, bool grouped, string behind = "") => Plain(d, places, grouped, c.NumberFormat, out var isZero) is var text && d < 0 && !isZero ? "-" + text + behind : text + behind;
         return name switch
         {
-            "general number" => value is string ? convert.ToText(value) : convert.Number(convert.ToDouble(value)),
-            "currency" => Number("C"),
-            "fixed" => Number("F2"),
-            "standard" => Number("N2"),
-            "percent" => (convert.ToDouble(value) * 100).ToString("F2", c) + "%",
-            "scientific" => Number("0.00E+00"),
-            "yes/no" => convert.ToDouble(value) != 0 ? Word("Yes", "Igen") : Word("No", "Nem"),
-            "true/false" => convert.ToDouble(value) != 0 ? Word("True", "Igaz") : Word("False", "Hamis"),
-            "on/off" => convert.ToDouble(value) != 0 ? Word("On", "Be") : Word("Off", "Ki"),
-            "general date" => value is string s && !convert.TryDate(s, out var _) ? s : convert.DateText(convert.ToDate(value)),
-            "long date" => Moment(d => d.ToString("D", c)),
-            "medium date" => Moment(d => d.ToString("dd-MMM-yy", c)),
-            "short date" => Moment(d => convert.DateText(VbaConvert.DateOf(d.Date))),
-            "long time" => Moment(d => d.ToString("T", c)),
-            "medium time" => Moment(d => d.ToString("hh:mm tt", c)),
-            "short time" => Moment(d => d.ToString("HH:mm", CultureInfo.InvariantCulture)),
-            _ => null,
+            "general number" => convert.ToText(value),
+            "currency" => Money(number, c.NumberFormat.CurrencyDecimalDigits, c),
+            "fixed" => Said(number, 2, false),
+            "standard" => Said(number, 2, true),
+            "percent" => Said(number * 100, 2, false, "%"),
+            "scientific" => OfNumber(number, "0.00E+00", c),
+            "yes/no" => number != 0 ? Word("Yes", "Igen") : Word("No", "Nem"),
+            "true/false" => number != 0 ? Word("True", "Igaz") : Word("False", "Hamis"),
+            "on/off" => number != 0 ? Word("On", "Be") : Word("Off", "Ki"),
+            "general date" => convert.DateText(convert.ToDate(number), true),
+            "long date" => When().ToString("D", c),
+            "medium date" => Medium(When()),
+            "short date" => When().ToString("d", c),
+            "long time" => When().ToString("T", c),
+            "medium time" => When().ToString("hh:mm tt", c),
+            _ => When().ToString("HH:mm", CultureInfo.InvariantCulture),
         };
 
+        string Medium(DateTime t) => t.ToString("dd-", c) + ShortMonth(c.DateTimeFormat, t.Month) + t.ToString("-yy", c);
         string Word(string en, string hu) => c.TwoLetterISOLanguageName == "hu" ? hu : en;
+    }
+
+    /// <summary>With the sign of money, and halves going away from 0.</summary>
+    /// <param name="d">The sum.</param>
+    /// <param name="places">Digits behind the decimal sign.</param>
+    /// <param name="c">The language.</param>
+    /// <param name="parens">A minus as parentheses; null for the way of the language.</param>
+    /// <param name="leading">A 0 before the decimal sign.</param>
+    /// <param name="grouped">With something between the thousands.</param>
+    internal static string Money(double d, int places, CultureInfo c, bool? parens = null, bool leading = true, bool grouped = true)
+    {
+        var way = (NumberFormatInfo)c.NumberFormat.Clone();
+        (way.NumberDecimalSeparator, way.NumberGroupSeparator) = (way.CurrencyDecimalSeparator, way.CurrencyGroupSeparator);
+        var text = Plain(d, places, grouped, way, out var isZero, leading);
+        // The language says where its sign stands: asked with a number of one digit.
+        way.CurrencyDecimalDigits = 0;
+        var isLess = d < 0 && !isZero;
+        var pattern = (isLess && parens != true ? -1 : 1).ToString("C", way);
+        pattern = isLess && parens == false && pattern.Contains('(', StringComparison.Ordinal) ? "-" + 1.ToString("C", way) : pattern;
+        var at = pattern.IndexOf('1', StringComparison.Ordinal);
+        pattern = string.Concat(pattern.AsSpan(0, at), text, pattern.AsSpan(at + 1));
+        return isLess && parens == true ? "(" + pattern + ")" : pattern;
     }
 
     /// <summary>What is written in the format as it is: after a backslash, or between quotes. Gives where it ends.</summary>
@@ -126,7 +177,7 @@ internal static class VbaFormat
     {
         if (format[i] == '\\')
         {
-            into?.Append(i + 1 < format.Length ? format[i + 1] : '\\');
+            into?.Append(i + 1 < format.Length ? format[i + 1].ToString() : "");
             return i + 2;
         }
         if (format[i] == '"')
@@ -156,6 +207,19 @@ internal static class VbaFormat
         return false;
     }
 
+    private static string FirstPart(string format)
+    {
+        for (var i = 0; i < format.Length;)
+        {
+            if (format[i] == ';')
+            {
+                return format[..i];
+            }
+            i = Literal(format, i, null) is var next && next != i ? next : i + 1;
+        }
+        return format;
+    }
+
     private static bool IsForDate(string format)
     {
         for (var i = 0; i < format.Length;)
@@ -169,8 +233,12 @@ internal static class VbaFormat
             {
                 case '0' or '#':
                     return false;
-                case 'd' or 'm' or 'y' or 'h' or 'n' or 's' or 'q' or 'w':
+                case ':' or '/' or 'd' or 'm' or 'y' or 'h' or 'n' or 's' or 'q' or 'w' or 'c':
+                case 't' when format.AsSpan(i - 1).StartsWith("ttttt", StringComparison.OrdinalIgnoreCase):
                     return true;
+                case '[' when format.IndexOf(']', i) is >= 0 and var end:
+                    i = end + 1;
+                    break;
             }
         }
         return false;
@@ -193,6 +261,17 @@ internal static class VbaFormat
                 continue;
             }
             var c = char.ToLowerInvariant(format[i]);
+            if (c == '[' && format.IndexOf(']', i) is >= 0 and var closed)
+            {
+                // Colours and the like mean something in cells only.
+                i = closed + 1;
+                continue;
+            }
+            if (c == '*')
+            {
+                i += 2;
+                continue;
+            }
             if (c == 'a')
             {
                 var (length, am, pm) = format.AsSpan(i).StartsWith("am/pm", StringComparison.OrdinalIgnoreCase) ? (5, "AM", "PM") : format.AsSpan(i).StartsWith("ampm", StringComparison.OrdinalIgnoreCase) ? (4, names.AMDesignator, names.PMDesignator) : format.AsSpan(i).StartsWith("a/p", StringComparison.OrdinalIgnoreCase) ? (3, "A", "P") : (0, "", "");
@@ -221,10 +300,10 @@ internal static class VbaFormat
                     afterHour = false;
                     break;
                 case 'm':
-                    sb.Append(count switch { 1 => One(t.Month), 2 => Two(t.Month), 3 => names.GetAbbreviatedMonthName(t.Month), _ => names.GetMonthName(t.Month) });
+                    sb.Append(count switch { 1 => One(t.Month), 2 => Two(t.Month), 3 => ShortMonth(names, t.Month), _ => names.GetMonthName(t.Month) });
                     break;
                 case 'y':
-                    sb.Append(count switch { 1 => One(t.DayOfYear), 2 => Two(t.Year % 100), _ => t.Year.ToString("0000", CultureInfo.InvariantCulture) });
+                    sb.Append(count switch { 1 => One(t.DayOfYear), 2 => Two(t.Year % 100), 3 => Two(t.Year % 100) + One(t.DayOfYear), _ => t.Year.ToString("0000", CultureInfo.InvariantCulture) });
                     break;
                 case 'h':
                     sb.Append(count == 1 ? One(hour) : Two(hour));
@@ -243,10 +322,13 @@ internal static class VbaFormat
                     sb.Append(One(count == 1 ? Weekday(t, firstDay) : Part("ww", t, firstDay, firstWeek)));
                     break;
                 case 'c' when count == 1:
-                    sb.Append(t.ToString("d", culture)).Append(' ').Append(t.ToString("T", culture));
+                    sb.Append(new VbaConvert(culture).DateText(date));
+                    break;
+                case 't' when count == 5:
+                    sb.Append(t.ToString("T", culture));
                     break;
                 case '/':
-                    sb.Append(names.DateSeparator.Trim());
+                    sb.Append(names.DateSeparator);
                     break;
                 default:
                     sb.Append(format, i - count, count);
@@ -276,14 +358,16 @@ internal static class VbaFormat
         {
             return text;
         }
-        // The letters go into the places from the right; with "!" from the left.
+        // The letters go into the places from the right; with "!" from the left. When there are more of them than places, the last place takes the rest, and with "!"
+        // only the last ones are written.
         var fromLeft = format.Contains('!', StringComparison.Ordinal);
         var sb = new StringBuilder();
         var ahead = places - text.Length;
         if (fromLeft && ahead < 0)
         {
-            throw VbaRunner.Unsupported("Format !");
+            text = text[^places..];
         }
+        var left = places;
         var at = 0;
         var place = 0;
         for (var i = 0; i < format.Length;)
@@ -296,14 +380,15 @@ internal static class VbaFormat
             var c = format[i++];
             if (c is '@' or '&')
             {
-                if (place == 0 && ahead < 0)
-                {
-                    sb.Append(text, 0, -ahead);
-                    at = -ahead;
-                }
+                left--;
                 var isFilled = fromLeft ? place < text.Length : place >= ahead;
                 place++;
                 sb.Append(isFilled ? text[at++].ToString() : c == '@' ? " " : "");
+                if (left == 0 && at < text.Length)
+                {
+                    sb.Append(text, at, text.Length - at);
+                    at = text.Length;
+                }
             }
             else if (c is not ('<' or '>' or '!'))
             {
@@ -313,6 +398,9 @@ internal static class VbaFormat
         return sb.ToString();
     }
 
+    /// <summary>"jan", also where the language has a full stop behind it.</summary>
+    internal static string ShortMonth(DateTimeFormatInfo names, int month) => names.GetAbbreviatedMonthName(month).TrimEnd('.');
+
     // ---- Days ----
 
     /// <summary>1 for the first day of the week.</summary>
@@ -321,12 +409,16 @@ internal static class VbaFormat
     public static int Weekday(DateTime day, int first) => ((int)day.DayOfWeek - (first - 1) + 7) % 7 + 1;
 
     /// <summary>A day by its numbers; the 14th month is the second one of the next year.</summary>
-    public static VbaDate Day(int year, int month, int day)
+    public static VbaDate Day(int year, int month, int day, CultureInfo culture)
     {
-        year += year is >= 0 and < 30 ? 2000 : year is >= 30 and < 100 ? 1900 : 0;
         try
         {
-            return VbaConvert.DateOf(new DateTime(year, 1, 1).AddMonths(checked(month - 1)).AddDays(day - 1.0));
+            // First the months, then what a year of two digits means, then the days.
+            var months = checked(year * 12L + month - 1);
+            var (y, m) = ((int)Math.Floor(months / 12.0), (int)(((months % 12) + 12) % 12));
+            y = y is >= 0 and < 100 ? culture.Calendar.ToFourDigitYear(y) : y < 0 ? y + 2000 : y;
+            var made = new DateTime(y, m + 1, 1).AddDays(day - 1.0);
+            return made.Year >= 100 ? VbaConvert.DateOf(made) : throw new VbaError(5);
         }
         catch (Exception e) when (e is ArgumentOutOfRangeException or OverflowException)
         {
@@ -359,7 +451,7 @@ internal static class VbaFormat
         }
     }
 
-    public static int Difference(string interval, VbaDate from, VbaDate to, int firstDay)
+    public static object Difference(string interval, VbaDate from, VbaDate to, int firstDay)
     {
         DateTime a = VbaConvert.Moment(from), b = VbaConvert.Moment(to);
         long Seconds(DateTime t) => t.Ticks / TimeSpan.TicksPerSecond;
@@ -379,7 +471,7 @@ internal static class VbaFormat
             "s" => Seconds(b) - Seconds(a),
             _ => throw new VbaError(5),
         };
-        return n is >= int.MinValue and <= int.MaxValue ? (int)n : throw new VbaError(6);
+        return n is >= int.MinValue and <= int.MaxValue ? (object)(int)n : (double)n;
     }
 
     /// <param name="t">The day.</param>
@@ -391,14 +483,9 @@ internal static class VbaFormat
         {
             return new GregorianCalendar().GetWeekOfYear(t, CalendarWeekRule.FirstDay, (DayOfWeek)(firstDay - 1));
         }
-        // A week belongs to the year of its fourth day, or of its first one.
+        // A week belongs to the year of its fourth day, or of its first one: measured in Excel for the turns of fifty years.
         var begin = t.Date.AddDays(-(Weekday(t, firstDay) - 1));
         var counts = begin.AddDays(firstWeek == 2 ? 3 : 0);
-        if (firstWeek == 2 && counts.Year > t.Year && begin == t.Date)
-        {
-            // There VBA itself is known to say 53 for some years, and it is right for others.
-            throw VbaRunner.Unsupported("ww, " + t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        }
         return (counts.DayOfYear - 1) / 7 + 1;
     }
 

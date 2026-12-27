@@ -7,7 +7,7 @@ using Matrix.Sheets.Formats;
 namespace Matrix.Sheets.Vba.Run;
 
 /// <summary>Turns values into other kinds of them, the way VBA does it. Numbers and days in texts are read and written as in the language of the workbook.</summary>
-internal sealed partial class VbaConvert(CultureInfo culture)
+internal sealed partial class VbaConvert(CultureInfo culture, Func<DateTime>? now = null)
 {
     /// <summary>A text grows no longer than this.</summary>
     public const int MaxText = 20_000_000;
@@ -77,7 +77,8 @@ internal sealed partial class VbaConvert(CultureInfo culture)
             case VbaType.Integer:
                 return value as short? ?? (short)ToWhole(value, short.MinValue, short.MaxValue);
             case VbaType.Byte:
-                return value as byte? ?? (byte)ToWhole(value, 0, 255);
+                // Yes is every bit of it.
+                return value is bool yes ? yes ? (byte)255 : (byte)0 : value as byte? ?? (byte)ToWhole(value, 0, 255);
             case VbaType.LongLong:
                 return value as long? ?? ToWhole(value, long.MinValue, long.MaxValue);
             case VbaType.Single:
@@ -130,13 +131,18 @@ internal sealed partial class VbaConvert(CultureInfo culture)
                 return c.Amount;
             case int or short or byte or long:
                 return System.Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+            case float f when Math.Abs(f) < 7.9e28f:
+                // With the seven digits it has, not with those of the Double it would be.
+                return (decimal)f;
+            case string s when TryNumber(s, out _, out var exact) && exact is not null:
+                return exact.Value;
             default:
                 var n = ToDouble(value);
                 return Math.Abs(n) < 7.9e28 ? (decimal)n : throw new VbaError(6);
         }
     }
 
-    private static decimal Money(decimal amount) => Math.Abs(amount) < 922_337_203_685_477.58m ? Math.Round(amount, 4, MidpointRounding.ToEven) : throw new VbaError(6);
+    private static decimal Money(decimal amount) => Math.Abs(amount) <= 922_337_203_685_477.5807m ? Math.Round(amount, 4, MidpointRounding.ToEven) : throw new VbaError(6);
 
     /// <summary>A whole number; halves go to the even one.</summary>
     public long ToWhole(object? value, long low, long high)
@@ -155,6 +161,13 @@ internal sealed partial class VbaConvert(CultureInfo culture)
                 break;
             case long l:
                 n = l;
+                break;
+            case string s when TryBits(s.Trim(), out var bits):
+                // "&HFFFF" is what fits: -1 as an Integer, 65535 as anything larger.
+                n = bits <= ushort.MaxValue ? low == short.MinValue ? unchecked((short)bits) : (long)bits : bits <= uint.MaxValue && low != long.MinValue ? unchecked((int)(uint)bits) : unchecked((long)bits);
+                break;
+            case string s when TryNumber(s, out _, out var exact) && exact is not null:
+                n = Math.Round(exact.Value, MidpointRounding.ToEven) is >= long.MinValue and <= long.MaxValue and var x ? (long)x : throw new VbaError(6);
                 break;
             case decimal or VbaCurrency:
                 var m = Math.Round(ToDecimal(value), MidpointRounding.ToEven);
@@ -190,7 +203,7 @@ internal sealed partial class VbaConvert(CultureInfo culture)
         }
         if (value is string s)
         {
-            return TryDate(s, out var date) ? date : TryNumber(s, out var number) ? Day(number) : throw new VbaError(13);
+            return TryDate(s, out var date) ? date : IsNumeric(s, out var number) && number is > -657435 and < 2958466 ? new VbaDate(number) : throw new VbaError(13);
         }
         return Day(ToDouble(value));
 
@@ -198,21 +211,42 @@ internal sealed partial class VbaConvert(CultureInfo culture)
     }
 
     /// <summary>A number written the way of the language: with its decimal sign, spaces or points between the thousands, a sign of money.</summary>
-    public bool TryNumber(string text, out double number)
+    public bool TryNumber(string text, out double number) => TryNumber(text, out number, out _);
+
+    /// <summary>The same, and no error when it is too large.</summary>
+    public bool IsNumeric(string text, out double number)
+    {
+        try
+        {
+            return TryNumber(text, out number, out _);
+        }
+        catch (VbaError)
+        {
+            number = 0;
+            return false;
+        }
+    }
+
+    /// <param name="text">The text.</param>
+    /// <param name="number">The number in it.</param>
+    /// <param name="exact">With all of its digits, when that is possible.</param>
+    private bool TryNumber(string text, out double number, out decimal? exact)
     {
         number = 0;
+        exact = null;
         var s = text.Trim();
         if (s.Length is 0 or > 400)
         {
             return false;
         }
-        if (s.Length > 2 && s[0] == '&' && s[1] is 'h' or 'H' or 'o' or 'O')
+        if (s.Length > 1 && s[0] == '&')
         {
-            if (!TryRadix(s, out var whole))
+            if (!TryBits(s, out var bits))
             {
                 return false;
             }
-            number = System.Convert.ToDouble(whole, CultureInfo.InvariantCulture);
+            // 16 bits are a number without a sign, 32 and 64 have one.
+            number = bits <= ushort.MaxValue ? bits : bits <= uint.MaxValue ? unchecked((int)(uint)bits) : unchecked((long)bits);
             return true;
         }
         if (Culture.NumberFormat.NumberGroupSeparator is [{ } group] && char.IsWhiteSpace(group))
@@ -226,17 +260,60 @@ internal sealed partial class VbaConvert(CultureInfo culture)
                 }
             });
         }
+        s = Usual(s);
         if (!double.TryParse(s, NumberStyles.Any, Culture, out number))
         {
             return false;
         }
+        exact = decimal.TryParse(s, NumberStyles.Any, Culture, out var all) ? all : null;
         return double.IsFinite(number) ? true : throw new VbaError(6);
     }
 
-    /// <summary>"&amp;HFF" and "&amp;O17". Short ones are whole numbers of the short kind, so &amp;HFFFF is -1.</summary>
+    /// <summary>What Excel takes for a number as well: "- 12", "Ft 12", "1d3".</summary>
+    private string Usual(string s)
+    {
+        if (s.Length > 1 && s[0] is '-' or '+' && char.IsWhiteSpace(s[1]))
+        {
+            s = s[0] + s[1..].TrimStart();
+        }
+        var sign = s.Length > 0 && s[0] is '-' or '+' or '(' ? 1 : 0;
+        if (Culture.NumberFormat.CurrencySymbol is { Length: > 0 } money && s.AsSpan(sign).StartsWith(money, StringComparison.OrdinalIgnoreCase) && s.Length > money.Length + sign)
+        {
+            s = s[..sign] + s[(sign + money.Length)..].TrimStart();
+        }
+        var at = s.IndexOfAny(['d', 'D']);
+        return at > 0 && at + 1 < s.Length && char.IsAsciiDigit(s[at - 1]) && (char.IsAsciiDigit(s[at + 1]) || s[at + 1] is '+' or '-') ? s[..at] + "E" + s[(at + 1)..] : s;
+    }
+
+    /// <summary>The bits behind "&amp;H", "&amp;O" or "&amp;" in a text; 64 of them at most.</summary>
+    public static bool TryBits(string text, out ulong bits)
+    {
+        bits = 0;
+        var isHex = text.Length > 1 && text[1] is 'h' or 'H';
+        var from = isHex || text.Length > 1 && text[1] is 'o' or 'O' ? 2 : 1;
+        if (text.Length <= from || text[0] != '&')
+        {
+            return false;
+        }
+        foreach (var c in text.AsSpan(from))
+        {
+            if (!(isHex ? char.IsAsciiHexDigit(c) : c is >= '0' and <= '7') || bits >> (isHex ? 60 : 61) != 0)
+            {
+                return false;
+            }
+            bits = isHex ? bits << 4 | (uint)System.Convert.ToInt32(c.ToString(), 16) : bits << 3 | (uint)(c - '0');
+        }
+        return true;
+    }
+
+    /// <summary>"&amp;HFF", "&amp;O17" and "&amp;17". Short ones are whole numbers of the short kind, so &amp;HFFFF is -1.</summary>
     public static bool TryRadix(string text, out object value)
     {
         value = (short)0;
+        if (text.Length > 1 && text[0] == '&' && text[1] is >= '0' and <= '7')
+        {
+            text = "&O" + text[1..];
+        }
         if (text.Length < 3 || text[0] != '&' || text[1] is not ('h' or 'H' or 'o' or 'O'))
         {
             return false;
@@ -260,24 +337,12 @@ internal sealed partial class VbaConvert(CultureInfo culture)
         return true;
     }
 
-    /// <summary>A day or a time of day written in the way of the language, or as 2026-12-24.</summary>
+    /// <summary>A day or a time of day in a text, in the way of the language.</summary>
     public bool TryDate(string text, out VbaDate date)
     {
-        date = default;
-        var parsed = InputParser.Parse(text.StartsWith('\'') ? "" : text, Culture, false, DateTime.Today);
-        if (!parsed.Value.IsNumber && text.Trim().Split('/', '-') is [var a, var b, { Length: 4 } year] && Culture.TwoLetterISOLanguageName != "hu" && int.TryParse(a, NumberStyles.None, CultureInfo.InvariantCulture, out var day) && day is > 12 and <= 31)
-        {
-            // 30/1/2020 can only be meant the other way round.
-            parsed = InputParser.Parse(b + "/" + a + "/" + year, Culture, false, DateTime.Today);
-        }
-        if (!parsed.Value.IsNumber || parsed.Format is null || !NumberFormat.For(parsed.Format).IsDate)
-        {
-            return false;
-        }
-        var n = parsed.Value.Number;
-        // In cells there is a 29 February 1900; before that the days are counted from another one.
-        date = new VbaDate(n is >= 1 and < 60 ? n + 1 : n);
-        return true;
+        var isDay = VbaDayText.TryRead(text, Culture, (now?.Invoke() ?? DateTime.Today).Year, out var days);
+        date = new VbaDate(days);
+        return isDay;
     }
 
     // ---- Texts ----
@@ -288,7 +353,7 @@ internal sealed partial class VbaConvert(CultureInfo culture)
         null => "",
         bool b => b ? "True" : "False",
         double d => Number(d),
-        float f => f.ToString("G7", Culture),
+        float f => Written(f.ToString("E6", CultureInfo.InvariantCulture), 7),
         int i => i.ToString(CultureInfo.InvariantCulture),
         short i => i.ToString(CultureInfo.InvariantCulture),
         byte i => i.ToString(CultureInfo.InvariantCulture),
@@ -296,35 +361,63 @@ internal sealed partial class VbaConvert(CultureInfo culture)
         decimal m => (m == 0 ? 0 : m / 1.0000000000000000000000000000m).ToString(Culture),
         VbaCurrency c => (c.Amount == 0 ? 0 : c.Amount / 1.0000000000000000000000000000m).ToString(Culture),
         VbaDate d => DateText(d),
-        VbaErrorValue e => "Error " + e.Number.ToString(CultureInfo.InvariantCulture),
         _ => throw NoNumber(value),
     };
 
     /// <summary>With no more digits than are certain.</summary>
-    public string Number(double d) => d == 0 ? "0" : d.ToString("G15", Culture);
+    public string Number(double d) => Written(d.ToString("E14", CultureInfo.InvariantCulture), 15);
 
-    public string DateText(VbaDate d)
+    /// <summary>A small number is written out as long as there is room for its last digit, otherwise with a power of ten: 0,00001 and 1,23456789012346E-05.</summary>
+    /// <param name="number">With a power of ten: 1.200E-005.</param>
+    /// <param name="most">Digits it may have.</param>
+    private string Written(string number, int most)
     {
-        var day = Math.Truncate(d.Days);
-        // The day 0 is only said when there is nothing else... and then it is the time: midnight.
-        var time = d.Days != day || day == 0;
-        var text = day != 0 ? Written(d, BuiltInFormats.ShortDate) : "";
-        return time ? (text.Length > 0 ? text + " " : "") + OfTime(d) : text;
+        var less = number[0] == '-' ? "-" : "";
+        var at = number.IndexOf('E', StringComparison.Ordinal);
+        var digits = number[less.Length] + number[(less.Length + 2)..at].TrimEnd('0');
+        var power = int.Parse(number.AsSpan(at + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        var point = Culture.NumberFormat.NumberDecimalSeparator;
+        if (digits == "0")
+        {
+            return less + digits;
+        }
+        if (power >= 0 && power < most)
+        {
+            return less + (digits.Length <= power + 1 ? digits.PadRight(power + 1, '0') : digits[..(power + 1)] + point + digits[(power + 1)..]);
+        }
+        if (power < 0 && digits.Length - 1 - power <= most)
+        {
+            return less + "0" + point + new string('0', -power - 1) + digits;
+        }
+        return less + digits[0] + (digits.Length > 1 ? point + digits[1..] : "") + (power < 0 ? "E-" : "E+") + Math.Abs(power).ToString("00", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>The time of day as people write it in this language, with ordinary spaces.</summary>
-    private string OfTime(VbaDate d) => string.Concat(Moment(d).ToString("T", Culture).Select(c => char.IsWhiteSpace(c) ? ' ' : c));
-
-    /// <summary>A day in one of the formats of the cells.</summary>
-    private string Written(VbaDate d, string format)
+    /// <param name="d">The day.</param>
+    /// <param name="full">A year has four digits always.</param>
+    public string DateText(VbaDate d, bool full = false)
     {
-        // The formats of cells know no day before 1900.
-        if (d.Days is >= 61 or (>= 0 and < 1))
-        {
-            return NumberFormat.For(format).Format(d.Days, Culture).Text;
-        }
+        // To the second first: just before midnight is the next day.
         var t = Moment(d);
-        return format == BuiltInFormats.ShortDate ? t.ToString("d", Culture) : t.ToString("H:mm:ss", CultureInfo.InvariantCulture);
+        // The day 0 is not said, and midnight only when there is nothing else.
+        var text = t.Date != s_first ? Written(d, t, full) : "";
+        return t.TimeOfDay == TimeSpan.Zero && text.Length > 0 ? text : (text.Length > 0 ? text + " " : "") + OfTime(t);
+    }
+
+    private static readonly DateTime s_first = new(1899, 12, 30);
+
+    /// <summary>The time of day as people write it in this language, with ordinary spaces.</summary>
+    private string OfTime(DateTime t) => string.Concat(t.ToString("T", Culture).Select(c => char.IsWhiteSpace(c) ? ' ' : c));
+
+    /// <summary>The short date of the language.</summary>
+    private string Written(VbaDate d, DateTime t, bool full)
+    {
+        // The formats of cells know no day before March 1900.
+        if (d.Days >= 61)
+        {
+            return NumberFormat.For(BuiltInFormats.ShortDate).Format((t.Date - s_first).TotalDays, Culture).Text;
+        }
+        var text = t.ToString("d", Culture);
+        return t.Year < 1000 && !full ? text.Replace(t.Year.ToString("0000", CultureInfo.InvariantCulture), t.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) : text;
     }
 
     /// <summary>The day and the time of day, to the second.</summary>

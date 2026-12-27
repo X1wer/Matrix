@@ -13,6 +13,16 @@ using Matrix.Sheets.UI.Grid;
 
 namespace Matrix.Sheets.UI;
 
+/// <summary>What Enter does in a field, where that is something else than what the panel is for: a field with a button of its own under it presses that one.</summary>
+public static class OnEnter
+{
+    public static readonly DependencyProperty CommandProperty = DependencyProperty.RegisterAttached("Command", typeof(ICommand), typeof(OnEnter));
+
+    public static ICommand? GetCommand(DependencyObject field) => (ICommand?)field.GetValue(CommandProperty);
+
+    public static void SetCommand(DependencyObject field, ICommand? value) => field.SetValue(CommandProperty, value);
+}
+
 /// <summary>The colours to choose from, as a part of a panel or of a popup.</summary>
 public sealed class PaletteBox : ContentControl
 {
@@ -21,6 +31,17 @@ public sealed class PaletteBox : ContentControl
     public PaletteBox() => Focusable = false;
 
     public ICommand? Command { get => (ICommand?)GetValue(CommandProperty); set => SetValue(CommandProperty, value); }
+
+    /// <summary>Key of the text that says what gets the colour, for who hears the colours only: "Filling: red". Where a panel has several of these boxes, each has one.</summary>
+    public string ForKey
+    {
+        get;
+        set
+        {
+            field = value;
+            Build();
+        }
+    } = "";
 
     /// <summary>Key of the text for "no colour".</summary>
     public string NoneKey
@@ -33,7 +54,7 @@ public sealed class PaletteBox : ContentControl
         }
     } = "";
 
-    private void Build() => Content = Command is { } c && NoneKey.Length > 0 ? new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = Ui.Palette(c, NoneKey, keys: true) } : null;
+    private void Build() => Content = Command is { } c && NoneKey.Length > 0 ? new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = Ui.Palette(c, NoneKey, keys: true, ForKey) } : null;
 }
 
 /// <summary>A workbook on the screen: toolbar, bar with the content of the cell, sheet, panel, tabs.</summary>
@@ -165,6 +186,7 @@ public partial class WorkbookView : UserControl
                 vm.Panel?.FieldLeft();
             }
         };
+        PanelKeys = new KeyKeeper(PanelHost, () => _vm.Panel is not (null or Panels.IPicksCells { IsPicking: true }) && Side.IsVisible && _vm.Shell is { IsDocumentShown: true, HasDialog: false, IsCovered: false, IsBusy: false });
         PreviewKeyDown += OnViewKey;
         // A button of these bars often takes its bar away with it; the keyboard must not go with them.
         Bars.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) => Dispatcher.BeginInvoke(() =>
@@ -343,6 +365,9 @@ public partial class WorkbookView : UserControl
         }
     }
 
+    /// <summary>What is pressed in a panel may take itself away; the keyboard stays there all the same.</summary>
+    internal KeyKeeper PanelKeys { get; }
+
     private void FocusPanel()
     {
         PanelHost.UpdateLayout();
@@ -364,6 +389,19 @@ public partial class WorkbookView : UserControl
         else
         {
             (first as TextBox)?.SelectAll();
+        }
+    }
+
+    /// <summary>The keyboard is in the panel. To be asked before what has it is taken away or can no longer be pressed.</summary>
+    internal bool IsInPanel => HasKeyboard(Side);
+
+    /// <summary>The panel tells of something else now: that is seen from its beginning, and a keyboard that was in it stays in it.</summary>
+    internal void PanelAnew(bool hadKeyboard)
+    {
+        SideScroll.ScrollToTop();
+        if (hadKeyboard)
+        {
+            FocusPanel();
         }
     }
 
@@ -432,7 +470,7 @@ public partial class WorkbookView : UserControl
         var stack = new Stack<DependencyObject>([root]);
         while (stack.TryPop(out var at))
         {
-            if (at is TextBox { IsVisible: true, IsEnabled: true, Focusable: true } box)
+            if (at is Control { IsVisible: true, IsEnabled: true, Focusable: true } box and (TextBox or PasswordBox))
             {
                 if (field)
                 {
@@ -494,7 +532,7 @@ public partial class WorkbookView : UserControl
 
     private void OnPanelKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && Keyboard.FocusedElement is TextBox { AcceptsReturn: false } && _vm.Panel?.DefaultCommand is { } command)
+        if (e.Key == Key.Enter && Keyboard.FocusedElement is TextBox { AcceptsReturn: false } or PasswordBox && (OnEnter.GetCommand((DependencyObject)Keyboard.FocusedElement) ?? _vm.Panel?.DefaultCommand) is { } command)
         {
             if (command.CanExecute(null))
             {
@@ -525,6 +563,11 @@ public partial class WorkbookView : UserControl
             {
                 _barWalk.Begin(PlaceBox);
             }
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && SheetGrid.LetGo())
+        {
             e.Handled = true;
             return;
         }

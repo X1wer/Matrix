@@ -400,8 +400,24 @@ public sealed partial class VbaRunner
         return s.ValueAt(row, col);
     }
 
-    private object? FromCell(Sheet s, int row, int col, bool dates) => ValueAt(s, row, col) is var v && dates && v.IsNumber && NumberFormat.For(Book.Styles[s.StyleAt(row, col)].Format).IsDate
-        ? new VbaDate(v.Number + (Book.Date1904 ? Serial.Offset1904 : 0)) : FromCell(v);
+    private object? FromCell(Sheet s, int row, int col, bool dates)
+    {
+        var v = ValueAt(s, row, col);
+        if (dates && v.IsNumber)
+        {
+            // How the cell looks decides what a macro gets: a day (but not a mere time), or money with four digits behind the decimal sign.
+            var format = Book.Styles[s.StyleAt(row, col)].Format;
+            if (NumberFormat.For(format).IsDay)
+            {
+                return new VbaDate(v.Number + (Book.Date1904 ? Serial.Offset1904 : 0));
+            }
+            if (Formats.IsMoney(format) && Math.Abs(v.Number) < 922_337_203_685_477)
+            {
+                return new VbaCurrency(Math.Round((decimal)v.Number, 4));
+            }
+        }
+        return FromCell(v);
+    }
 
     internal static object? FromCell(CellValue v) => v.Kind switch
     {
@@ -447,9 +463,14 @@ public sealed partial class VbaRunner
 
     internal object? FormulaLocal(Sheet s, int row, int col) => WrittenAs(s, row, col, Editor.Syntax, Book.Culture);
 
-    private static string WrittenAs(Sheet s, int row, int col, FormulaSyntax syntax, CultureInfo culture)
+    private string WrittenAs(Sheet s, int row, int col, FormulaSyntax syntax, CultureInfo culture)
     {
         WorkGuard.Tick();
+        // Hidden from macros as well, even from those the protection lets through.
+        if (s.IsProtected && s.Cells.Get(row, col) is { Formula: not null } hidden && Book.Styles[hidden.Style].HidesFormula)
+        {
+            throw new VbaError(1004);
+        }
         return s.Cells.Get(row, col) is not { } cell ? "" : cell.Formula is { } f ? f.Display(row, col, syntax) : cell.Constant.Kind switch
         {
             ValueKind.Number => NumberFormat.General(cell.Constant.Number, culture),
@@ -487,8 +508,8 @@ public sealed partial class VbaRunner
 
     internal string Shown(Sheet s, int row, int col)
     {
-        ValueAt(s, row, col);
-        return Editor.Shown(s, row, col);
+        // Between the thousands Excel gives macros an ordinary blank.
+        return ValueAt(s, row, col).IsNumber ? Editor.Shown(s, row, col).Replace((char)0xA0, ' ').Replace((char)0x202F, ' ') : Editor.Shown(s, row, col);
     }
 
     // ---- Writing ----
@@ -507,13 +528,17 @@ public sealed partial class VbaRunner
             case VbaErrorValue e:
                 return (e.Code, null);
             case VbaDate d:
-                return (CellValue.Of(d.Days - (Book.Date1904 ? Serial.Offset1904 : 0)), Math.Floor(d.Days) == d.Days ? BuiltInFormats.ShortDate : d.Days is > 0 and < 1 ? "h:mm:ss" : BuiltInFormats.ShortDateTime);
+                return d.Days < (Book.Date1904 ? Serial.Offset1904 : 0) ? throw new VbaError(1004)
+                    : (CellValue.Of(d.Days - (Book.Date1904 ? Serial.Offset1904 : 0)), Math.Floor(d.Days) == d.Days && d.Days != 0 ? BuiltInFormats.ShortDate : d.Days < 1 ? "h:mm:ss AM/PM" : BuiltInFormats.ShortDateTime);
+            case VbaCurrency c:
+                // Money has two digits in a cell, whatever it had before.
+                return (CellValue.Of((double)Math.Round(c.Amount, 2, MidpointRounding.AwayFromZero)), Formats.Money);
             case string s:
                 if (s.Length > FunctionTable.MaxText)
                 {
                     throw new VbaError(1004);
                 }
-                var parsed = InputParser.Parse(s, English, Book.Date1904, Book.Now());
+                var parsed = Formats.Parse(s, Book.Date1904, Book.Now());
                 return (parsed.Value, parsed.Format);
             default:
                 return (CellValue.Of(Convert.ToDouble(value)), null);
@@ -534,6 +559,9 @@ public sealed partial class VbaRunner
         }
     }
 
+    /// <summary>The number a text gives when it is typed in English: "1.5", "50%", "1/15/2024"; "2024.01.15" is a text.</summary>
+    private double? InEnglish(string text) => Formats.Parse(text, Book.Date1904, Book.Now()).Value is { IsNumber: true } v ? v.Number : null;
+
     private static bool IsFormulaText(object? value) => value is string { Length: > 1 } s && s[0] == '=';
 
     /// <summary>Puts a value, or a table of values, into cells.</summary>
@@ -541,15 +569,17 @@ public sealed partial class VbaRunner
     {
         var s = range.Sheet;
         Allow(range, 2_000_000);
+        // Of several cells only those are written that a filter does not hide: it is like this in Excel, though hardly anybody knows.
+        var areas = range.Areas is [{ IsSingle: true }] ? range.Areas : Editing.Editor.WithoutFiltered(s, range.Areas);
         if (value is not VbaArray array)
         {
             if (IsFormulaText(value))
             {
-                WriteFormula(s, range.Areas, (string)value!, way);
+                WriteFormula(s, areas, (string)value!, way);
                 return;
             }
             var (one, format) = way == VbaWay.Local && value is string typed && InputParser.Parse(typed, Book.Culture, Book.Date1904, Book.Now()) is var parsed ? (parsed.Value, parsed.Format) : ToCell(value);
-            foreach (var a in range.Areas)
+            foreach (var a in areas)
             {
                 Editor.SetValues(s, a, (r, c) => value is string text && !text.StartsWith('\'') && TakesTexts(s, a.Row1 + r, a.Col1 + c) ? text : one, (_, _) => format, accept: true);
                 Touch(s, a);
@@ -565,7 +595,7 @@ public sealed partial class VbaRunner
         {
             throw new VbaError(1004);
         }
-        foreach (var a in range.Areas)
+        foreach (var a in areas)
         {
             WorkGuard.Need(a.Count * 40);
             // One row or one column repeats; what lies outside is not available.
@@ -640,7 +670,7 @@ public sealed partial class VbaRunner
     // ---- Looks ----
 
     /// <summary>The styles there are in some cells, each once.</summary>
-    private HashSet<int> StylesIn(VbaRange r)
+    internal HashSet<int> StylesIn(VbaRange r)
     {
         var found = new HashSet<int>();
         foreach (var a in r.Areas)
@@ -689,6 +719,24 @@ public sealed partial class VbaRunner
         return first;
     }
 
+    /// <summary>The same for what is about letters: in a cell they need not all look alike.</summary>
+    internal object? LookOfLetters(VbaRange r, Func<CellStyle, object?> of)
+    {
+        var all = Look(r, of);
+        foreach (var a in all is VbaNull ? [] : r.Areas)
+        {
+            foreach (var (_, _, cell) in r.Sheet.Cells.In(a))
+            {
+                WorkGuard.Tick();
+                if (cell.Extra?.Rich is not null && RichText.Of(Book.Styles, cell) is { } rich && rich.Parts(Book.Styles[cell.Style]).Any(p => !Equals(of(p.Look), all)))
+                {
+                    return VbaNull.Value;
+                }
+            }
+        }
+        return all;
+    }
+
     internal void Dress(VbaRange r, StyleChange change)
     {
         Editor.SetStyle(r.Sheet, r.Areas, change);
@@ -721,15 +769,15 @@ public sealed partial class VbaRunner
     internal Rgb Themed(int number) => number is >= 1 and <= 12 ? Book.Styles.Colors.Theme(number - 1) : throw new VbaError(1004);
 
     /// <summary>Another shade of the colour the cells have.</summary>
-    internal void Tint(VbaRange r, double tint, Func<CellStyle, Rgb?> of, Func<Rgb, StyleChange> make)
+    internal static void Tint(double tint, Func<object?> of, Action<Rgb> make)
     {
         if (tint is < -1 or > 1)
         {
             throw new VbaError(1004);
         }
-        if (tint != 0 && Look(r, s => of(s)) is Rgb color)
+        if (tint != 0 && of() is Rgb color)
         {
-            Dress(r, make(color.Tint(tint)));
+            make(color.Tint(tint));
         }
     }
 
@@ -746,9 +794,17 @@ public sealed partial class VbaRunner
 
     private readonly Dictionary<Sheet, VbaSorting> _sortings = [];
 
+    /// <summary>What was last said to "Range.Sort" on a sheet: Excel takes it for what is left out the next time, but not whether there is a heading.</summary>
+    internal Dictionary<Sheet, (bool[] Descending, int List, bool MatchCase, bool IsAcross)> LastSorted { get; } = [];
+
     internal VbaSorting SortingOf(Sheet sheet) => _sortings.TryGetValue(sheet, out var s) ? s : _sortings[sheet] = new VbaSorting(sheet);
 
     internal string? NameOf(VbaRange r) => Book.Names.FirstOrDefault(n => !n.IsBuiltIn && n.Tree is AreaNode { Sheet: { Book: null } on } a && Book.FindSheet(on.Name) == r.Sheet && a.At(0, 0) == r.Area)?.Name;
+
+    /// <summary>The names of the workbook as Excel lists them: by the alphabet.</summary>
+    internal List<DefinedName> SeenNames => [.. Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).OrderBy(n => n.Name, StringComparer.Create(Book.Culture, ignoreCase: true))];
+
+    internal bool CanBeCalled(DefinedName old, string name) => !Editor.IsOfSlicer(old) && Editor.IsValidName(name) && Book.FindTable(name) is null && !Book.Names.Any(n => !ReferenceEquals(n, old) && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     internal void DefineName(string name, VbaRange r)
     {
@@ -758,6 +814,73 @@ public sealed partial class VbaRunner
         }
         Editor.DefineName(name, r.Sheet, r.Area);
         Touch(r.Sheet, r.Area);
+    }
+
+    /// <summary>A name for whatever a formula says, or for a plain value; or one that is there called differently (then without anything it stands for).</summary>
+    internal void DefineName(DefinedName? old, string name, object? meant)
+    {
+        old ??= Book.Names.FirstOrDefault(n => n.Scope is null && !n.IsBuiltIn && n.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
+        string? text = null;
+        if (meant is not null)
+        {
+            Node tree;
+            if (meant is string s && s.StartsWith('='))
+            {
+                tree = Parser.TryParse(s[1..], FormulaSyntax.English, 0, 0, out var read) && read is not null ? read : throw new VbaError(1004);
+                if (Editor.IsMoving(tree))
+                {
+                    // What such an address means depends on the active cell there and then, and later on the cell the name is used in.
+                    throw Unsupported("Names RefersTo: A1");
+                }
+            }
+            else
+            {
+                tree = Plain(meant) switch { string plain => new TextNode(plain), bool yes => new BoolNode(yes), var number => new NumberNode(Number(number)) };
+            }
+            text = "=" + Printer.Print(tree, Editor.Syntax, 0, 0);
+        }
+        try
+        {
+            Editor.SetName(old, name, text, Active, default);
+        }
+        catch (EditRefusedException e) when (e.Key.StartsWith("refused.name", StringComparison.Ordinal))
+        {
+            throw new VbaError(1004);
+        }
+        catch (FormulaException)
+        {
+            throw new VbaError(1004);
+        }
+        Touch(Active, Area.Of(0, 0));
+    }
+
+    /// <summary>
+    /// "GoalSeek": whether a value has been found. More exact than Excel, which is content with a thousandth; and when there is none, the cell stays as it was, where Excel
+    /// leaves the last thing it has tried.
+    /// </summary>
+    internal bool SeekGoal(VbaRange target, double goal, VbaRange changing)
+    {
+        if (!target.Area.IsSingle || !changing.Area.IsSingle || target.Areas.Count + changing.Areas.Count > 2)
+        {
+            throw new VbaError(1004);
+        }
+        Refresh();
+        GoalSearch search;
+        try
+        {
+            search = Editor.SeekGoal(target.Sheet, target.Area.TopLeft, goal, changing.Sheet, changing.Area.TopLeft).Run();
+        }
+        catch (EditRefusedException e) when (e.Key is "refused.goalNoFormula" or "refused.goalFormula" or "refused.goalText" or "refused.goalNumber")
+        {
+            throw new VbaError(1004);
+        }
+        if (search.End is not (GoalEnd.Found or GoalEnd.Already))
+        {
+            return false;
+        }
+        Editor.SetGoal(search, accept: true);
+        Touch(changing.Sheet, changing.Area);
+        return true;
     }
 
     // ---- Borders ----
@@ -796,7 +919,20 @@ public sealed partial class VbaRunner
     internal Edge EdgeOf(VbaRange r, int side)
     {
         var a = r.Area;
-        var style = Book.Styles[r.Sheet.StyleAt(side == 9 ? a.Row2 : a.Row1, side == 10 ? a.Col2 : a.Col1)];
+        var (row, col) = (side == 9 ? a.Row2 : a.Row1, side == 10 ? a.Col2 : a.Col1);
+        var style = Book.Styles[r.Sheet.StyleAt(row, col)];
+        var own = side switch { 7 or 1 => style.Left, 8 or 3 => style.Top, 9 or 4 => style.Bottom, 10 or 2 => style.Right, _ => default };
+        if (!own.Visible && side is 1 or 2 or 3 or 4 or 7 or 8 or 9 or 10)
+        {
+            // Two cells side by side have one line between them, whichever of the two it was given to.
+            var (y, x) = side switch { 7 or 1 => (row, col - 1), 8 or 3 => (row - 1, col), 9 or 4 => (row + 1, col), _ => (row, col + 1) };
+            if (y < 0 || x < 0 || y >= A1.MaxRows || x >= A1.MaxCols)
+            {
+                return own;
+            }
+            var beside = Book.Styles[r.Sheet.StyleAt(y, x)];
+            return side switch { 7 or 1 => beside.Right, 8 or 3 => beside.Bottom, 9 or 4 => beside.Top, _ => beside.Left };
+        }
         return side switch { 7 or 1 => style.Left, 8 or 3 => style.Top, 9 or 4 => style.Bottom, 10 or 2 => style.Right, 11 => a.Cols > 1 ? style.Right : default, 12 => a.Rows > 1 ? style.Bottom : default, 5 => style.DiagonalDown, 6 => style.DiagonalUp, _ => throw new VbaError(1004) };
     }
 
@@ -970,7 +1106,7 @@ public sealed partial class VbaRunner
         Paste(clip, to as VbaRange ?? throw new VbaError(1004));
     }
 
-    private void Paste(Clip clip, VbaRange to, PasteWhat what = PasteWhat.All, bool transpose = false)
+    private void Paste(Clip clip, VbaRange to, PasteHow? how = null)
     {
         Refresh();
         var areas = to.Areas;
@@ -985,7 +1121,7 @@ public sealed partial class VbaRunner
         foreach (var a in areas)
         {
             // It goes into each of them, as in Excel.
-            Touch(to.Sheet, Editor.Paste(clip, to.Sheet, a, what, transpose));
+            Touch(to.Sheet, Editor.Paste(clip, to.Sheet, a, how ?? new PasteHow()));
         }
         _unsettled = true;
         if (clip.IsCut)
@@ -995,11 +1131,15 @@ public sealed partial class VbaRunner
         }
     }
 
-    internal void PasteOn(Sheet sheet, object? to)
+    internal void PasteOn(Sheet sheet, object? to, bool link)
     {
         var clip = _clip ?? throw new VbaError(1004);
         var place = to is VbaMissing ? SelectionOn(sheet).Cells : to as VbaRange ?? throw new VbaError(1004);
-        Paste(clip, place);
+        if (link && clip.IsCut)
+        {
+            throw new VbaError(1004);
+        }
+        Paste(clip, place, link ? new PasteHow(PasteWhat.Formulas) { Linked = true } : null);
         if (to is VbaMissing && sheet == Active)
         {
             var a = place.Area;
@@ -1010,48 +1150,61 @@ public sealed partial class VbaRunner
     internal void PasteSpecial(VbaRange to, int what, int operation, bool skipBlanks, bool transpose)
     {
         var clip = _clip ?? throw new VbaError(1004);
-        if (operation != VbaConstants.None || skipBlanks || clip.IsCut)
+        if (clip.IsCut)
         {
-            throw Unsupported("PasteSpecial");
+            throw new VbaError(1004);
         }
-        switch (what)
+        // Here a single cell gets into the rows a filter hides as well, unlike with "Copy" and "Paste"; numbers in texts are read in English.
+        Paste(clip, to, new PasteHow(what switch
         {
-            case -4104 or 13:
-                Paste(clip, to, PasteWhat.All, transpose);
-                break;
-            case -4163:
-                Paste(clip, to, PasteWhat.Values, transpose);
-                break;
-            case -4123:
-                Paste(clip, to, PasteWhat.Formulas, transpose);
-                break;
-            case -4122:
-                Paste(clip, to, PasteWhat.Formats, transpose);
-                break;
-            case 8 when !transpose:
-                for (var i = 0; i < Math.Min(clip.Area.Cols, 1000) && to.Area.Col1 + i < A1.MaxCols; i++)
-                {
-                    Editor.SetWidth(to.Sheet, to.Area.Col1 + i, to.Area.Col1 + i, clip.Sheet.ColumnAt(clip.Area.Col1 + i)?.Width);
-                }
-                Touch(to.Sheet, to.Area);
-                break;
-            default:
-                throw Unsupported("PasteSpecial");
-        }
+            -4104 or 13 => PasteWhat.All, -4163 => PasteWhat.Values, -4123 => PasteWhat.Formulas, -4122 => PasteWhat.Formats, 7 => PasteWhat.ButBorders, 8 => PasteWhat.Widths,
+            11 => PasteWhat.FormulasAndNumbers, 12 => PasteWhat.ValuesAndNumbers, -4144 => PasteWhat.Notes, 6 => PasteWhat.Checks, 14 => throw Unsupported("PasteSpecial"), _ => throw new VbaError(1004),
+        })
+        {
+            Sum = operation switch { VbaConstants.None => PasteSum.None, 2 => PasteSum.Add, 3 => PasteSum.Subtract, 4 => PasteSum.Multiply, 5 => PasteSum.Divide, _ => throw new VbaError(1004) },
+            SkipBlanks = skipBlanks, Turned = transpose, OverHidden = true, NumberOf = InEnglish,
+        });
     }
 
     internal bool HasClip => _clip is not null;
 
     internal void ForgetClip() => _clip = null;
 
+    /// <summary>Fills the rest of a column after its examples. Where Excel finds nothing in common it is error 1004, and so it is here.</summary>
+    internal void FlashFill(VbaRange r)
+    {
+        try
+        {
+            var plan = Editor.FillByExample(r.Sheet, r.Area.TopLeft);
+            Touch(r.Sheet, new Area(plan.Rows[0].Row, plan.Column, plan.Rows[^1].Row, plan.Column));
+        }
+        catch (EditRefusedException e) when (e.Key.Contains("flash", StringComparison.Ordinal))
+        {
+            throw new VbaError(1004);
+        }
+    }
+
     internal void Fill(VbaRange r, object? to, int how)
     {
         var target = to as VbaRange ?? throw new VbaError(1004);
-        if (how is not (0 or 1 or 2) || target.Sheet != r.Sheet || r.Areas.Count > 1 || target.Areas.Count > 1 || !target.Area.Contains(r.Area))
+        if (how == 11)
         {
-            throw how is not (0 or 1 or 2) ? Unsupported("AutoFill Type") : new VbaError(1004);
+            FlashFill(target);
+            return;
         }
-        Editor.Fill(r.Sheet, r.Area, target.Area, how == 1);
+        if (how is < 0 or > 11)
+        {
+            throw Unsupported("AutoFill Type");
+        }
+        // It grows in one direction only.
+        if (target.Sheet != r.Sheet || r.Areas.Count > 1 || target.Areas.Count > 1 || !target.Area.Contains(r.Area) || target.Area == r.Area || target.Area.Rows != r.Area.Rows && target.Area.Cols != r.Area.Cols)
+        {
+            throw new VbaError(1004);
+        }
+        Editor.Fill(r.Sheet, r.Area, target.Area, how switch
+        {
+            0 => FillHow.Usual, 1 => FillHow.Copy, 2 => FillHow.Series, 3 => FillHow.Formats, 4 => FillHow.Values, 5 => FillHow.Days, 6 => FillHow.Weekdays, 7 => FillHow.Months, 8 => FillHow.Years, 9 => FillHow.Line, _ => FillHow.Growth,
+        }, overHidden: true);
         Touch(r.Sheet, target.Area);
         _unsettled = true;
     }
@@ -1073,20 +1226,65 @@ public sealed partial class VbaRunner
     /// <summary>For what makes no sense with several of them.</summary>
     internal static VbaRange OnePiece(VbaRange r) => r.Areas.Count == 1 ? r : throw new VbaError(1004);
 
-    internal void Sort(Sheet sheet, Area area, IReadOnlyList<(VbaRange Key, bool Descending)> keys, int header)
+    /// <summary>The lists of words to sort by: first those of the calendar, then what the macro adds.</summary>
+    internal List<string[]> OrderLists => _orderLists ??= MakeOrderLists();
+
+    private List<string[]>? _orderLists;
+
+    private List<string[]> MakeOrderLists()
+    {
+        var c = Book.Culture.DateTimeFormat;
+        // Excel begins the week of its lists with the first day of the language, and leaves the dots of short names out.
+        string[] Days(string[] names) => [.. Enumerable.Range(0, 7).Select(i => names[((int)c.FirstDayOfWeek + i) % 7])];
+        return [Days(c.AbbreviatedDayNames), [.. Days(c.DayNames).Select(d => char.ToUpper(d[0], Book.Culture) + d[1..])], [.. c.AbbreviatedMonthNames[..12].Select(m => m.TrimEnd('.'))], [.. c.MonthNames[..12]]];
+    }
+
+    internal void AddOrderList(object? words)
+    {
+        var plain = words is VbaRange cells ? Value(cells) : Plain(words);
+        if (plain is not VbaArray list || list.Data.Length is 0 or > Macros.SortStep.MostWords || OrderLists.Count >= 100)
+        {
+            throw new VbaError(1004);
+        }
+        OrderLists.Add([.. Enumerable.Range(0, list.Data.Length).Select(i => Text(list.At(i))).Where(t => t.Length > 0)]);
+    }
+
+    internal void DropOrderList(int number)
+    {
+        // Those of the calendar cannot be taken away.
+        if (number <= 4 || number > OrderLists.Count)
+        {
+            throw new VbaError(1004);
+        }
+        OrderLists.RemoveAt(number - 1);
+    }
+
+    internal void Sort(Sheet sheet, Area area, IReadOnlyList<VbaSortField> keys, int header, bool matchCase = false, bool across = false)
     {
         Refresh();
         area = area.IsSingle ? Editor.Region(sheet, area) : area.Intersect(UsedArea(sheet)) ?? area;
         var by = new List<SortKey>();
-        foreach (var (key, descending) in keys)
+        foreach (var k in keys)
         {
-            if (key.Sheet != sheet || key.Area.Col1 < area.Col1 || key.Area.Col1 > area.Col2)
+            var key = k.Key;
+            if (key.Sheet != sheet || (across ? key.Area.Row1 < area.Row1 || key.Area.Row1 > area.Row2 : key.Area.Col1 < area.Col1 || key.Area.Col1 > area.Col2))
             {
                 throw new VbaError(1004);
             }
-            by.Add(new SortKey(key.Area.Col1 - area.Col1, descending));
+            // A list there is none of means the usual order.
+            IReadOnlyList<string>? order = k.CustomOrder switch
+            {
+                null or "" => null,
+                string words => words.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 and <= Macros.SortStep.MostWords } all ? all : null,
+                var number => Int(number) is >= 1 and var n && n <= OrderLists.Count ? OrderLists[n - 1] : null,
+            };
+            by.Add(new SortKey(across ? key.Area.Row1 - area.Row1 : key.Area.Col1 - area.Col1, k.Descending)
+            {
+                On = k.SortOn switch { 1 => SortOn.Fill, 2 => SortOn.Text, _ => SortOn.Values }, Color = k.Color, Order = order, MatchCase = matchCase, TextAsNumbers = k.TextAsNumbers,
+            });
         }
-        Editor.Sort(sheet, area, by, header == 1 || header == 0 && Editor.LooksLikeHeader(sheet, area));
+        // There is no heading for columns: what is said about one does not count then.
+        Editor.Sort(sheet, area, by, !across && (header == 1 || header == 0 && Editor.LooksLikeHeader(sheet, area)), across);
         Touch(sheet, area);
         _unsettled = true;
     }
@@ -1097,10 +1295,12 @@ public sealed partial class VbaRunner
         var s = r.Sheet;
         Refresh();
         var there = s.Filters.FirstOrDefault(f => f.Area.Overlaps(r.Area));
+        // Rows below everything that is written do not belong to the list.
+        var area = r.Area.Rows > 1 && !r.Area.IsWholeCols && s.UsedArea.Row2 is var end && end > r.Area.Row1 && end < r.Area.Row2 ? r.Area with { Row2 = end } : r.Area;
         if (field is VbaMissing)
         {
-            Editor.ToggleFilter(s, r.Area);
-            Touch(s, r.Area);
+            Editor.ToggleFilter(s, area);
+            Touch(s, area);
             return;
         }
         if (there.Filter is null)
@@ -1110,40 +1310,152 @@ public sealed partial class VbaRunner
                 // A sheet has only one; it moves to these cells.
                 Editor.ToggleFilter(s, other);
             }
-            Editor.ToggleFilter(s, r.Area);
-            there = s.Filters.FirstOrDefault(f => f.Area.Overlaps(r.Area));
+            Editor.ToggleFilter(s, area);
+            there = s.Filters.FirstOrDefault(f => f.Area.Overlaps(area));
         }
         var column = Int(field) - 1;
         if (there.Filter is null || column < 0 || column >= there.Area.Cols)
         {
             throw new VbaError(1004);
         }
-        Editor.SetFilter(s, there.Area, there.Table, column, ChoiceOf(first, operation, second));
+        var cells = new Area(there.Area.Row1 + 1, there.Area.Col1 + column, there.Area.Row2, there.Area.Col1 + column);
+        var choice = ChoiceOf(first, operation, second, s, cells);
+        if ((choice?.Top is not null || choice?.Period is FilterChoice.AboveAverage or FilterChoice.BelowAverage) && Book.Calculator.ValuesIn(s, cells) is var values && (values.Any(v => v.Value.IsError) || !values.Any(v => v.Value.IsNumber)))
+        {
+            throw new VbaError(1004);
+        }
+        Editor.SetFilter(s, there.Area, there.Table, column, choice);
         Touch(s, there.Area);
     }
 
-    private FilterChoice? ChoiceOf(object? first, int operation, object? second)
+    private FilterChoice? ChoiceOf(object? first, int operation, object? second, Sheet sheet, Area cells)
     {
-        if (first is VbaMissing)
+        int Number(object? v)
         {
-            return null;
+            var plain = Plain(v);
+            var n = plain is string text ? InEnglish(text) ?? double.NaN : plain is null or bool or VbaErrorValue or VbaArray ? double.NaN : Convert.ToDouble(plain);
+            return n == Math.Floor(n) && Math.Abs(n) <= int.MaxValue ? (int)n : throw new VbaError(1004);
         }
-        if (operation == 7)
+        switch (operation)
         {
-            var values = Plain(first) is VbaArray list ? Enumerable.Range(0, list.Data.Length).Select(i => Text(list.At(i))).ToList() : [Text(first)];
-            return new FilterChoice { Values = [.. values.Where(v => v is not ("" or "=")).Select(v => v.StartsWith('=') ? v[1..] : v)], Blanks = values.Exists(v => v is "" or "=") };
-        }
-        if (operation is not (1 or 2))
-        {
-            throw Unsupported("AutoFilter Operator");
+            case 1 or 2 when first is VbaMissing:
+                return null;
+            case 3 or 4 or 5 or 6:
+                return Number(first is VbaMissing ? 10 : first) is >= 1 and <= TopChoice.Most and var many ? new FilterChoice { Top = new TopChoice(many, operation is 4 or 6, operation is 5 or 6) } : throw new VbaError(1004);
+            case 7:
+                return Chosen(first is VbaMissing ? [] : Plain(first) is VbaArray list ? [.. Enumerable.Range(0, list.Data.Length).Select(i => list.At(i)).Where(IsWritten).Select(Written)] : [Written(first)], second);
+            case 8 or 9:
+                return new FilterChoice { Color = new ColorChoice(ToColor(first is VbaMissing ? 0 : Number(first)), operation == 9) };
+            case 12 or 13:
+                return new FilterChoice { Color = new ColorChoice(null, operation == 13) };
+            case 11:
+                return new FilterChoice
+                {
+                    Period = Number(first) switch
+                    {
+                        >= 1 and <= 16 and var n => DayPeriod.Moving[n - 1], >= 17 and <= 32 and var n => DayPeriod.Seasons[n - 17], 33 => FilterChoice.AboveAverage, 34 => FilterChoice.BelowAverage, _ => throw new VbaError(1004),
+                    },
+                };
+            case not (1 or 2):
+                throw Unsupported("AutoFilter Operator");
         }
         var rules = new List<FilterRule> { RuleOf(first) };
         if (second is not VbaMissing)
         {
             rules.Add(RuleOf(second));
         }
-        // "=" alone: the empty cells.
-        return rules is [{ Operator: "equal", Value: "" }] ? new FilterChoice { Values = [], Blanks = true } : new FilterChoice { Rules = rules, And = operation == 1 };
+        // What is to be equal is compared with what the cells show, not with what is in them: "5" is not found where 5.00 stands.
+        return rules.TrueForAll(x => x.Operator == "equal" && x.Value.IndexOfAny(['*', '?', '~']) < 0) && (rules.Count == 1 || operation == 2) ? Chosen([.. new[] { first, second }.Take(rules.Count).Select(Written)], VbaMissing.Value) : new FilterChoice { Rules = rules, And = operation == 1, IsPlain = true };
+
+        // Numbers in an array are never found, only texts are.
+        bool IsWritten(object? v) => Plain(v) is null or string or bool;
+
+        string Written(object? v)
+        {
+            var plain = Plain(v);
+            var text = plain switch
+            {
+                VbaDate d => (Serial.ToDateTime(d.Days) ?? throw new VbaError(1004)).ToString(d.Days == Math.Floor(d.Days) ? "M/d/yyyy" : "M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture),
+                null or string or bool => Text(plain),
+                VbaErrorValue or VbaArray => throw new VbaError(1004),
+                _ => Convert.ToDouble(plain).ToString("R", CultureInfo.InvariantCulture),
+            };
+            return text.StartsWith('=') ? text[1..] : text;
+        }
+
+        FilterChoice Chosen(List<string> texts, object? days)
+        {
+            // A day that is written "2024.01.15" in Excel is "2024. 01. 15." here.
+            var wanted = texts.Where(t => t.Length > 0).SelectMany(t => DateTime.TryParseExact(t, "yyyy.MM.dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && Book.Culture.TwoLetterISOLanguageName == "hu" ? new[] { t, day.ToString("d", Book.Culture) } : [t])
+                .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+            // Those no cell shows are left out: a file is read more generously than a macro.
+            var shown = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            foreach (var (row, col, _) in Book.Calculator.ValuesIn(sheet, cells))
+            {
+                WorkGuard.Tick(8);
+                shown.Add(Editor.Shown(sheet, row, col));
+            }
+            wanted.IntersectWith(shown);
+            return new FilterChoice { Values = wanted, Blanks = texts.Contains(""), Days = days is VbaMissing ? null : DaysOf(days) };
+        }
+    }
+
+    /// <summary>Days as "how exactly, which one, how exactly, which one…": 0 a year, 1 a month, 2 a day, 3 an hour, 4 a minute, 5 a second.</summary>
+    private List<DayPart> DaysOf(object? given)
+    {
+        if (Plain(given) is not VbaArray { Data.Length: > 0 } list || list.Data.Length % 2 != 0)
+        {
+            throw new VbaError(1004);
+        }
+        var parts = new List<DayPart>();
+        for (var i = 0; i < list.Data.Length; i += 2)
+        {
+            WorkGuard.Tick();
+            var day = Plain(list.At(i + 1)) switch
+            {
+                VbaDate d => Serial.ToDateTime(d.Days),
+                string text when DateTime.TryParse(text, English, DateTimeStyles.None, out var read) => read,
+                _ => null,
+            } ?? throw new VbaError(1004);
+            parts.Add(Int(list.At(i)) switch
+            {
+                0 => new DayPart(day.Year), 1 => new DayPart(day.Year, day.Month), 2 => new DayPart(day.Year, day.Month, day.Day), 3 => new DayPart(day.Year, day.Month, day.Day, day.Hour),
+                4 => new DayPart(day.Year, day.Month, day.Day, day.Hour, day.Minute), 5 => new DayPart(day.Year, day.Month, day.Day, day.Hour, day.Minute, day.Second), _ => throw new VbaError(1004),
+            });
+        }
+        return parts;
+    }
+
+    /// <summary>What a column is filtered by, in the words of Excel; null when it is not.</summary>
+    internal (int Operation, object? First, object? Second)? FilterOf(VbaFilter f)
+    {
+        if (f.Sheet.Element("autoFilter") is not { } filter || !Editing.Editor.HasCondition(filter, f.Column))
+        {
+            return null;
+        }
+        var (choice, _) = Editor.FilterChoiceOf(filter, f.Column);
+        switch (choice)
+        {
+            case { Values: { } values, Days: null or { Count: 0 } }:
+                List<object?> all = [.. values.Select(v => "=" + v)];
+                if (choice.Blanks)
+                {
+                    all.Add("=");
+                }
+                return all.Count switch { 1 => (0, all[0], null), 2 => (2, all[0], all[1]), _ => (7, VbaArray.Of(all, 1), null) };
+            case { Rules: { Count: > 0 } rules }:
+                // As the file has them, not as they are written here.
+                rules = [.. filter.Descendants().Where(e => e.Name.LocalName == "customFilter" && (string?)e.Parent?.Parent?.Attribute("colId") == f.Column.ToString(CultureInfo.InvariantCulture)).Select(e => new FilterRule((string?)e.Attribute("operator") ?? "equal", (string?)e.Attribute("val") ?? ""))];
+                string Rule(FilterRule r) => (r.Operator switch { "notEqual" => "<>", "greaterThan" => ">", "greaterThanOrEqual" => ">=", "lessThan" => "<", "lessThanOrEqual" => "<=", _ => "=" }) + r.Value;
+                return rules.Count == 1 ? (0, Rule(rules[0]), null) : (choice.And ? 1 : 2, Rule(rules[0]), Rule(rules[1]));
+            case { Top: { } top }:
+                var limit = (string?)filter.Descendants().FirstOrDefault(e => e.Name.LocalName == "top10" && (string?)e.Parent?.Attribute("colId") == f.Column.ToString(CultureInfo.InvariantCulture))?.Attribute("filterVal");
+                return ((top.Smallest, top.Percent) switch { (false, false) => 3, (true, false) => 4, (false, true) => 5, _ => 6 }, (top.Smallest ? "<=" : ">=") + limit, null);
+            case { Period: { } period }:
+                return (11, period == FilterChoice.AboveAverage ? 33 : period == FilterChoice.BelowAverage ? 34 : DayPeriod.Season(period) is null ? DayPeriod.Moving.ToList().IndexOf(period) + 1 : DayPeriod.Seasons.ToList().IndexOf(period) + 17, null);
+            default:
+                throw Unsupported("AutoFilter.Filters");
+        }
     }
 
     private FilterRule RuleOf(object? criterion)
@@ -1156,7 +1468,7 @@ public sealed partial class VbaRunner
         };
         var value = text[length..];
         // Numbers and dates are written the English way in a macro.
-        return new FilterRule(name, InputParser.TryNumber(value, English, false, out var number) ? NumberFormat.General(number, Book.Culture) : value);
+        return new FilterRule(name, InEnglish(value) is { } number ? number.ToString("R", CultureInfo.InvariantCulture) : value);
     }
 
     internal void RemoveRepeats(VbaRange r, object? columns, int header)
@@ -1274,7 +1586,7 @@ public sealed partial class VbaRunner
         var s = r.Sheet;
         var used = UsedArea(s);
         var pattern = PatternOf(what, whole, matchCase);
-        foreach (var (row, col, cell) in r.Areas.Select(a => a.Intersect(used)).OfType<Area>().SelectMany(a => s.Cells.In(a)).ToList())
+        foreach (var (row, col, cell) in (r.Areas is [{ IsSingle: true }] ? r.Areas : Editing.Editor.WithoutFiltered(s, r.Areas)).Select(a => a.Intersect(used)).OfType<Area>().SelectMany(a => s.Cells.In(a)).ToList())
         {
             if (cell.IsBlank)
             {
@@ -1398,10 +1710,20 @@ public sealed partial class VbaRunner
         return all;
     }
 
+    /// <summary>These want cells, and not only their values.</summary>
+    private static readonly HashSet<string> s_overCells = ["COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "COUNTBLANK"];
+
+    /// <summary>These are handed texts: a number is written down by the macro first, in the way of the language.</summary>
+    private static readonly HashSet<string> s_ofTexts = ["CLEAN", "FIND", "PROPER", "REPT", "REPLACE", "SEARCH", "SUBSTITUTE", "TRIM"];
+
     /// <summary>Works out one of the functions of the cells with the values of a macro.</summary>
     internal object? Calculate(FunctionInfo f, object?[] args, bool raises)
     {
         Refresh();
+        if (raises && s_overCells.Contains(f.Name) && args.Length > 0 && args[0] is not VbaRange)
+        {
+            throw new VbaError(424);
+        }
         Scope? scope = null;
         var given = new List<Node>();
         for (var i = 0; i < args.Length; i++)
@@ -1413,7 +1735,7 @@ public sealed partial class VbaRunner
             }
             // A name nobody could have written into a formula.
             var name = "\u0001" + i.ToString(CultureInfo.InvariantCulture);
-            scope = new Scope(name, ToVal(args[i]), scope);
+            scope = new Scope(name, ToVal(raises && s_ofTexts.Contains(f.Name) && Plain(args[i]) is var plain && VbaConvert.IsNumber(plain) ? Convert.ToText(plain) : args[i]), scope);
             given.Add(new NameNode(null, name));
         }
         if (given.Count < f.Min || given.Count > f.Max)
@@ -1421,12 +1743,23 @@ public sealed partial class VbaRunner
             throw new VbaError(450);
         }
         var eval = new Eval(Book, Active, 0, 0);
-        var result = eval.Run(new CallNode(f.Name, given) { Function = f }, true, scope);
+        Val result;
+        var own = Book.Culture;
+        try
+        {
+            // Asked by a macro they speak English in every Excel: Text(1234.5, "0.00") is 1234.50, and "1,5" is no number.
+            Book.Culture = CultureInfo.GetCultureInfo("en-US");
+            result = eval.Run(new CallNode(f.Name, given) { Function = f }, true, scope);
+        }
+        finally
+        {
+            Book.Culture = own;
+        }
         CheckGuard();
         if (eval.Unsupported)
         {
             throw new MacroRefusedException("macro.stop.unsupported");
         }
-        return raises && result.IsSingle && result.Single.IsError ? throw new VbaError(1004) : FromVal(result, eval);
+        return raises && result.IsSingle && result.Single.IsError ? throw new VbaError(1004) : FromVal(result, eval) is var made && raises && made is double && f.Name is "HEX2DEC" or "BIN2DEC" or "OCT2DEC" ? Convert.ToText(made) : made;
     }
 }

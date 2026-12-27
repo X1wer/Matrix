@@ -66,7 +66,7 @@ public static class BinaryWorkbook
         {
             var (made, lost, formulas) = Convert(package);
             var book = XlsxReader.Read(made, culture);
-            book.IsOld = book.IsBinary = true;
+            book.Source = BookSource.Binary;
             book.Lost = lost;
             book.LostFormulas = formulas;
             return book;

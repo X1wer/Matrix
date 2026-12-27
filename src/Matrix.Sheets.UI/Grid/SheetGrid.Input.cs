@@ -11,9 +11,9 @@ namespace Matrix.Sheets.UI.Grid;
 /// <summary>Mouse and keyboard on the sheet.</summary>
 public sealed partial class SheetGrid
 {
-    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Outline, Fold }
+    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Outline, Fold, Frame, Box }
 
-    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button, Slice }
+    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button, Slice, Move }
 
     private sealed class DragState(Drag kind)
     {
@@ -21,10 +21,17 @@ public sealed partial class SheetGrid
         public int Index;
         public double Start;
         public double Size;
+
+        /// <summary>For moved cells: where the mouse took them, and which keys were held then.</summary>
+        public CellPos From;
+        public ModifierKeys Keys;
     }
 
     private DragState? _drag;
     private Area? _fillTarget;
+
+    /// <summary>Where dragged cells would get to, and whether they would be copied.</summary>
+    private (Area Area, bool Copy)? _moveTarget;
     private double? _resizeLine;
     private bool _resizeRows;
     private readonly DispatcherTimer _scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
@@ -96,7 +103,51 @@ public sealed partial class SheetGrid
         {
             return (Zone.Fold, row, col);
         }
-        return (Zone.Cell, row, col);
+        if (_editor.Session is null && IsOnBox(p, row, col))
+        {
+            return (Zone.Box, row, col);
+        }
+        return (IsOnFrame(p) ? Zone.Frame : Zone.Cell, row, col);
+    }
+
+    /// <summary>On the check box of a cell, or so near to it that it is meant.</summary>
+    private bool IsOnBox(Point p, int row, int col)
+    {
+        if (Sheet.MergeAt(row, col) is { } m)
+        {
+            (row, col) = (m.Row1, m.Col1);
+        }
+        if (Sheet.BoxAt(row, col) is null || RectOf(row, col) is not { } cell || Sheet.Rules.At(row, col)?.HidesValue == true)
+        {
+            return false;
+        }
+        var box = CellPainter.BoxAt(Sheet.LookAt(row, col), cell, Metrics.Pixel, Place.Zoom);
+        box.Inflate(4, 4);
+        return box.Contains(p);
+    }
+
+    /// <summary>On the line around the selected cells: there they can be taken hold of. Not where cells are being picked, or a format is carried to them.</summary>
+    private bool IsOnFrame(Point p)
+    {
+        if (_editor.Session is not null || Place.Areas.Count != 1 || Place.Area == Area.Whole || _vm is null or { ChosenPicture: not null } or { IsPainting: true } or { Panel: Panels.IPicksCells { IsPicking: true } })
+        {
+            return false;
+        }
+        foreach (var pane in Panes().Where(x => x.Clip.Contains(p)))
+        {
+            var r = _drawer.RectIn(pane, Place.Area);
+            // In small cells most of the cell still means the cell.
+            double x = Math.Min(4, r.Width / 5), y = Math.Min(4, r.Height / 5);
+            var across = p.X >= r.Left - x && p.X <= r.Right + x;
+            var down = p.Y >= r.Top - y && p.Y <= r.Bottom + y;
+            // The line of a whole column lies at its sides, that of a whole row above and below.
+            if (down && !Place.Area.IsWholeRows && (Math.Abs(p.X - r.Left) <= x || Math.Abs(p.X - r.Right) <= x) || across && !Place.Area.IsWholeCols && (Math.Abs(p.Y - r.Top) <= y || Math.Abs(p.Y - r.Bottom) <= y))
+            {
+                // Empty cells cannot be taken anywhere: there a press begins a new selection.
+                return Sheet.Book.Calculator.ValuesIn(Sheet, Place.Area).Any();
+            }
+        }
+        return false;
     }
 
     private static int At(List<Strip> list, double p)
@@ -116,13 +167,18 @@ public sealed partial class SheetGrid
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
-        if (_vm is null || e.ChangedButton is not (MouseButton.Left or MouseButton.Right))
+        if (_vm is not { Shell.IsAway: false } || e.ChangedButton is not (MouseButton.Left or MouseButton.Right))
         {
             return;
         }
         var p = e.GetPosition(this);
         Press(p, e.ChangedButton == MouseButton.Right, e.ClickCount, Keyboard.Modifiers);
         e.Handled = true;
+        if (_drag is not null && e.ButtonState == MouseButtonState.Released)
+        {
+            // What had been typed took long to enter, and the button was let go meanwhile.
+            _drag = null;
+        }
         if (_drag is not null)
         {
             CaptureMouse();
@@ -135,6 +191,15 @@ public sealed partial class SheetGrid
         var (zone, row, col) = Hit(p);
         var shift = keys.HasFlag(ModifierKeys.Shift);
         var ctrl = keys.HasFlag(ModifierKeys.Control);
+        if (zone == Zone.Box && (right || shift || ctrl || _vm!.IsPainting || _vm.Panel is Panels.IPicksCells { IsPicking: true }))
+        {
+            zone = Zone.Cell;
+        }
+        if (zone == Zone.Frame && (right || shift || clicks > 1))
+        {
+            // Only a plain press takes hold of the cells.
+            zone = Zone.Cell;
+        }
         if (zone == Zone.Arrow && !right)
         {
             Focus();
@@ -155,7 +220,7 @@ public sealed partial class SheetGrid
         Focus();
         _tabStart = null;
         Hover(null);
-        if (zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold)
+        if (zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold or Zone.Frame or Zone.Box)
         {
             if (PressPicture(p, right, clicks, keys))
             {
@@ -240,6 +305,14 @@ public sealed partial class SheetGrid
             case Zone.Handle:
                 _drag = new DragState(Drag.Fill);
                 break;
+            case Zone.Box:
+                // One press ticks; the second one of a double click is another one.
+                Place.Go(row, col);
+                _vm!.Tick([Area.Of(Place.Active.Row, Place.Active.Col)], Sheet.BoxAt(Place.Active.Row, Place.Active.Col) == false);
+                break;
+            case Zone.Frame:
+                _drag = new DragState(Drag.Move) { From = new CellPos(row, col), Keys = keys };
+                break;
             case Zone.Cell when ctrl && !shift && _vm!.Editor.LinkAt(Sheet, new CellPos(row, col)) is not null:
                 Place.Go(row, col);
                 ShellHost.Watch(_vm.FollowLinkAsync());
@@ -275,7 +348,7 @@ public sealed partial class SheetGrid
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_vm is null)
+        if (_vm is not { Shell.IsAway: false })
         {
             return;
         }
@@ -284,10 +357,11 @@ public sealed partial class SheetGrid
         {
             var (zone, row, col) = Hit(p);
             var handle = HandleAt(p);
-            var picture = handle >= 0 || zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold && PictureAt(p) is not null;
-            Hover(zone == Zone.Cell && !picture && _editor.Session is null ? new CellPos(row, col) : null, picture && handle < 0 ? p : null);
+            var picture = handle >= 0 || zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold or Zone.Frame or Zone.Box && PictureAt(p) is not null;
+            Hover(zone is Zone.Cell or Zone.Frame or Zone.Box && !picture && _editor.Session is null ? new CellPos(row, col) : null, picture && handle < 0 ? p : null);
             Cursor = zone switch
             {
+                _ when handle >= 0 && _vm.ChosenPicture is { IsShape: true, Turn: 0, Shape.Part.IsLine: true } => Cursors.Cross,
                 _ when handle >= 0 => handle % 2 == 0 ? Cursors.SizeNWSE : Cursors.SizeNESW,
                 _ when _pointed is { OnButton: true } => Cursors.Hand,
                 _ when picture && SliceAt(p) is not null => Cursors.Hand,
@@ -298,10 +372,11 @@ public sealed partial class SheetGrid
                 Zone.RowEdge => Cursors.SizeNS,
                 Zone.ColHead => Cursors.Arrow,
                 Zone.RowHead => Cursors.Arrow,
-                Zone.Filter or Zone.Arrow => Cursors.Hand,
+                Zone.Filter or Zone.Arrow or Zone.Box => Cursors.Hand,
                 Zone.Outline => OutlineAt(p) is null ? Cursors.Arrow : Cursors.Hand,
                 Zone.Corner => Cursors.Arrow,
                 Zone.Handle => Cursors.SizeNWSE,
+                Zone.Frame => Cursors.SizeAll,
                 _ => Cursors.Cross,
             };
             return;
@@ -314,7 +389,7 @@ public sealed partial class SheetGrid
             _scrollTimerReady = true;
             _scrollTimer.Tick += (_, _) => ScrollWhileDragging();
         }
-        _scrollTimer.IsEnabled = outside && _drag.Kind is Drag.Cells or Drag.Cols or Drag.Rows or Drag.Fill or Drag.Point;
+        _scrollTimer.IsEnabled = outside && _drag.Kind is Drag.Cells or Drag.Cols or Drag.Rows or Drag.Fill or Drag.Point or Drag.Move;
     }
 
     private void ScrollWhileDragging()
@@ -370,6 +445,10 @@ public sealed partial class SheetGrid
                 _fillTarget = FillTarget(row, col);
                 RedrawOverlay();
                 break;
+            case Drag.Move:
+                _moveTarget = MoveTarget(d, row, col, (Keyboard.Modifiers | d.Keys).HasFlag(ModifierKeys.Control));
+                RedrawOverlay();
+                break;
             case Drag.Button:
                 DragButton(p);
                 break;
@@ -397,6 +476,50 @@ public sealed partial class SheetGrid
             : col > a.Col2 ? a with { Col2 = col } : a with { Col1 = col };
     }
 
+    /// <summary>As far from their place as the mouse has gone, but not over the edge of the sheet; whole columns only go sideways.</summary>
+    private (Area, bool)? MoveTarget(DragState d, int row, int col, bool copy)
+    {
+        var a = Place.Area;
+        var down = a.IsWholeCols ? 0 : Math.Clamp(row - d.From.Row, -a.Row1, A1.MaxRows - 1 - a.Row2);
+        var right = a.IsWholeRows ? 0 : Math.Clamp(col - d.From.Col, -a.Col1, A1.MaxCols - 1 - a.Col2);
+        return down == 0 && right == 0 ? null : (a.Move(down, right), copy);
+    }
+
+    /// <summary>Something is being pulled about with the mouse: cells, a line between columns, a picture. (Selecting cells is no such thing.)</summary>
+    private bool IsPulling => _drag is not null and not { Kind: Drag.Cells or Drag.Rows or Drag.Cols };
+
+    /// <summary>Escape puts back what is being dragged.</summary>
+    internal bool LetGo()
+    {
+        if (!IsPulling)
+        {
+            return false;
+        }
+        ReleaseMouseCapture();
+        // Without the mouse (or when it was lost already) nobody else tells.
+        Forget();
+        return true;
+    }
+
+    /// <summary>What was being dragged stays where it was.</summary>
+    private void Forget()
+    {
+        if (_drag is null)
+        {
+            return;
+        }
+        _drag = null;
+        _fillTarget = null;
+        _moveTarget = null;
+        _pictureTarget = null;
+        _lineTarget = null;
+        _resizeLine = null;
+        _scrollTimer.Stop();
+        LoseButton();
+        LoseSlice();
+        RedrawOverlay();
+    }
+
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
@@ -419,6 +542,8 @@ public sealed partial class SheetGrid
         _resizeLine = null;
         var target = _fillTarget;
         _fillTarget = null;
+        var moved = _moveTarget;
+        _moveTarget = null;
         switch (d.Kind)
         {
             case Drag.ColWidth when Math.Abs(p.X - d.Start) > 1:
@@ -429,6 +554,13 @@ public sealed partial class SheetGrid
                 break;
             case Drag.Fill when target is { } t && t != Place.Area:
                 _vm!.FillTo(t, ctrl);
+                break;
+            case Drag.Move when moved is { } to:
+                ShellHost.Watch(_vm!.MoveCellsAsync(Place.Area, to.Area, ctrl || to.Copy && d.Keys.HasFlag(ModifierKeys.Control)));
+                break;
+            case Drag.Move:
+                // It was only a click after all, on a cell that lies at the line.
+                Place.Go(d.From.Row, d.From.Col, d.Keys.HasFlag(ModifierKeys.Control));
                 break;
             case Drag.Cells or Drag.Rows or Drag.Cols:
                 _vm!.SelectionMade();
@@ -445,29 +577,20 @@ public sealed partial class SheetGrid
                 break;
         }
         _pictureTarget = null;
+        _lineTarget = null;
         RedrawOverlay();
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
     {
         base.OnLostMouseCapture(e);
-        if (_drag is not null)
-        {
-            _drag = null;
-            _fillTarget = null;
-            _pictureTarget = null;
-            _resizeLine = null;
-            _scrollTimer.Stop();
-            LoseButton();
-            LoseSlice();
-            RedrawOverlay();
-        }
+        Forget();
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_vm is null)
+        if (_vm is not { Shell.IsAway: false })
         {
             return;
         }
@@ -512,9 +635,12 @@ public sealed partial class SheetGrid
     protected override void OnTextInput(TextCompositionEventArgs e)
     {
         base.OnTextInput(e);
-        if (_vm is not null && _editor.Session is null && e.Text.Length > 0 && !char.IsControl(e.Text[0]))
+        if (_vm is { Shell.IsBusy: false } && _editor.Session is null && e.Text.Length > 0 && !char.IsControl(e.Text[0]))
         {
-            _editor.Begin(e.Text, enterMode: true);
+            if (!_vm.TypeOnShape(e.Text))
+            {
+                _editor.Begin(e.Text, enterMode: true);
+            }
             e.Handled = true;
         }
     }
@@ -522,7 +648,7 @@ public sealed partial class SheetGrid
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (_vm is not null && !e.Handled)
+        if (_vm is { Shell.IsBusy: false } && !e.Handled)
         {
             if (e.IsRepeat && e.Key is (Key.Enter or Key.Space) && _vm.ChosenPicture is { IsButton: true })
             {
@@ -541,12 +667,21 @@ public sealed partial class SheetGrid
         var shift = keys.HasFlag(ModifierKeys.Shift);
         var ctrl = keys.HasFlag(ModifierKeys.Control);
         var alt = keys.HasFlag(ModifierKeys.Alt);
+        if (IsPulling)
+        {
+            // Another cell, another sheet, another picture in the middle of it: letting go would move something nobody has taken hold of.
+            if (key == Key.Escape)
+            {
+                LetGo();
+            }
+            return key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt);
+        }
         Hover(null);
         if (key == Key.Enter && !ctrl && !alt && vm.SheetView.EndPicking(true))
         {
             return true;
         }
-        if (!alt && PressOnPicture(key, ctrl, shift))
+        if (PressOnPicture(key, ctrl, shift, alt))
         {
             return true;
         }
@@ -597,10 +732,14 @@ public sealed partial class SheetGrid
             case Key.F2 when shift: vm.NoteCommand.Execute(null); return true;
             case Key.F2: _editor.Begin(null, enterMode: false); return true;
             case Key.F3 when shift: vm.FunctionsCommand.Execute(null); return true;
+            case Key.F3 when ctrl: vm.NamesCommand.Execute(null); return true;
             case Key.Back: _editor.Begin("", enterMode: true); return true;
+            case Key.Delete when vm.DeleteBoxes(): return true;
             case Key.Delete: vm.ClearCommand.Execute(null); return true;
+            case Key.Space when !ctrl && !shift && vm.TickBoxes(): return true;
             case Key.Escape when _editor.CloseNote(): return true;
             case Key.Escape: vm.ForgetCopy(); return true;
+            case Key.F7: vm.SpellingCommand.Execute(null); return true;
             case Key.F9: vm.RecalculateCommand.Execute(null); return true;
             case Key.F10 when shift: vm.ShowCellMenu(this, atCell: true); return true;
             case Key.Apps: vm.ShowCellMenu(this, atCell: true); return true;
@@ -625,8 +764,10 @@ public sealed partial class SheetGrid
             case Key.B: vm.BoldCommand.Execute(null); return true;
             case Key.I: vm.ItalicCommand.Execute(null); return true;
             case Key.U: vm.UnderlineCommand.Execute(null); return true;
+            case Key.D5: vm.StrikeCommand.Execute(null); return true;
             case Key.D: vm.FillDownCommand.Execute(null); return true;
             case Key.R: vm.FillRightCommand.Execute(null); return true;
+            case Key.E: vm.FlashCommand.Execute(null); return true;
             case Key.D1 or Key.NumPad1: vm.FormatCellsCommand.Execute(null); return true;
             case Key.T when !shift: vm.TableCommand.Execute(null); return true;
             case Key.K: vm.LinkCommand.Execute(null); return true;

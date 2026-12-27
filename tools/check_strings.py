@@ -25,16 +25,30 @@ FAMILIES = {
     "CheckLevel_": "Stop Ask Tell None",
     "TableKind_": "Striped Pale Full Grid Lines Gray Block Dark None",
     "Total_": "None Sum Average Count CountNumbers Max Min StdDev Var Custom",
-    "Period_": "past future today yesterday tomorrow last7Days lastWeek thisWeek nextWeek lastMonth thisMonth nextMonth",
+    "Period_": "past future today yesterday tomorrow last7Days lastWeek thisWeek nextWeek lastMonth thisMonth nextMonth thisQuarter lastQuarter nextQuarter thisYear lastYear nextYear yearToDate",
+    "Paste_": "Values Formulas Formats ButBorders ValuesAndNumbers FormulasAndNumbers Widths WithWidths Notes Checks All",
+    "PasteSum_": "None Add Subtract Multiply Divide",
+    "FillHow_": "Usual Copy Series Formats Values Days Weekdays Months Years Line Growth",
     "Margins_": "Normal Narrow Wide Own",
-    "ChartForm_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines",
-    "ChartUse_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines",
+    "PaperNotes_": "None AtEnd AsShown",
+    "EndsField_": "Page Pages Date Time Sheet File Folder Picture",
+    "Ends_": "Header0 Header1 Header2 Footer0 Footer1 Footer2",
+    "ChartForm_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines ColumnLines Bubble RadarLines Waterfall Histogram Radar",
+    "ChartUse_": "Column ColumnStacked ColumnFull Bar BarStacked BarFull Line AreaStacked Pie Ring Scatter ScatterLines ColumnLines Bubble RadarLines Waterfall Histogram",
+    "ChartMark_": "Column Line Area",
+    "Trend_": "None Linear Polynomial Exponential Logarithmic Power Average",
+    "TrendUse_": "Linear Polynomial Exponential Logarithmic Power Average",
+    "Bins_": "Automatic Width Count",
+    "Spark_": "Line Column WinLoss",
+    "SparkUse_": "Line Column WinLoss",
     "ChartSide_": "Right Bottom Top Left",
-    "Grid_Kind_": "Picture Chart Shape Slicer Timeline Other Button",
+    "Grid_Kind_": "Picture Chart Shape Slicer Timeline Other Button Group",
     "Slicer_": "Years Quarters Months Days Clear Several Back On",
     "PlayWhere_": "OpenSheet FromCell SamePlace",
     "PlayWhereLong_": "OpenSheet FromCell SamePlace",
-    "record.": "paste sameName unusual",
+    "record.": "paste sameName unusual password",
+    "May_": "Cells Columns Rows InsertRows InsertColumns DeleteRows DeleteColumns Sort Filter Pivots Links Objects",
+    "StyleGroup_": "Good Data Titles Colors Numbers Own",
     "Template_": "budget journal bills inventory addresses budget_Text journal_Text bills_Text inventory_Text addresses_Text",
     "PivotFn_": "Sum Count Average Max Min Product CountNums StdDev StdDevp Var Varp",
     "PivotShow_": "Plain PercentOfTotal PercentOfColumn PercentOfRow PercentOfParentRow PercentOfParentColumn PercentOfParent DifferenceFrom PercentOf PercentDifferenceFrom RunningTotal PercentOfRunningTotal RankAscending RankDescending Index",
@@ -50,10 +64,19 @@ FAMILIES = {
     "VbaReason_": "RunsProgram UnseenProgram Downloads Deletes Memory Keys Registry Management WritesMacros InPieces Packed OutOfSight Compiled OldSheets OutsideTemplate StartsItself RunsProgram_Text UnseenProgram_Text Downloads_Text Deletes_Text Memory_Text Keys_Text Registry_Text Management_Text WritesMacros_Text InPieces_Text Packed_Text OutOfSight_Text Compiled_Text OldSheets_Text OutsideTemplate_Text StartsItself_Text",
     "FormList_": "Auto None Values Own",
     "Flaw_": "Missing Twice Orphan",
-    "Old_": "damaged views background scenarios pivots queries headerPictures formulas rules checks filters tables links objects shapes controls oldMacros names signature sharing charts newer slicers slicerStyles dataModel xmlMaps writeLock editRanges",
-    "Open_": "OldFormat Encrypted Damaged Empty TooLarge",
+    "Old_": "damaged views background scenarios pivots queries headerPictures formulas rules checks filters tables links objects shapes controls oldMacros names signature sharing charts newer slicers slicerStyles dataModel xmlMaps writeLock editRanges otherMacros otherObjects pictures sheetPassword sparklines",
+    "Flash_Case_": "First Lower Plain PlainLower Upper Words",
+    "Flash_View_": "Day Month MonthName Number Weekday Year",
+    "ShapeDash_": "dash dashDot solid sysDot",
+    "ShapeHead_": "arrow diamond none oval stealth triangle",
+    "ShapeLine_": "Medium Thick Thin VeryThick",
+    "Shape_": "arrowLine bentArrow bentLine can chevron cloudCallout cube curvedLine curvedRightArrow diamond doubleLine downArrow ellipse flowChartDocument foldedCorner frame heart hexagon homePlate leftArrow leftBrace leftRightArrow lightningBolt line mathMultiply mathPlus noSmoking rect rightArrow rightBrace roundRect smileyFace star5 sun textBox triangle upArrow uturnArrow wedgeEllipseCallout wedgeRoundRectCallout",
+    "Spell_": "de-DE en-GB en-US hu-HU",
+    "Kind_": "Old Binary OpenDocument Xml Web Text",
+    "Open_": "OldFormat Encrypted Damaged Empty TooLarge NoTable",
 }
-
+# Names of Excel that only look like keys.
+FOREIGN = {"Print_Titles"}
 
 
 def main() -> int:
@@ -103,7 +126,7 @@ def main() -> int:
             problems.append(f"{key}: not used anywhere")
     # Keys in the form of a text key that stand in the code but are in no list (menus, buttons).
     prefixes = {k.split("_")[0] for k in known if "_" in k}
-    for key in sorted(quoted - known):
+    for key in sorted(quoted - known - FOREIGN):
         if "_" in key and key.split("_")[0] in prefixes and not key.endswith("_"):
             problems.append(f"{key}: looks like a text key, but there is no such text")
     names = re.findall(r'F\("([A-Z0-9.]+)"', (ROOT / "Matrix.Sheets" / "Formulas" / "FunctionTable.cs").read_text(encoding="utf-8")) if (ROOT / "Matrix.Sheets" / "Formulas" / "FunctionTable.cs").exists() else []

@@ -20,6 +20,9 @@ public enum OpenProblem
 
     TooLarge,
 
+    /// <summary>A web page, or something like it, in which there is no table: a bank may hand out a message under the name of the list one has asked for.</summary>
+    NoTable,
+
     /// <summary>The file cannot be read (missing, locked, no permission).</summary>
     NoAccess,
 }

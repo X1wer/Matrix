@@ -369,6 +369,30 @@ public class VbaCellsTests
         Gives(c, ("Names.Count", "2"), ("Range(\"cél\").Address", "$C$1"), ("Names(\"összeg\").RefersToRange.Count", "2"), ("Range(\"A1\").Comment.Text", "Másik"), ("Range(\"B1\").Comment Is Nothing", "True"), ("ActiveWindow.FreezePanes", "True"), ("Application.ScreenUpdating", "True"));
     }
 
+    [Fact]
+    public void NamesForAnythingAndLookingForANumber()
+    {
+        var c = Did(Us("100|=A1*3|=INT(A1)*7|szó"), """
+            ActiveWorkbook.Names.Add Name:="Tax", RefersTo:=0.27
+            ActiveWorkbook.Names.Add "Gross", "=Sheet1!$A$1*(1+Tax)"
+            Range("E1").Formula = "=Gross"
+            Names("Tax").Name = "Rate"
+            Names("Rate").RefersTo = "=0.5"
+            """);
+        Assert.Equal("150", c["E1"]);
+        Assert.Equal(["Gross=Sheet1!$A$1*(1+Rate)", "Rate=0.5"], c.Book.Names.Select(n => n.Name + "=" + n.Text).Order());
+        Gives(c, ("Names(\"Rate\").RefersTo", "=0.5"), ("Names(\"Gross\").Value", "=Sheet1!$A$1*(1+Rate)"));
+        // Found: exactly, where Excel is content with a thousandth.
+        Did(c, "If Not Range(\"B1\").GoalSeek(Goal:=450, ChangingCell:=Range(\"A1\")) Then Range(\"A9\") = \"nem\"");
+        Assert.Equal("150|450", Row(c, "A1", "B1") + (c.S.Cells.Get(8, 0) is null ? "" : "!"));
+        // Not to be found: it says so, and the cell stays as it was.
+        Gives(c, ("Range(\"C1\").GoalSeek(3, Range(\"A1\"))", "False"), ("Range(\"A1\").Value", "150"));
+        foreach (var wrong in new[] { "Range(\"A1\").GoalSeek 3, Range(\"A2\")", "Range(\"B1\").GoalSeek 3, Range(\"C1\")", "Range(\"B1\").GoalSeek 3, Range(\"D1\")", "Range(\"B1:C1\").GoalSeek 3, Range(\"A1\")", "Range(\"B1\").GoalSeek 3, Range(\"A1:A2\")" })
+        {
+            Assert.Equal(1004, VbaTry.Fails(c, wrong).Args[0]);
+        }
+    }
+
     // ---- Whole macros ----
 
     [Fact]

@@ -123,6 +123,9 @@ public sealed record ChartHit(int Series, int Point, Spot At)
     public Frame? Box { get; init; }
 
     public SliceShape? Slice { get; init; }
+
+    /// <summary>The radius of a bubble; 0 for a point.</summary>
+    public double Radius { get; init; }
 }
 
 /// <summary>A chart laid out in a given size, ready to be drawn.</summary>
@@ -144,12 +147,18 @@ public sealed record ChartPicture(double Width, double Height, IReadOnlyList<Cha
                 return Hits[i];
             }
         }
+        // A bubble is pointed at anywhere inside; the smallest one there lies over the others.
+        if (Hits.Where(h => h.Radius > 0 && Square(h) <= h.Radius * h.Radius).MinBy(h => h.Radius) is { } bubble)
+        {
+            return bubble;
+        }
+        double Square(ChartHit h) => ((h.At.X - x) * (h.At.X - x)) + ((h.At.Y - y) * (h.At.Y - y));
         ChartHit? best = null;
         var least = reach * reach;
         foreach (var h in Hits)
         {
             // A bar of no height, or a slice too thin to be pointed at, is found by the place where it ends.
-            var d = ((h.At.X - x) * (h.At.X - x)) + ((h.At.Y - y) * (h.At.Y - y));
+            var d = Square(h);
             if (d <= least)
             {
                 (best, least) = (h, d);

@@ -22,6 +22,8 @@ public sealed partial class ChartLayout
         foreach (var row in rows)
         {
             var start = ((gap / 2) + (group.Stacking == Stacking.None ? row.Order * (1 - overlap) : 0)) * wide;
+            // The end of the bar before, from where a waterfall goes on.
+            (double Along, double Value)? joint = null;
             for (var i = 0; i < row.To.Length; i++)
             {
                 if (row.To[i] is not { } to || r.At(row, i) is not { } middle || r.Value.LogBase is not null && to <= 0)
@@ -36,6 +38,14 @@ public sealed partial class ChartLayout
                 }
                 (u0, u1) = (Math.Clamp(u0, 0, 1), Math.Clamp(u1, 0, 1));
                 var t = middle + (way * (start - 0.5) * slots.Slot);
+                if (group.IsJoined)
+                {
+                    if (joint is { } j)
+                    {
+                        _shapes.Add(new LineShape(ShapeRole.Axis, [Place(j.Along, j.Value, flat), Place(t, j.Value, flat)]) { Width = Units(0.75) });
+                    }
+                    joint = (t + (way * wide * slots.Slot), u1);
+                }
                 if (crowded is not null)
                 {
                     var key = (row.Number, (int)(t * length));
@@ -86,6 +96,110 @@ public sealed partial class ChartLayout
         }
         // A label larger than its bar stands beside it, where it can be read.
         TryLabel(text, labels, Outside, ChartColor.None);
+    }
+
+    // ---- Bubbles ----
+
+    /// <summary>The largest bubble is a quarter as wide as the shorter side of the plot, as in Excel; the others by their surface.</summary>
+    private List<(Row Row, int Point, double X, double Y, double Radius)> BubblesOf(Rails r, Frame plot)
+    {
+        var all = new List<(Row Row, int Point, double X, double Y, double Radius)>();
+        double SizeOf(Row row, int i) => row.Data.Sizes.Count == 0 ? 1 : i < row.Data.Sizes.Count ? row.Data.Sizes[i] ?? 0 : 0;
+        // Those of all axes together: the same size means the same number.
+        var largest = _data.Series.Where(s => s.Group.Kind == ChartKind.Bubble).Select(s => s.Sizes.Count == 0 ? 1 : s.Sizes.Max(v => Math.Abs(v ?? 0))).DefaultIfEmpty(0).Max();
+        if (!(largest > 0))
+        {
+            return all;
+        }
+        foreach (var (group, rows) in r.Groups.Where(g => g.Group.Kind == ChartKind.Bubble))
+        {
+            var full = Math.Min(plot.W, plot.H) / 8 * group.BubbleScale / 100;
+            foreach (var row in rows)
+            {
+                for (var i = 0; i < row.To.Length && i < row.Data.X.Count; i++)
+                {
+                    if (row.To[i] is { } y && row.Data.X[i] is { } x && SizeOf(row, i) is var size && (size > 0 || size < 0 && group.ShowsNegative))
+                    {
+                        var part = Math.Abs(size) / largest;
+                        all.Add((row, i, x, y, Math.Max(1.5 * _zoom, full * (group.SizeIsWidth ? part : Math.Sqrt(part)))));
+                    }
+                }
+            }
+        }
+        return all;
+    }
+
+    private void Bubbles(Rails r, ChartGroup group, List<Row> rows, List<Action> labels)
+    {
+        // The small ones over the large ones, so that none is hidden by another.
+        foreach (var (row, i, x, y, radius) in BubblesOf(r, _plot).Where(b => rows.Contains(b.Row)).OrderByDescending(b => b.Radius))
+        {
+            if (r.Across!.LogBase is not null && x <= 0 || r.Value.LogBase is not null && y <= 0)
+            {
+                continue;
+            }
+            var at = Place(r.Across.At(x), r.Scale.At(y), true);
+            if (!_plot.Grown(radius).Contains(at.X, at.Y))
+            {
+                continue;
+            }
+            var s = row.Data;
+            var look = Filled(s, i);
+            var bubble = Painted(new PointShape(at, MarkShape.Circle, 2 * radius), look);
+            // Below zero it is empty inside.
+            var isNegative = i < s.Sizes.Count && s.Sizes[i] < 0;
+            _shapes.Add(isNegative ? bubble with { Fill = ChartColor.None, Line = look.Line.Color.IsAuto ? look.Fill with { Alpha = 1 } : look.Line.Color, Width = Units(1.5), Apart = false } : bubble with { Apart = look.Line.Color.IsAuto && radius > 3 * _zoom });
+            _hits.Add(new ChartHit(row.Number, i, at) { Radius = radius });
+            if (s.Series.Labels is { } l && LabelText(s, i, PointName(s, i), null) is { Length: > 0 } text)
+            {
+                var far = radius + (2 * _zoom);
+                labels.Add(() =>
+                {
+                    Frame Beside(string? place, double w, double h) => place switch
+                    {
+                        "l" => new Frame(at.X - far - w, at.Y - (h / 2), w, h), "t" => new Frame(at.X - (w / 2), at.Y - far - h, w, h), "b" => new Frame(at.X - (w / 2), at.Y + far, w, h), "ctr" => new Frame(at.X - (w / 2), at.Y - (h / 2), w, h), _ => new Frame(at.X + far, at.Y - (h / 2), w, h),
+                    };
+                    var inside = l.Place == "ctr" && !isNegative;
+                    if (!TryLabel(text, l, (w, h) => Beside(l.Place, w, h), inside ? look.Fill : ChartColor.None, inside ? f => f.W <= 1.7 * radius && f.H <= 1.4 * radius : null) && inside)
+                    {
+                        TryLabel(text, l, (w, h) => Beside("r", w, h), ChartColor.None);
+                    }
+                });
+            }
+        }
+    }
+
+    // ---- Trend lines ----
+
+    private double TrendWidth(ChartTrend t) => Units(Math.Max(1, t.Line.Width ?? 1.5));
+
+    private void Trends(Rails r, bool flat, List<Action> labels)
+    {
+        foreach (var fit in r.Rows.SelectMany(row => row.Fits))
+        {
+            List<Spot> way = [.. fit.Curve().Where(p => r.Value.LogBase is null || p.Y > 0).Where(p => r.Across?.LogBase is null || p.X > 0).Select(p => Place(r.AtTrend(p.X), r.Scale.At(p.Y), flat))];
+            if (way.Count > 1 && !fit.Trend.Line.Color.IsNone)
+            {
+                _shapes.Add(new LineShape(ShapeRole.Mark, Thinned(way)) { Line = fit.Trend.Line.Color, Width = TrendWidth(fit.Trend), Dash = fit.Trend.Line.Dash, Clipped = true });
+            }
+            if (fit.Words(_data.Culture, fit.Trend.Format is { } own ? v => _data.Text(v, own) : null) is { Length: > 0 } text && way.Exists(p => _plot.Contains(p.X, p.Y)))
+            {
+                var end = way.FindLast(p => _plot.Contains(p.X, p.Y));
+                var font = new ChartLabels(true, false, false, false, null, null, null, fit.Trend.Font, new HashSet<int>());
+                var gap = 4 * _zoom;
+                labels.Add(() =>
+                {
+                    // Over the end of the line, or under it, or anywhere at the edge where nothing else is written.
+                    foreach (var y in (Func<double, double>[])[h => end.Y - h - gap, h => end.Y + gap, _ => _plot.Y + gap, h => _plot.Bottom - h - gap])
+                    {
+                        if (TryLabel(text, font, (w, h) => new Frame(Math.Clamp(end.X - w, _plot.X + gap, Math.Max(_plot.X + gap, _plot.Right - w - gap)), y(h), w, h), ChartColor.None))
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+        }
     }
 
     // ---- Lines, areas, points ----
@@ -325,14 +439,14 @@ public sealed partial class ChartLayout
 
     // ---- What a mark means ----
 
-    private string PointName(SeriesData s, int i) => s.Group.Kind == ChartKind.Scatter ? i < s.X.Count && s.X[i] is { } x ? _data.Text(x, s.Categories.Values.Any(v => v.IsText) ? "General" : s.Categories.Format) : "" : CategoryOf(s, i, _chart.AxesOf(s.Group)?.Along);
+    private string PointName(SeriesData s, int i) => s.Group.Kind is ChartKind.Scatter or ChartKind.Bubble ? i < s.X.Count && s.X[i] is { } x ? _data.Text(x, s.Categories.Values.Any(v => v.IsText) ? "General" : s.Categories.Format) : "" : CategoryOf(s, i, _chart.AxesOf(s.Group)?.Along);
 
     /// <summary>The names and the value belonging to a mark, as the cells show them.</summary>
     public static ChartWords Words(Chart chart, ChartData data, ChartHit hit)
     {
         var layout = new ChartLayout(chart, data, 1, 1, 1, (_, _) => (0, 0));
         var s = data.Series[hit.Series];
-        return new ChartWords(s.Name, layout.PointName(s, hit.Point), layout.ValueText(s, hit.Point), hit.Share is { } p ? layout.PercentText(p) : "");
+        return new ChartWords(s.Name, layout.PointName(s, hit.Point), layout.ValueText(s, hit.Point), hit.Share is { } p ? layout.PercentText(p) : "") { Size = s.Group.Kind == ChartKind.Bubble ? layout.SizeText(s, hit.Point) : "" };
     }
 }
 
@@ -340,4 +454,8 @@ public sealed partial class ChartLayout
 /// <param name="Category">The name of the category, or the x value.</param>
 /// <param name="Value">The value.</param>
 /// <param name="Percent">Its share where the whole matters; otherwise empty.</param>
-public sealed record ChartWords(string Series, string Category, string Value, string Percent);
+public sealed record ChartWords(string Series, string Category, string Value, string Percent)
+{
+    /// <summary>The size of a bubble; otherwise empty.</summary>
+    public string Size { get; init; } = "";
+}

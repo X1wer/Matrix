@@ -35,6 +35,8 @@ public static partial class ExcelRules
         {
             case NumberNode n when Math.Abs(n.Value) >= Largest:
                 throw Wrong("Typing_TooLarge");
+            case TextNode { Value.Length: > 255 }:
+                throw Wrong("Typing_LongText");
             case NameNode { Sheet: null or { Book: null } } n when !(n.Sheet is null && own.Contains(n.Name)) && (!IsName(n.Name) || n.Sheet is not null && n.Name.ToUpperInvariant() is "TRUE" or "FALSE"):
                 throw Wrong("Typing_NotAName", n.Name);
             case ParenNode p:

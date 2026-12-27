@@ -129,13 +129,13 @@ public sealed partial class ShellViewModel : ObservableObject
     private readonly DispatcherTimer _recoveryTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private DialogViewModel? _dialog;
     private string? _toast;
-    private string? _busy;
 
     public ShellViewModel(ShellHost host)
     {
         Host = host;
+        RelayCommand.MadeFor(this);
         BackCommand = new RelayCommand(Back, () => CanGoBack && !HasDialog && !IsBusy && !IsCovered);
-        MenuCommand = new RelayCommand(() => Show(new MenuViewModel(this)), () => Document is not null && IsDocumentShown && !IsCovered);
+        MenuCommand = new RelayCommand(() => Show(new MenuViewModel(this)), () => Document is not null && IsDocumentShown && !IsCovered && !IsBusy);
         SettingsCommand = new RelayCommand(() => Show(new SettingsViewModel(this)));
         AboutCommand = new RelayCommand(() => Show(new AboutViewModel(this)));
         HelpCommand = new RelayCommand(what => Show(new Help.HelpPage(what as string ?? Help.HelpPage.Manual)), _ => !IsHelpShown && !HasDialog && !IsBusy && !IsCovered);
@@ -143,14 +143,15 @@ public sealed partial class ShellViewModel : ObservableObject
         NewCommand = new AsyncCommand(m => NewAsync(m as IDocumentModule ?? Host.Modules[0]));
         OpenCommand = new AsyncCommand(_ => OpenAsync(null));
         OpenPathCommand = new AsyncCommand(p => OpenAsync((string)p!));
-        SaveCommand = new AsyncCommand(_ => SaveAsync(), _ => Document is not null && !IsCovered);
-        SaveAsCommand = new AsyncCommand(_ => SaveAsAsync(), _ => Document is not null && !IsCovered);
-        PrintCommand = new RelayCommand(Print, () => Document is not null && !IsCovered);
+        SaveCommand = new AsyncCommand(_ => SaveAsync(), _ => Document is not null && !IsCovered && !IsBusy);
+        SaveAsCommand = new AsyncCommand(_ => SaveAsAsync(), _ => Document is not null && !IsCovered && !IsBusy);
+        PrintCommand = new RelayCommand(what => Print(what is "pdf"), _ => Document is not null && !IsCovered && !IsBusy);
         PasswordCommand = new RelayCommand(() => Show(new PasswordViewModel(this)), () => Document is not null);
-        UndoCommand = new RelayCommand(() => Step(false), () => Document is { History.CanUndo: true } && IsDocumentShown && !IsCovered);
-        RedoCommand = new RelayCommand(() => Step(true), () => Document is { History.CanRedo: true } && IsDocumentShown && !IsCovered);
+        UndoCommand = new RelayCommand(() => Step(false), () => !IsBusy && Document is { History.CanUndo: true } && IsDocumentShown && !IsCovered);
+        RedoCommand = new RelayCommand(() => Step(true), () => !IsBusy && Document is { History.CanRedo: true } && IsDocumentShown && !IsCovered);
         _toastTimer.Tick += (_, _) => Toast = null;
         _recoveryTimer.Tick += (_, _) => KeepForRecovery(force: false);
+        _busyTimer.Tick += (_, _) => TellTime();
         _recoveryTimer.Start();
         Loc.Instance.PropertyChanged += OnLanguageChanged;
         _pages.Push(new MenuViewModel(this));
@@ -335,112 +336,15 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public void ShowToast(string text)
     {
+        if (IsAside)
+        {
+            OnScreen(() => ShowToast(text));
+            return;
+        }
         Toast = text;
         _toastTimer.Stop();
         _toastTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(text.Length / 11.0, 4, 14));
         _toastTimer.Start();
-    }
-
-    /// <summary>What the program is busy with; the window takes no input meanwhile.</summary>
-    public string? Busy
-    {
-        get => _busy;
-        private set
-        {
-            if (Set(ref _busy, value))
-            {
-                Raise(nameof(IsBusy));
-            }
-        }
-    }
-
-    public bool IsBusy => _busy is not null;
-
-    /// <summary>Runs something lengthy in the background while the window is blocked, so the document cannot change under it.</summary>
-    public async Task<T> WhileBusyAsync<T>(string text, Func<T> work)
-    {
-        Busy = text;
-        try
-        {
-            return await Task.Run(work);
-        }
-        finally
-        {
-            Busy = null;
-        }
-    }
-
-    /// <summary>The same for something that can take very long: with a button to stop it, which ends it with an <see cref="OperationCanceledException"/>.</summary>
-    private async Task<T> WhileBusyAsync<T>(string text, bool canStop, Func<CancellationToken, T> work)
-    {
-        using var stop = new CancellationTokenSource();
-        StopCommand = canStop ? new RelayCommand(stop.Cancel) : null;
-        try
-        {
-            return await WhileBusyAsync(text, () => work(stop.Token));
-        }
-        finally
-        {
-            StopCommand = null;
-        }
-    }
-
-    private bool _stop;
-
-    /// <summary>Set while what the program is busy with can be stopped.</summary>
-    public ICommand? StopCommand
-    {
-        get;
-        private set
-        {
-            if (Set(ref field, value))
-            {
-                Raise(nameof(CanStop));
-            }
-        }
-    }
-
-    public bool CanStop => StopCommand is not null;
-
-    /// <summary>
-    /// Does something lengthy that has to be done where the window is, piece by piece. Between the pieces the window shows how
-    /// far it is, and the user can stop it; whatever else is pressed meanwhile does not count.
-    /// </summary>
-    /// <param name="piece">Does the next piece; false when there is none left.</param>
-    /// <param name="text">What it is busy with, asked for whenever it is shown.</param>
-    /// <param name="shown">Called before the window is drawn between two pieces.</param>
-    /// <returns>False when the user has stopped it.</returns>
-    public async Task<bool> InPiecesAsync(Func<bool> piece, Func<string> text, Action? shown = null)
-    {
-        const long Patience = 150;
-        _stop = false;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            while (piece())
-            {
-                if (clock.ElapsedMilliseconds < Patience)
-                {
-                    continue;
-                }
-                StopCommand ??= new RelayCommand(() => _stop = true);
-                Busy = text();
-                shown?.Invoke();
-                // Drawing and input go before this; a click on "stop" is heard before the next piece begins.
-                await Dispatcher.Yield(DispatcherPriority.Background);
-                if (_stop)
-                {
-                    return false;
-                }
-                clock.Restart();
-            }
-            return true;
-        }
-        finally
-        {
-            StopCommand = null;
-            Busy = null;
-        }
     }
 
     // ---- Undo ----
@@ -474,11 +378,11 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void Step(bool forward)
     {
-        if (Document is not { } d || !Finished(d))
+        if (IsBusy || Document is not { } d || !Finished(d))
         {
             return;
         }
-        if ((forward ? d.History.Redo() : d.History.Undo()) is { } step)
+        if (d.BeforeStep(forward) && d.Step(forward) is { } step)
         {
             d.ShowPlace(step);
         }
@@ -488,15 +392,15 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string RedoHint => Document?.History is { CanRedo: true, RedoName: { } n } ? Loc.F("Redo_Hint", Loc.Get(n)) : Loc.Get("Common_Redo");
 
-    private void Print()
+    private void Print(bool pdf)
     {
-        if (Document is { } d && Finished(d))
+        if (!IsBusy && Document is { } d && Finished(d))
         {
             if (!IsDocumentShown)
             {
                 Home();
             }
-            d.ShowPrintPage();
+            d.ShowPrintPage(pdf);
         }
     }
 
@@ -505,6 +409,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         _recoveryTimer.Stop();
         _toastTimer.Stop();
+        _busyTimer.Stop();
         Loc.Instance.PropertyChanged -= OnLanguageChanged;
         while (_pages.Count > 1)
         {
@@ -549,10 +454,40 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
+    /// <summary>A copy at once, while the window says so: a long list takes seconds. It is there when this is done.</summary>
+    private async Task KeepNowAsync()
+    {
+        if (Document is not { } d || IsBusy || !d.History.IsDirty || d.History.IsRunning || d.History.Position == _recoveredPosition)
+        {
+            return;
+        }
+        EndCopy();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var position = d.History.Position;
+        try
+        {
+            await WhileBusyAsync(Loc.Get("Busy_Keeping"), () =>
+            {
+                var (extension, content) = d.RecoveryCopy(CancellationToken.None);
+                var password = _password ?? _passwordOnDisk;
+                var bytes = content();
+                Host.Recovery.Save(_recoveryId, extension, password is null ? bytes : ProtectedFile.Make(bytes, password), FilePath, DocumentName);
+                return true;
+            });
+            _recoveredPosition = position;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            ShellHost.Log("recovery copy: " + e);
+        }
+        _lastRecovery = DateTime.UtcNow;
+        _recoveryCost = clock.Elapsed;
+    }
+
     /// <param name="aside">In the background; otherwise the copy is there when this returns.</param>
     public void Keep(bool aside)
     {
-        if (Document is not { } d || !d.History.IsDirty || d.History.IsRunning || IsBusy && aside || d.History.Position == _recoveredPosition)
+        if (Document is not { } d || IsAway || !d.History.IsDirty || d.History.IsRunning || IsBusy && aside || d.History.Position == _recoveredPosition)
         {
             return;
         }

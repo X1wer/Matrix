@@ -223,7 +223,7 @@ public sealed partial class WorkbookViewModel
         _interrupt = runner.Cancel;
         try
         {
-            finished = await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)), () => Loc.F("Macro_Busy", stored.Name), CatchUp);
+            finished = await InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)), () => Loc.F("Macro_Busy", stored.Name));
             changed = finished && runner.Finish();
         }
         catch (MacroStoppedException e)

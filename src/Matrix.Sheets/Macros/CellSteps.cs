@@ -190,25 +190,97 @@ public sealed record NameStep(string Name) : MacroStep
     internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255;
 }
 
+/// <summary>A name for a number or a formula, or one that is called differently or stands for something else from now on.</summary>
+/// <param name="Name">What it is called afterwards.</param>
+/// <param name="Text">What it stands for, as it was typed; null when that stayed as it was.</param>
+public sealed record NameFormulaStep(string Name, string? Text) : MacroStep
+{
+    /// <summary>What it was called before; null for a new one.</summary>
+    public string? Old { get; init; }
+
+    /// <summary>The only sheet that knows it.</summary>
+    public string? Scope { get; init; }
+
+    public string? Comment { get; init; }
+
+    // A name says the same wherever it is used: what it stands for does not move along with the cells.
+    internal override IEnumerable<(string Text, CellPos At)> Formulas() => Text is null ? [] : [(Text, At[0].TopLeft)];
+
+    internal override void Play(Player p)
+    {
+        var (sheet, area) = p.Place(this);
+        var scope = Scope is null ? null : p.Book.FindSheet(p.NameNow(Scope) ?? "") ?? throw new EditRefusedException("refused.macroSheet", Scope);
+        DefinedName? Find(string name) => p.Book.Names.FirstOrDefault(n => !n.IsBuiltIn && n.Scope == scope && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+        // Played a second time the name is there already, or has got its new one.
+        var old = Find(Old ?? Name) ?? Find(Name);
+        if (old is null && (Old is not null || Text is null))
+        {
+            throw new EditRefusedException("refused.macroName", Old ?? Name);
+        }
+        p.Editor.SetName(old, Name, Text is null ? null : p.Formula(this, Text, At[0].TopLeft, area.TopLeft), sheet, area.TopLeft, scope, Comment);
+    }
+
+    internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255 && Text is not { Length: > MaxText } && Old is not { Length: 0 or > 255 } && Scope is not { Length: 0 or > 31 } && Comment is not { Length: > 255 };
+}
+
 public sealed record DeleteNameStep(string Name) : MacroStep
 {
+    /// <summary>The only sheet that knew it.</summary>
+    public string? Scope { get; init; }
+
     internal override bool NeedsPlace => false;
 
     internal override void Play(Player p)
     {
-        if (p.Book.Names.FirstOrDefault(n => !n.IsBuiltIn && string.Equals(n.Name, Name, StringComparison.OrdinalIgnoreCase)) is { } name)
+        var scope = Scope is null ? null : p.Book.FindSheet(p.NameNow(Scope) ?? "");
+        if (p.Book.Names.FirstOrDefault(n => !n.IsBuiltIn && string.Equals(n.Name, Name, StringComparison.OrdinalIgnoreCase) && (Scope is null || n.Scope == scope)) is { } name)
         {
             p.Editor.DeleteName(name, p.Sheet(this));
         }
     }
 
-    internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255;
+    internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255 && Scope is not { Length: 0 or > 31 };
+}
+
+/// <summary>The value of another cell looked for with which the formula in this one gives what is wanted; played again it is looked for anew.</summary>
+/// <param name="Goal">What the formula is to give.</param>
+/// <param name="ChangingOn">The sheet of the cell that is changed.</param>
+/// <param name="Changing">The cell.</param>
+public sealed record GoalStep(double Goal, string ChangingOn, CellPos Changing) : MacroStep
+{
+    /// <summary>The user was content with the nearest value.</summary>
+    public bool? Nearest { get; init; }
+
+    internal override IEnumerable<(string On, Area Area)> Sources() => [(ChangingOn, Area.Of(Changing.Row, Changing.Col))];
+
+    internal override void Play(Player p)
+    {
+        var (sheet, target) = p.Place(this);
+        var (on, changing) = p.Place(this, ChangingOn, Area.Of(Changing.Row, Changing.Col));
+        var search = p.Editor.SeekGoal(sheet, target.TopLeft, Goal, on, changing.TopLeft).Run();
+        if (search.End is not (GoalEnd.Found or GoalEnd.Already) && !(Nearest == true && search.Value is not null))
+        {
+            throw new EditRefusedException("refused.goalNone", target.TopLeft, changing.TopLeft);
+        }
+        p.Editor.SetGoal(search);
+    }
+
+    internal override bool IsSound() => base.IsSound() && double.IsFinite(Goal) && ChangingOn.Length is > 0 and <= 31 && Changing is { Row: >= 0 and < A1.MaxRows, Col: >= 0 and < A1.MaxCols };
 }
 
 /// <summary>Cells of the workbook copied or moved to another place; the clipboard has no part in it when it is played.</summary>
 public sealed record PasteStep(string FromOn, Area From, bool Cut, PasteWhat What, bool Turned) : MacroStep
 {
-    internal override bool Overwrites => What != PasteWhat.Formats;
+    // Written only when they are used, so that recordings made before stay as they are.
+    public PasteSum? Sum { get; init; }
+
+    public bool? SkipBlanks { get; init; }
+
+    public bool? Linked { get; init; }
+
+    private PasteHow How => new(What) { Turned = Turned, Sum = Sum ?? PasteSum.None, SkipBlanks = SkipBlanks == true, Linked = Linked == true };
+
+    internal override bool Overwrites => How.HasContents || How.Linked;
 
     internal override IEnumerable<(string On, Area Area)> Sources() => [(FromOn, From)];
 
@@ -216,7 +288,7 @@ public sealed record PasteStep(string FromOn, Area From, bool Cut, PasteWhat Wha
     {
         var (from, source) = p.Place(this, FromOn, From);
         var (sheet, target) = p.Place(this);
-        p.Editor.Paste(Cut ? p.Editor.Cut(from, source) : p.Editor.Copy(from, source), sheet, target, What, Turned);
+        p.Editor.Paste(Cut ? p.Editor.Cut(from, source) : p.Editor.Copy(from, source), sheet, target, How);
     }
 
     internal override bool IsSound() => base.IsSound() && FromOn.Length is > 0 and <= 31;
@@ -225,15 +297,43 @@ public sealed record PasteStep(string FromOn, Area From, bool Cut, PasteWhat Wha
 /// <summary>Cells filled from the ones they were dragged out of; <see cref="MacroStep.At"/> is the whole, the given cells included.</summary>
 public sealed record FillStep(Area From, bool CopyOnly) : MacroStep
 {
-    internal override bool Overwrites => true;
+    /// <summary>None for the usual way.</summary>
+    public FillHow? How { get; init; }
+
+    /// <summary>The list of the user's own it goes on in, so that it does the same on another computer; null when there is none.</summary>
+    public IReadOnlyList<string>? Words { get; init; }
+
+    internal override bool Overwrites => How != FillHow.Formats;
 
     internal override void Play(Player p)
     {
         var (sheet, whole) = p.Place(this);
-        p.Editor.Fill(sheet, p.Place(this, On, From).Area, whole, CopyOnly);
+        var lists = p.Editor.OwnLists;
+        // Only the list it was recorded with counts, not those of whoever plays it.
+        p.Editor.OwnLists = Words is null ? [] : [[.. Words]];
+        try
+        {
+            p.Editor.Fill(sheet, p.Place(this, On, From).Area, whole, How ?? (CopyOnly ? FillHow.Copy : FillHow.Usual));
+        }
+        finally
+        {
+            p.Editor.OwnLists = lists;
+        }
     }
 
-    internal override bool IsSound() => base.IsSound() && At[0].Contains(From);
+    internal override bool IsSound() => base.IsSound() && At[0].Contains(From) && Words is not ({ Count: < 2 or > SortStep.MostWords }) && (Words is null || Words.All(w => w is { Length: > 0 and <= 255 }));
+}
+
+/// <summary>Fills the empty cells of a column after the examples in it, whatever they are when it is played.</summary>
+public sealed record ExampleFillStep : MacroStep
+{
+    internal override bool Overwrites => true;
+
+    internal override void Play(Player p)
+    {
+        var (sheet, area) = p.Place(this);
+        p.Editor.FillByExample(sheet, area.TopLeft);
+    }
 }
 
 /// <summary>Replaces a text in one cell, or (without a cell) everywhere on the sheet.</summary>

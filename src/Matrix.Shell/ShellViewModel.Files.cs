@@ -13,7 +13,8 @@ public sealed partial class ShellViewModel
     private TimeSpan _recoveryCost;
     private FileStamp? _stamp;
     private bool _originalKept;
-    private readonly HashSet<string> _agreed = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What the user has agreed to for a file: the same is not asked again, but what comes up later is.</summary>
+    private readonly HashSet<(string Path, string Title, string Text)> _agreed = [];
 
     /// <summary>What the document is saved with. It is held in memory only: never in the settings, a log or a message.</summary>
     private string? _password;
@@ -65,6 +66,11 @@ public sealed partial class ShellViewModel
 
     private void StateChanged()
     {
+        if (IsAside)
+        {
+            _stateIsNew = true;
+            return;
+        }
         Raise(nameof(Title));
         Raise(nameof(WindowTitle));
         Raise(nameof(UndoHint));
@@ -176,12 +182,12 @@ public sealed partial class ShellViewModel
         try
         {
             var busy = Loc.F("Open_Busy", Path.GetFileName(name));
-            var (stamp, content, closed) = await WhileBusyAsync(busy, () =>
+            var (stamp, content, closed) = await WhileBusyAsync(() => busy, () =>
             {
                 var bytes = SafeFile.ReadAll(file);
                 // By the file itself: a recovery copy may be of another kind than the document it was made of.
                 return ProtectedFile.IsOne(bytes) ? (FileStamp.Of(file, bytes), (object?)null, ProtectedFile.Read(bytes)) : (FileStamp.Of(file, bytes), module.Load(file, bytes), null);
-            });
+            }, abandon: true);
             if (closed is null)
             {
                 return new Loaded(content!, stamp, null);
@@ -190,7 +196,11 @@ public sealed partial class ShellViewModel
             {
                 return null;
             }
-            return new Loaded(await WhileBusyAsync(busy, () => module.Load(file, open.Content)), stamp, open.Password);
+            return new Loaded(await WhileBusyAsync(() => busy, () => module.Load(file, open.Content), abandon: true), stamp, open.Password);
+        }
+        catch (Common.Editing.CalledOffException)
+        {
+            ShowToast(Loc.F("Open_CalledOff", Path.GetFileName(name)));
         }
         catch (FileOpenException e)
         {
@@ -274,7 +284,7 @@ public sealed partial class ShellViewModel
         StateChanged();
         if (!await SaveAsync())
         {
-            KeepForRecovery(force: true);
+            await KeepNowAsync();
             ShowToast(Loc.Get(password is null ? "Password_LaterOff" : "Password_Later"));
         }
     }
@@ -292,7 +302,7 @@ public sealed partial class ShellViewModel
         target.SetDocument(module.Create(target, loaded.Content, original ?? work.Title + Path.GetExtension(work.File)), original, null, loaded.Password);
         target.Document!.History.MarkDirty();
         target._recoveryId = work.Id;
-        target.KeepForRecovery(force: true);
+        await target.KeepNowAsync();
         target.StateChanged();
         target.ShowToast(Loc.Get("Recovery_Opened"));
     }
@@ -301,7 +311,7 @@ public sealed partial class ShellViewModel
 
     public async Task<bool> SaveAsync()
     {
-        if (Document is not { } d || !Finished(d))
+        if (IsBusy || Document is not { } d || !Finished(d))
         {
             return false;
         }
@@ -309,16 +319,12 @@ public sealed partial class ShellViewModel
         {
             return await SaveAsAsync();
         }
-        if (!_agreed.Contains(path))
+        switch (await AgreeAsync(d, path, isOwnFile: true))
         {
-            switch (await AgreeAsync(d, path, isOwnFile: true))
-            {
-                case (Agreement.Safer, var other):
-                    return await SaveAsAsync(other ?? Path.GetExtension(path), asCopy: true);
-                case (Agreement.No, _):
-                    return false;
-            }
-            _agreed.Add(path);
+            case (Agreement.Safer, var other):
+                return await SaveAsAsync(other ?? Path.GetExtension(path), asCopy: true);
+            case (Agreement.No, _):
+                return false;
         }
         if (File.Exists(path) && _stamp?.StillMatches(path) != true)
         {
@@ -341,6 +347,11 @@ public sealed partial class ShellViewModel
         List<SaveConcern> all = [.. _password is not null && !CanProtect(d, path) ? (SaveConcern[])[NoPasswordThere(d, path)] : [], .. d.ConcernsAbout(path, isOwnFile)];
         foreach (var concern in all)
         {
+            var known = (path.ToUpperInvariant(), concern.Title, concern.Text);
+            if (_agreed.Contains(known))
+            {
+                continue;
+            }
             switch (await AskAsync(concern.Title, concern.Text, concern.Safer is { } safer ? [safer, concern.GoOn] : [concern.GoOn]))
             {
                 case 0 when concern.Safer is not null:
@@ -348,6 +359,7 @@ public sealed partial class ShellViewModel
                 case -1:
                     return (Agreement.No, null);
             }
+            _agreed.Add(known);
         }
         return (Agreement.Yes, null);
     }
@@ -364,7 +376,7 @@ public sealed partial class ShellViewModel
 
     public async Task<bool> SaveAsAsync(string? extension = null, bool asCopy = false)
     {
-        if (Document is not { } d || !Finished(d))
+        if (IsBusy || Document is not { } d || !Finished(d))
         {
             return false;
         }
@@ -400,7 +412,6 @@ public sealed partial class ShellViewModel
                 case (Agreement.No, _):
                     return false;
             }
-            _agreed.Add(path);
             if (!await WriteAsync(d, path))
             {
                 return false;
@@ -420,9 +431,12 @@ public sealed partial class ShellViewModel
             var isOwn = string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase);
             var keep = Host.Settings.Current.KeepOriginals && !(isOwn && _originalKept) && File.Exists(path);
             var password = CanProtect(d, path) ? _password : null;
-            _stamp = await WhileBusyAsync(Loc.F("Save_Busy", Path.GetFileName(path)), () =>
+            // What it is at, for the window to tell.
+            var at = "Save_Busy";
+            _stamp = await WhileBusyAsync(() => Loc.F(Volatile.Read(ref at), Path.GetFileName(path)), () =>
             {
                 var bytes = d.Write(path);
+                Volatile.Write(ref at, "Save_Checking");
                 d.Verify(path, bytes);
                 if (password is not null)
                 {
@@ -433,6 +447,9 @@ public sealed partial class ShellViewModel
                         throw new SaveCheckException("the protected file does not open");
                     }
                 }
+                // Until here nothing has been touched on the disk. From here on it is carried through: the old file is replaced in one step.
+                Common.Editing.StopSign.Shut();
+                Volatile.Write(ref at, "Save_Busy");
                 if (keep)
                 {
                     SafeFile.KeepOriginal(path, Host.Paths.BackupDir, password: password);
@@ -453,6 +470,12 @@ public sealed partial class ShellViewModel
             ShowToast(Loc.F(password is null ? "Save_Done" : "Save_DoneProtected", Path.GetFileName(path)));
             return true;
         }
+        catch (Common.Editing.CalledOffException)
+        {
+            // The document is as unsaved as it was before, and the file as old.
+            ShowToast(Loc.F(File.Exists(path) ? "Save_CalledOff" : "Save_CalledOffNew", Path.GetFileName(path)));
+            return false;
+        }
         catch (UnauthorizedAccessException)
         {
             problem = Loc.F("Save_NoAccess", Path.GetFileName(path));
@@ -468,7 +491,7 @@ public sealed partial class ShellViewModel
             ShellHost.Log("save: " + e);
             problem = Loc.F("Save_CheckFailed", Path.GetFileName(path));
         }
-        KeepForRecovery(force: true);
+        await KeepNowAsync();
         return await AskAsync(Loc.Get("Save_Failed"), problem, [Loc.Get("Save_Elsewhere")]) == 0 && await SaveAsAsync(Path.GetExtension(path).ToLowerInvariant(), asCopy: true);
     }
 

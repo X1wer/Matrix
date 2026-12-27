@@ -54,7 +54,7 @@ public sealed partial class Editor
         }
         if (cache.IsOfTable)
         {
-            return cache.Table!.Sheet.IsProtected ? new EditRefusedException("refused.protected") : null;
+            return IsShut(cache.Table!.Sheet, Permissions.Filter) ? Shut(cache.Table.Sheet) : null;
         }
         try
         {
@@ -64,9 +64,9 @@ public sealed partial class Editor
                 {
                     return new EditRefusedException("slicer.noSource");
                 }
-                if (t.Sheet.IsProtected)
+                if (IsShut(t.Sheet, Permissions.Pivots))
                 {
-                    return new EditRefusedException("refused.protected");
+                    return Shut(t.Sheet);
                 }
             }
             return null;
@@ -161,9 +161,18 @@ public sealed partial class Editor
         {
             return "";
         }
-        if (field is { Group: null, FormatNumber: { } format } && field.Entries[place].Caption is null && !IsPlaced(layout.Setup, field.Number) && layout.ItemAt(field, place) is { IsDate: true } day)
+        if (field.Group is null && field.Entries[place].Caption is null && layout.ItemAt(field, place) is { Value.IsNumber: true } item)
         {
-            return NumberFormat.For(Book.Styles.FormatOf(format) ?? BuiltInFormats.ShortDate).Format(day.Value, Book.Culture, Book.Date1904).Text;
+            // Days and numbers may stand in one column: each is called what it is, whatever the others are.
+            var isAsDay = PivotData.IsDateFormat(layout.Formats(field.Number));
+            if (item.IsDate && !(isAsDay && IsPlaced(layout.Setup, field.Number)))
+            {
+                return NumberFormat.For((field.FormatNumber is { } format ? Book.Styles.FormatOf(format) : null) ?? BuiltInFormats.ShortDate).Format(item.Value, Book.Culture, Book.Date1904).Text;
+            }
+            if (!item.IsDate && isAsDay)
+            {
+                return NumberFormat.General(item.Value.Number, Book.Culture);
+            }
         }
         return layout.NameOf(field, place);
     }

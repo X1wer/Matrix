@@ -90,6 +90,10 @@ public sealed partial class ChartLayout
         {
             Round(room);
         }
+        else if (_chart.Groups[0].Kind == ChartKind.Radar)
+        {
+            Web(room);
+        }
         else
         {
             Upright(room, axisTitles);
@@ -188,7 +192,7 @@ public sealed partial class ChartLayout
     private ChartLook Filled(SeriesData s, int point)
     {
         var own = point >= 0 && s.Series.Points.TryGetValue(point, out var p) ? p.Look : ChartLook.Auto;
-        ChartColor automatic = _chart.Automatic(Varies(s.Group) && point >= 0 ? point : s.Series.Index);
+        ChartColor automatic = _chart.Automatic(s.Group.Kind == ChartKind.Waterfall ? (int)Chart.ChangeAt(s, point) : Varies(s.Group) && point >= 0 ? point : s.Series.Index);
         return new ChartLook(own.Fill.Or(s.Series.Look.Fill).Or(automatic), own.Line.Color.IsAuto && own.Line.Width is null ? s.Series.Look.Line : own.Line);
     }
 
@@ -227,7 +231,11 @@ public sealed partial class ChartLayout
 
     // ---- Legend ----
 
-    private sealed record Entry(string Text, SeriesData Series, int Point);
+    /// <param name="Text">What it says.</param>
+    /// <param name="Series">The series it is about.</param>
+    /// <param name="Point">The point of the series; negative for all of it.</param>
+    /// <param name="Trend">The trend line it is about.</param>
+    private sealed record Entry(string Text, SeriesData Series, int Point, ChartTrend? Trend = null);
 
     private List<Entry> Entries(ChartLegend legend)
     {
@@ -236,9 +244,15 @@ public sealed partial class ChartLayout
         {
             all.AddRange(Enumerable.Range(0, Math.Min(first.Values.Count, 1000)).Select(i => new Entry(CategoryOf(first, i), first, i)));
         }
+        else if (_data.Series is [{ Group.Kind: ChartKind.Waterfall } falls, ..])
+        {
+            // The kinds of the bars that there are, not the series: up, down, and sums.
+            all.AddRange(Enumerable.Range(0, falls.Values.Count).Where(i => falls.Values[i] is not null).Select(i => (Kind: Chart.ChangeAt(falls, i), Point: i)).GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g => new Entry(_data.NameOf(g.Key), falls, g.First().Point)));
+        }
         else
         {
             all.AddRange(_data.Series.Select(s => new Entry(s.Name, s, -1)));
+            all.AddRange(_data.Series.Where(s => s.Group.CanHaveTrend).SelectMany(s => s.Series.Trends.Select(t => new Entry(t.NameFor(s.Name, _data.IsHungarian), s, -1, t))));
         }
         return [.. all.Where((_, i) => !legend.Gone.Contains(i))];
     }
@@ -335,7 +349,12 @@ public sealed partial class ChartLayout
     {
         var s = e.Series;
         var middle = box.Center;
-        if (s.Group.Kind is ChartKind.Line or ChartKind.Scatter)
+        if (e.Trend is { } trend)
+        {
+            _shapes.Add(new LineShape(ShapeRole.Mark, [new(box.X, middle.Y), new(box.Right, middle.Y)]) { Line = trend.Line.Color, Width = TrendWidth(trend), Dash = trend.Line.Dash });
+            return;
+        }
+        if (s.Group.Kind is ChartKind.Line or ChartKind.Scatter || s.Group is { Kind: ChartKind.Radar, IsFilled: false })
         {
             if (s.Group.HasLines && !s.Series.Look.Line.Color.IsNone)
             {
@@ -348,6 +367,11 @@ public sealed partial class ChartLayout
             return;
         }
         var size = Math.Min(box.H * 0.7, box.W);
+        if (s.Group.Kind == ChartKind.Bubble)
+        {
+            _shapes.Add(Painted(new PointShape(middle, MarkShape.Circle, size), Filled(s, e.Point), clipped: false) with { Apart = false });
+            return;
+        }
         _shapes.Add(Painted(new BoxShape(ShapeRole.Mark, new Frame(box.Right - size - (box.W - size) / 2, middle.Y - (size / 2), size, size)), Filled(s, e.Point), clipped: false));
     }
 
@@ -367,6 +391,8 @@ public sealed partial class ChartLayout
         s.Categories.Count > 0 && s.Group.IsRound ? s.Categories : (_data.Series.FirstOrDefault(x => x.Categories.Count > 0 && x.Group.AxisIds.SequenceEqual(s.Group.AxisIds)) ?? _data.Series.FirstOrDefault(x => x.Categories.Count > 0) ?? s).Categories;
 
     private string ValueText(SeriesData s, int i, string? format = null) => i < s.Items.Count ? _data.Text(s.Items.Values[i] is { IsText: true } ? 0.0 : s.Items.Values[i], format ?? s.FormatAt(i)) : "";
+
+    private string SizeText(SeriesData s, int i, string? format = null) => i < s.SizeItems.Count ? _data.Text(s.SizeItems.Values[i], format ?? s.SizeItems.Formats[i]) : "";
 
     private string PercentText(double share) => NumberFormat.For(share is > 0 and < 0.01 ? "0.0%" : "0%").Format(share, _data.Culture).Text;
 
@@ -390,6 +416,10 @@ public sealed partial class ChartLayout
         {
             // A format of percents belongs to the share when that is written too.
             parts.Add(ValueText(s, i, l is { Percent: true, Format: { } f } && NumberFormat.For(f).IsPercent ? null : l.Format));
+        }
+        if (l.Size && i < s.SizeItems.Count)
+        {
+            parts.Add(SizeText(s, i, l.Format));
         }
         if (l.Percent && share is { } p)
         {

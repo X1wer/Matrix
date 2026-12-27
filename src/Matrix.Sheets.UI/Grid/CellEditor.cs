@@ -102,6 +102,22 @@ public sealed partial class CellEditor
 
     public string Text => Active.Text;
 
+    /// <summary>Some of the letters of a text that is being typed are chosen; counted from 0.</summary>
+    public (int Start, int Length)? ChosenLetters
+    {
+        get
+        {
+            if (Session is null || Active.SelectionLength == 0 || IsFormula(Text))
+            {
+                return null;
+            }
+            int Count(int from, int length) => Text.Substring(from, length).Replace("\r\n", "\n", StringComparison.Ordinal).Length;
+            return (Count(0, Active.SelectionStart), Count(Active.SelectionStart, Active.SelectionLength));
+        }
+    }
+
+    private static bool IsFormula(string text) => Matrix.Sheets.Editing.Editor.IsFormula(text);
+
     /// <summary>The keyboard goes back to where something is being typed, in the cell or in the bar above.</summary>
     public void Resume() => Active.Focus();
 
@@ -275,6 +291,12 @@ public sealed partial class CellEditor
     /// <summary>Keeps the box on its cell.</summary>
     public void Arrange()
     {
+        if (_grid.ViewModel is { Shell: { IsAway: true } shell })
+        {
+            // Where the cell is cannot be asked while another thread is changing the workbook.
+            shell.WhenBack(Arrange);
+            return;
+        }
         if (Session is not { } s)
         {
             return;
@@ -375,6 +397,19 @@ public sealed partial class CellEditor
                 _moved = true;
                 _list.SelectedIndex = Math.Clamp(_list.SelectedIndex + (key == Key.Down ? 1 : -1), 0, _list.Items.Count - 1);
                 _list.ScrollIntoView(_list.SelectedItem);
+                return true;
+            // Of chosen letters only those change.
+            case Key.B when ctrl && ChosenLetters is not null:
+                Vm.BoldCommand.Execute(null);
+                return true;
+            case Key.I when ctrl && ChosenLetters is not null:
+                Vm.ItalicCommand.Execute(null);
+                return true;
+            case Key.U when ctrl && ChosenLetters is not null:
+                Vm.UnderlineCommand.Execute(null);
+                return true;
+            case Key.D5 when ctrl && ChosenLetters is not null:
+                Vm.StrikeCommand.Execute(null);
                 return true;
             case Key.Z when ctrl && !Active.CanUndo:
             case Key.Y when ctrl && !Active.CanRedo:

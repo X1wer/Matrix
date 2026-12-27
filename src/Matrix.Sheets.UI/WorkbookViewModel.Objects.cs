@@ -68,7 +68,9 @@ public sealed partial class WorkbookViewModel
                 Shell.Show(new Charts.ChartPage(this, chart));
             }
         }, () => ChosenPicture?.Chart is not null);
-        CopyPictureCommand = new RelayCommand(cut => CopyPicture(ChosenPicture!, (bool)cut!), _ => ChosenPicture is { Image: not null } or { Chart: not null });
+        CopyPictureCommand = new RelayCommand(cut => CopyPicture(ChosenPicture!, (bool)cut!), _ => ChosenPicture is { Image: not null } or { Chart: not null } or { IsShape: true });
+        MakeShapeCommands();
+        MakeWordCommands();
         MakeChartCommands();
     }
 
@@ -125,9 +127,15 @@ public sealed partial class WorkbookViewModel
             }
             return;
         }
-        if (LinkTarget.From(link.Target) is not { } target)
+        await FollowAsync(link.Target);
+    }
+
+    /// <summary>Shows a whole address outside of the workbook and asks before the browser or the mail program opens it.</summary>
+    private async Task FollowAsync(string address)
+    {
+        if (LinkTarget.From(address) is not { } target)
         {
-            await Shell.TellAsync(Loc.Get("Link_RefusedTitle"), Loc.F("Link_RefusedText", LinkTarget.Readable(link.Target, 400)));
+            await Shell.TellAsync(Loc.Get("Link_RefusedTitle"), Loc.F("Link_RefusedText", LinkTarget.Readable(address, 400)));
             return;
         }
         var answer = await Shell.AskAsync(Loc.Get(target.IsMail ? "Link_MailTitle" : "Link_WebTitle"), Loc.F(target.IsMail ? "Link_MailText" : "Link_WebText", target.Address, target.Host), [Loc.Get(target.IsMail ? "Link_MailGo" : "Link_WebGo")]);
@@ -156,7 +164,7 @@ public sealed partial class WorkbookViewModel
         }
         if (!gone)
         {
-            if (Panel is PicturesPanel or ChartPanel or SlicerPanel)
+            if (Panel is PicturesPanel or ChartPanel or SlicerPanel or ShapePanel)
             {
                 Panel.Commit();
             }
@@ -181,7 +189,8 @@ public sealed partial class WorkbookViewModel
 
     internal void PlacePicture(PictureInfo picture, Rect to, bool resized)
     {
-        if (Do(() => Editor.PlaceDrawing(Sheet, picture.Drawing, SheetView.Grid.Room.PlaceOf(to), resized)))
+        var place = SheetView.Grid.Room.PlaceOf(to);
+        if (Do(() => Editor.PlaceDrawing(Sheet, picture.Drawing, place, resized)))
         {
             _view?.Grid.RedrawOverlay();
         }
@@ -204,6 +213,12 @@ public sealed partial class WorkbookViewModel
 
     private void SizePicture(double by)
     {
+        if (ChosenPicture is { Shape.Part.IsLine: true } line && SheetView.Grid.Room.RectOf(line.Drawing) is var l && Math.Max(l.Width, l.Height) * by is >= 8 and <= 10_000)
+        {
+            // A line may have no height at all.
+            PlacePicture(line, l with { Width = l.Width * by, Height = l.Height * by }, true);
+            return;
+        }
         if (ChosenPicture is { } p && SheetView.Grid.Room.RectOf(p.Drawing) is { Width: > 0, Height: > 0 } r && r.Width * by is >= 8 and <= 10_000 && r.Height * by is >= 8 and <= 10_000)
         {
             PlacePicture(p, r with { Width = r.Width * by, Height = r.Height * by }, true);
@@ -264,14 +279,17 @@ public sealed partial class WorkbookViewModel
     {
         if (picture.Chart is not null)
         {
-            if (cut)
+            if (FinishTyping())
             {
-                // Only its picture could be pasted again: the chart itself would be lost.
-                Shell.ShowToast(Loc.Get("Chart_NoCut"));
+                CopyChart(ChosenPicture is { Chart: not null } now ? now : picture, cut);
             }
-            else if (FinishTyping())
+            return;
+        }
+        if (picture.IsShape)
+        {
+            if (FinishTyping())
             {
-                CopyChart(ChosenPicture is { Chart: not null } now ? now : picture);
+                CopyShape(ChosenPicture is { IsShape: true } shape ? shape : picture, cut);
             }
             return;
         }
@@ -313,14 +331,13 @@ public sealed partial class WorkbookViewModel
 
     // ---- What came from another program ----
 
-    /// <summary>Pastes a table with its formats, a plain text or a picture; null when there is nothing of the kind.</summary>
-    private Area? PasteForeign(PasteWhat what)
+    /// <summary>Pastes a table with its formats, or a plain text; null when there is neither.</summary>
+    private Area? PasteForeign(byte[]? html, string? text)
     {
-        var clipboard = Shell.Host.Clipboard;
-        if (what == PasteWhat.All && clipboard.GetHtml() is { } html && Common.Files.ClipboardHtml.Read(html) is { } page && HtmlTable.Read(page) is { } table)
+        if (html is not null && Common.Files.ClipboardHtml.Read(html) is { } page && HtmlTable.Read(page) is { } table)
         {
             return Editor.PasteTable(Sheet, Place.Area.TopLeft, table);
         }
-        return clipboard.GetText() is { Length: > 0 } text ? Editor.PasteText(Sheet, Place.Area.TopLeft, text) : null;
+        return text is { Length: > 0 } ? Editor.PasteText(Sheet, Place.Area.TopLeft, text) : null;
     }
 }

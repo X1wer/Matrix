@@ -121,7 +121,8 @@ public sealed partial class VbaRunner
         }
         (Editor, _program, _layout, _limits) = (editor, program, layout, limits ?? new MacroLimits());
         _guard = MakeGuard();
-        Convert = new VbaConvert(Book.Culture);
+        Convert = new VbaConvert(Book.Culture, () => Book.Now());
+        Formats = new VbaCellFormats(Book.Culture);
         _active = _first = sheet;
         _selections[sheet] = (new VbaRange(this, sheet, selection), new VbaRange(this, sheet, [active is { } at ? Area.Of(at.Row, at.Col) : Area.Of(selection[0].Row1, selection[0].Col1)]));
         Err = new VbaErr();
@@ -142,6 +143,8 @@ public sealed partial class VbaRunner
     public Workbook Book => Editor.Book;
 
     internal VbaConvert Convert { get; }
+
+    internal VbaCellFormats Formats { get; }
 
     internal VbaErr Err { get; }
 
@@ -244,6 +247,14 @@ public sealed partial class VbaRunner
                         throw;
                     }
                 }
+                catch (EditRefusedException e) when (e.IsOfProtection)
+                {
+                    // A macro may expect this. When it does not, the words of the refusal say more than a number.
+                    if (!Catch(new VbaError(1004)))
+                    {
+                        throw;
+                    }
+                }
             }
             Refresh();
         }
@@ -309,7 +320,7 @@ public sealed partial class VbaRunner
         return false;
     }
 
-    private bool IsHungarian => Book.Culture.TwoLetterISOLanguageName == "hu";
+    internal bool IsHungarian => Book.Culture.TwoLetterISOLanguageName == "hu";
 
     /// <summary>Runs all of it at once; the answers come from the function given.</summary>
     /// <param name="answer">Answers a question.</param>
@@ -551,6 +562,18 @@ public sealed partial class VbaRunner
                     (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                     continue;
                 }
+                if (IsBehindCells())
+                {
+                    // Before the next statement the controls that show cells are told what the last one has changed.
+                    frame.At--;
+                    Perform(Following());
+                    if (!Ready())
+                    {
+                        return true;
+                    }
+                    (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
+                    continue;
+                }
                 _guard.NextStep();
                 if (++_steps > _limits.Steps)
                 {
@@ -559,10 +582,6 @@ public sealed partial class VbaRunner
                 if (Book.History.GroupSize > _limits.Changes)
                 {
                     throw new MacroRefusedException("macro.stop.changes", _limits.Changes);
-                }
-                if (_ending is not null)
-                {
-                    CheckEnding(code[frame.At]);
                 }
                 continue;
             }
@@ -719,8 +738,8 @@ public sealed partial class VbaRunner
                     Push(Convert.Compare((VbaOperator)now.Data!, x, y, now.A == 1, now.B == 1, frame.Routine.ComparesText));
                     break;
                 case VbaOp.Like:
-                    var pattern = Text(Pop());
-                    Push(Convert.Like(Text(Pop()), pattern, frame.Routine.ComparesText));
+                    var (pattern, tried) = (Plain(Pop()), Plain(Pop()));
+                    Push((pattern is VbaNull || tried is VbaNull) && pattern is not VbaErrorValue && tried is not VbaErrorValue ? VbaNull.Value : Convert.Like(Convert.ToText(tried), Convert.ToText(pattern), frame.Routine.ComparesText));
                     break;
                 case VbaOp.Is:
                     var second = Thing(Pop());
@@ -755,7 +774,7 @@ public sealed partial class VbaRunner
                     break;
                 case VbaOp.Case:
                     var how = ((VbaOperator Op, bool Held, bool First, bool Second))now.Data!;
-                    if (Convert.Compare(how.Op, frame.Slots[now.B].Value, Plain(Pop()), how.Held, how.First, frame.Routine.ComparesText) is true)
+                    if (Convert.Compare(how.Op, frame.Slots[now.B].Value, Plain(Pop()), how.Held && frame.Slots[now.B].Value is not string, how.First, frame.Routine.ComparesText) is true)
                     {
                         frame.At = now.A;
                     }
@@ -765,10 +784,15 @@ public sealed partial class VbaRunner
                     var to = Plain(Pop());
                     var from = Plain(Pop());
                     var value = frame.Slots[now.B].Value;
+                    held &= value is not string;
                     if (Convert.Compare(VbaOperator.Ge, value, from, held, low, frame.Routine.ComparesText) is true && Convert.Compare(VbaOperator.Le, value, to, held, high, frame.Routine.ComparesText) is true)
                     {
                         frame.At = now.A;
                     }
+                    break;
+                case VbaOp.ForKind:
+                    // Without a type of its own the counter gets that of the largest of the three: "For v = 1 To 2.5".
+                    Push(Convert.Widest(Pop(), frame.Slots[now.A].Value, frame.Slots[now.B].Value));
                     break;
                 case VbaOp.ForTest:
                     if (IsPast(Box(frame, ((int, int))now.Data!).Value, frame.Slots[now.B].Value, frame.Slots[now.B + 1].Value))
@@ -783,6 +807,14 @@ public sealed partial class VbaRunner
                     {
                         // Somebody has jumped into the loop from outside.
                         throw new VbaError(92);
+                    }
+                    if (counter.Type == VbaType.Single)
+                    {
+                        // Whether it is over is seen from the sum before it becomes a Single: "For s = 0.1 To 0.5 Step 0.1" ends before 0.5.
+                        var sum = Convert.ToDouble(counter.Value) + Convert.ToDouble(frame.Slots[now.B].Value);
+                        counter.Value = Convert.To(sum, VbaType.Single);
+                        frame.At = IsPast(sum, Convert.ToDouble(frame.Slots[code[now.A].B].Value), frame.Slots[now.B].Value) ? code[now.A].A : now.A;
+                        break;
                     }
                     counter.Value = Convert.To(Convert.Calculate(VbaOperator.Add, counter.Value, frame.Slots[now.B].Value, strict), counter.Type);
                     frame.At = now.A;
@@ -817,10 +849,8 @@ public sealed partial class VbaRunner
                     }
                     else
                     {
-                        if (item.Type == VbaType.Object)
-                        {
-                            item.Value = VbaObject.Nothing;
-                        }
+                        // Nothing of the last one stays.
+                        item.Value = item.Type == VbaType.Object ? VbaObject.Nothing : null;
                         frame.At = now.A;
                     }
                     break;
@@ -869,6 +899,7 @@ public sealed partial class VbaRunner
                     _isDone = true;
                     return true;
                 case VbaOp.Yield:
+                    TakesTurn();
                     if (_open.Count > 0 && _paused.ElapsedMilliseconds >= 30)
                     {
                         IsPausing = HasPaused = true;
@@ -1206,7 +1237,12 @@ public sealed partial class VbaRunner
             bounds[i] = (Int(sizes[i * 2]), Int(sizes[i * 2 + 1]));
             if (bounds[i].High < bounds[i].Low)
             {
-                throw new VbaError(9);
+                if (!keep && box is { IsArray: false, Type: VbaType.Variant })
+                {
+                    Dropped(box.Value);
+                    box.Value = null;
+                }
+                throw new VbaError(bounds[i].High == bounds[i].Low - 1 ? 9 : 7);
             }
         }
         var old = box.Value as VbaArray;

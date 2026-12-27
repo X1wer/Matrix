@@ -83,7 +83,7 @@ public sealed partial class Editor
     /// <summary>Takes a recording out of the workbook, with its buttons.</summary>
     public void DeleteRecording(string id, Sheet sheet) => Do("undo.deleteRecording", sheet, Area.Of(0, 0), () =>
     {
-        foreach (var s in Book.Sheets.Where(s => s is { IsWorksheet: true, IsProtected: false }))
+        foreach (var s in Book.Sheets.Where(s => s.IsWorksheet && !IsGuarded(s)))
         {
             while (Drawing.Of(s).FirstOrDefault(d => d.Button?.Id == id) is { } button)
             {
@@ -118,7 +118,7 @@ public sealed partial class Editor
     /// <summary>Changes the buttons of a recording on every sheet.</summary>
     private void EachButton(OoxmlPackage package, string id, Action<Sheet, XElement, Drawing> change)
     {
-        foreach (var sheet in Book.Sheets.Where(s => s is { IsWorksheet: true, IsProtected: false }))
+        foreach (var sheet in Book.Sheets.Where(s => s.IsWorksheet && !IsGuarded(s)))
         {
             var buttons = Drawing.Of(sheet).Where(d => d.Button?.Id == id).ToList();
             if (buttons.Count > 0 && DrawingPart(sheet, package) is { } part && package.Xml(part) is { } root)

@@ -31,7 +31,10 @@ public sealed partial class SheetGrid
         _cardTimer.Tick += (_, _) =>
         {
             _cardTimer.Stop();
-            ShowCard();
+            if (_vm is { Shell.IsBusy: false })
+            {
+                ShowCard();
+            }
         };
     }
 
@@ -174,7 +177,9 @@ public sealed partial class SheetGrid
     public TextMaker Texts => Painter.Texts;
 
     /// <summary>Places of drawings at normal size.</summary>
-    public DrawingRoom Room => new(new Metrics(Sheet, 1, 1, Painter.Texts));
+    public DrawingRoom Room => RoomOf(Sheet);
+
+    internal DrawingRoom RoomOf(Sheet sheet) => new(new Metrics(sheet, 1, 1, Painter.Texts));
 
     /// <summary>What lies on top at a point of the window.</summary>
     private (PictureInfo Picture, Rect Rect)? PictureAt(Point p)
@@ -189,7 +194,8 @@ public sealed partial class SheetGrid
             for (var i = pictures.Count - 1; i >= 0; i--)
             {
                 var r = _drawer.PictureRect(pictures[i].Drawing, pane);
-                if (r.Contains(p))
+                // Beside a line, and inside a shape nothing fills, the cells below are meant.
+                if (pictures[i] is { Shape: { } shape, Drawing.Button: null } ? Painter.Shapes.Hits(shape, r, p, Place.Zoom) : r.Contains(p))
                 {
                     return (pictures[i], r);
                 }
@@ -204,7 +210,8 @@ public sealed partial class SheetGrid
         foreach (var pane in Panes())
         {
             var r = _drawer.PictureRect(picture.Drawing, pane);
-            if (Rect.Intersect(r, pane.Clip) is { Width: > 0.5, Height: > 0.5 })
+            // A line may have no height at all, and still be seen.
+            if (Rect.Intersect(picture.Shape is null ? r : Rect.Inflate(r, 1, 1), pane.Clip) is { Width: > 0.5, Height: > 0.5 })
             {
                 return r;
             }
@@ -221,6 +228,12 @@ public sealed partial class SheetGrid
         {
             return -1;
         }
+        if (LineEnds(chosen, r) is var (begin, end))
+        {
+            // A line has two ends: 0 is its beginning, 2 its end. The end first, should they lie together.
+            bool Near(Point c) => Math.Abs(p.X - c.X) <= HandleSize && Math.Abs(p.Y - c.Y) <= HandleSize;
+            return !chosen.Drawing.CanChange ? -1 : Near(end) ? 2 : Near(begin) ? 0 : -1;
+        }
         // The lower right one first: a very small picture has to be able to grow.
         foreach (var i in (int[])[2, 1, 3, 0])
         {
@@ -231,6 +244,30 @@ public sealed partial class SheetGrid
             }
         }
         return -1;
+    }
+
+    /// <summary>Where a line begins and where it ends; null for everything that is not a line, or lies turned.</summary>
+    private static (Point Begin, Point End)? LineEnds(PictureInfo picture, Rect r) => picture is { IsShape: true, Turn: 0, Shape.Part.IsLine: true, Flips: var (x, y) }
+        ? (new Point(x ? r.Right : r.Left, y ? r.Bottom : r.Top), new Point(x ? r.Left : r.Right, y ? r.Top : r.Bottom)) : null;
+
+    /// <summary>Where the ends of the chosen line are while one of them is dragged.</summary>
+    private (Point Begin, Point End)? _lineTarget;
+
+    private void DragLineEnd(Point p, Point begin, Point end)
+    {
+        var still = _corner == 2 ? begin : end;
+        p += (_corner == 2 ? end : begin) - _grabbed;
+        // Nearly straight is meant to be straight.
+        if (Math.Abs(p.Y - still.Y) < 7 && Math.Abs(p.X - still.X) > 14)
+        {
+            p.Y = still.Y;
+        }
+        else if (Math.Abs(p.X - still.X) < 7 && Math.Abs(p.Y - still.Y) > 14)
+        {
+            p.X = still.X;
+        }
+        _lineTarget = _corner == 2 ? (begin, p) : (p, end);
+        RedrawOverlay();
     }
 
     /// <summary>A press on a drawing chooses it; false when there is none at that point.</summary>
@@ -285,6 +322,10 @@ public sealed partial class SheetGrid
         {
             _vm.SlicerCommand.Execute(null);
         }
+        else if (clicks == 2 && hit.Picture.IsShape)
+        {
+            _vm.ShapeCommand.Execute(null);
+        }
         else if (clicks == 2)
         {
             _vm.PicturesCommand.Execute(null);
@@ -337,6 +378,11 @@ public sealed partial class SheetGrid
     private void DragPicture(Point p, bool size)
     {
         var r = _pictureStart;
+        if (size && LineEnds(_vm!.ChosenPicture!, r) is var (begin, end))
+        {
+            DragLineEnd(p, begin, end);
+            return;
+        }
         if (!size)
         {
             r.Offset(p.X - _grabbed.X, p.Y - _grabbed.Y);
@@ -346,7 +392,7 @@ public sealed partial class SheetGrid
             // The opposite corner stays where it is, and a picture keeps its shape.
             var still = CornerOf(r, (_corner + 2) % 4);
             var (dx, dy) = (Math.Abs(p.X + (CornerOf(r, _corner).X - _grabbed.X) - still.X), Math.Abs(p.Y + (CornerOf(r, _corner).Y - _grabbed.Y) - still.Y));
-            if (_vm!.ChosenPicture is { Kind: Files.DrawingKind.Picture } && r is { Width: > 1, Height: > 1 })
+            if ((_vm!.ChosenPicture is { Kind: Files.DrawingKind.Picture } || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && r is { Width: > 1, Height: > 1 })
             {
                 var by = Math.Max(dx / r.Width, dy / r.Height);
                 (dx, dy) = (r.Width * by, r.Height * by);
@@ -360,6 +406,18 @@ public sealed partial class SheetGrid
 
     private void DropPicture(bool size)
     {
+        if (_lineTarget is var (begin, end) && _vm!.ChosenPicture is { } line)
+        {
+            _lineTarget = null;
+            var corner = Room.RectOf(line.Drawing).TopLeft;
+            Point To(Point x) => corner + ((x - _pictureStart.TopLeft) / Place.Zoom) is var at ? new Point(Math.Max(0, at.X), Math.Max(0, at.Y)) : default;
+            if ((begin - end).Length > 4)
+            {
+                _vm.MoveLineEnd(line, To(begin), To(end));
+            }
+            RedrawOverlay();
+            return;
+        }
         if (_pictureTarget is not { } to || _vm!.ChosenPicture is not { } chosen)
         {
             return;
@@ -379,6 +437,18 @@ public sealed partial class SheetGrid
         }
         var accent = Appearance.Brush("MxAccentBrush");
         var r = _pictureTarget ?? _drawer.PictureRect(chosen.Drawing, p);
+        if ((_lineTarget ?? LineEnds(chosen, r)) is var (begin, end))
+        {
+            if (_lineTarget is not null || _pictureTarget is not null)
+            {
+                dc.DrawLine(new Pen(accent, 3), begin, end);
+            }
+            foreach (var c in chosen.Drawing.CanChange ? new[] { begin, end } : [])
+            {
+                dc.DrawEllipse(accent, new Pen(Appearance.Brush("MxSheetBrush"), 2), c, HandleSize / 2, HandleSize / 2);
+            }
+            return;
+        }
         dc.DrawRectangle(null, new Pen(accent, 3), r);
         if (!chosen.Drawing.CanChange)
         {
@@ -393,16 +463,17 @@ public sealed partial class SheetGrid
     }
 
     /// <summary>A key while a drawing is chosen; false when it is not for the drawing.</summary>
-    private bool PressOnPicture(Key key, bool ctrl, bool shift)
+    private bool PressOnPicture(Key key, bool ctrl, bool shift, bool alt = false)
     {
-        if (_vm!.ChosenPicture is not { } chosen)
+        if (_vm!.ChosenPicture is not { } chosen || alt && key is not (Key.Left or Key.Right))
         {
             return false;
         }
         double step = ctrl ? 1 : 10;
         switch (key)
         {
-            case Key.Left or Key.Right or Key.Up or Key.Down:
+            case Key.Left or Key.Right when alt && chosen.CanTurn: _vm.TurnCommand.Execute(key == Key.Left ? -15.0 : 15.0); return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down when !alt:
                 _vm.MovePicture(key == Key.Left ? -step : key == Key.Right ? step : 0, key == Key.Up ? -step : key == Key.Down ? step : 0);
                 return true;
             case Key.Delete or Key.Back: _vm.DeletePictureCommand.Execute(null); return true;
@@ -411,6 +482,7 @@ public sealed partial class SheetGrid
             case Key.Enter or Key.F2 or Key.Space when chosen.Slicer is not null: _vm.SlicerCommand.Execute(null); return true;
             case Key.Enter when chosen.Chart is not null: _vm.EnlargeCommand.Execute(null); return true;
             case Key.F2 when chosen.Chart is not null: _vm.EditChartCommand.Execute(null); return true;
+            case Key.Enter or Key.F2 when chosen.IsShape: _vm.ShapeCommand.Execute(null); return true;
             case Key.Enter or Key.F2: _vm.PicturesCommand.Execute(null); return true;
             case Key.Add or Key.OemPlus: _vm.SizePictureCommand.Execute(1); return true;
             case Key.Subtract or Key.OemMinus: _vm.SizePictureCommand.Execute(-1); return true;

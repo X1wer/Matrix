@@ -70,7 +70,7 @@ public partial class HelpTests
 
     /// <summary>What has been changed in one language has been changed in the other.</summary>
     [Theory]
-    [InlineData("MANUAL", 28)]
+    [InlineData("MANUAL", 33)]
     [InlineData("PRIVACY", 1)]
     [InlineData("DISCLAIMER", 1)]
     public void BothLanguagesHaveTheSameParts(string name, int chapters)
@@ -83,7 +83,7 @@ public partial class HelpTests
             Assert.True(a.Blocks.Select(x => (x.Kind, x.Level, x.Mark, x.Cells.Count)).SequenceEqual(b.Blocks.Select(x => (x.Kind, x.Level, x.Mark, x.Cells.Count))), $"{a.Title} – {b.Title}");
         }
         // The keys are the same, but for the names of the keys.
-        static IEnumerable<string> Keys(IReadOnlyList<HelpChapter> all) => all.Where(c => c.Title is "Billentyűk" or "Keys").SelectMany(c => c.Blocks).Where(b => b.Kind == HelpKind.Row).Select(b => string.Concat(b.Cells[0].Select(r => r.Text)).Replace("nyíl", "arrow").Replace("szóköz", "Space"));
+        static IEnumerable<string> Keys(IReadOnlyList<HelpChapter> all) => all.Where(c => c.Title is "Billentyűk" or "Keys").SelectMany(c => c.Blocks).Where(b => b.Kind == HelpKind.Row).Select(b => string.Concat(b.Cells[0].Select(r => r.Text)).Replace("nyíl", "arrow").Replace("szóköz", "Space", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(Keys(hu), Keys(en));
     }
 
@@ -104,13 +104,15 @@ public partial class HelpTests
     public void TheNamesOfTheButtonsAreRight(string language)
     {
         string[] own = language == "hu"
-            ? ["Mennyi", "Vevő", "Microsoft Print to PDF", "Csak a kijelölést", "legyen piros, ami 10 000 fölött van", "mutasd azokat, ahol a város Pécs, és az összeg legalább 1000"]
-            : ["Price", "Customer", "Microsoft Print to PDF", "Only the selection", "make red what is over 10,000", "show those where the town is Leeds and the amount is at least 1000"];
+            ? ["Mennyi", "Vevő", "Az egész munkafüzetet", "Csak a kijelölést", "legyen piros, ami 10 000 fölött van", "mutasd azokat, ahol a város Pécs, és az összeg legalább 1000"]
+            : ["Price", "Customer", "The whole workbook", "Only the selection", "make red what is over 10,000", "show those where the town is Leeds and the amount is at least 1000"];
         var labels = Labels(language);
         var named = new[] { "MANUAL", "DISCLAIMER" }.SelectMany(n => Quoted().Matches(Source(n, language))).Select(m => m.Groups[1].Value).Distinct().ToList();
         Assert.True(named.Count > 45);
-        Assert.DoesNotContain(named, n => !labels.Contains(n) && !own.Contains(n));
+        var styles = Sheets.Model.BuiltInCellStyles.All.Select(s => language == "hu" ? s.Hungarian : s.English).ToHashSet();
+        Assert.DoesNotContain(named, n => !labels.Contains(n) && !own.Contains(n) && !styles.Contains(n));
         // These two are a part of what the program writes there.
+        Assert.Contains(labels, l => l.StartsWith(own[2], StringComparison.Ordinal));
         Assert.Contains(labels, l => l.StartsWith(own[3], StringComparison.Ordinal));
     }
 

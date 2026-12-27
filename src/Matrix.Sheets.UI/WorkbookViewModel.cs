@@ -13,6 +13,7 @@ using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 using Matrix.Sheets.UI.Grid;
 using Matrix.Sheets.UI.Panels;
 using Drawing = Matrix.Sheets.Files.Drawing;
@@ -26,8 +27,14 @@ public sealed record PictureInfo(Drawing Drawing, ImageSource? Image, ChartInfo?
     /// <summary>The slicer or the timeline whose window it is.</summary>
     public SlicerView? Slicer { get; init; }
 
+    /// <summary>The shape, or the diagram of shapes, that can be drawn.</summary>
+    public ShapeInfo? Shape { get; init; }
+
     /// <summary>It starts something when it is pressed: a recording of this program, or a macro of Excel.</summary>
     public bool IsButton => Drawing.Button is not null || Drawing.Macro is not null;
+
+    /// <summary>The shape has a filling or an edge. One with a macro and nothing but words on the bare sheet is drawn as a button: nobody would know that it can be pressed.</summary>
+    public bool IsSeen => Shape is { } s && s.Part.In(new ShapeBox(0, 0, 100, 100)).Any(p => p.Part.Fill is not null || p.Part.Line is not null);
 
     /// <summary>What stands on it, when it is drawn as a button.</summary>
     public string ButtonText => Drawing.Button is { } b ? b.Text : Drawing.MacroText.Length > 0 ? Drawing.MacroText : Name;
@@ -36,19 +43,30 @@ public sealed record PictureInfo(Drawing Drawing, ImageSource? Image, ChartInfo?
 
     public DrawingKind Kind => Drawing.Kind;
 
+    /// <summary>A shape, a line or a group whose looks can be changed here.</summary>
+    public bool IsShape => Kind == DrawingKind.Shape && Drawing is { CanChange: true, Button: null } && Shape is not null;
+
+    /// <summary>It can have words of its own.</summary>
+    public bool HasWords => IsShape && Shape!.Part is { Children: null, IsLine: false };
+
+    /// <summary>How far it is turned, in degrees.</summary>
+    public double Turn => Shape?.Part.Turn is { } t ? ((t % 360) + 360) % 360 : 0;
+
+    public (bool X, bool Y) Flips => Shape is { } s ? (s.Part.FlipX, s.Part.FlipY) : (false, false);
+
+    public bool CanTurn => Drawing.CanChange && Drawing.Button is null && (IsShape || Kind == DrawingKind.Picture);
+
     /// <summary>What it is called in lists: a chart by its title, which says more than "Chart 3".</summary>
-    public string Label => Chart?.Name is { Length: > 0 } title ? title : Slicer is not null ? Slicer.Slicer.Caption : IsButton && ButtonText.Length > 0 ? ButtonText : Name.Length > 0 ? Name : KindText;
+    public string Label => Chart?.Name is { Length: > 0 } title ? title : Slicer is not null ? Slicer.Slicer.Caption : IsButton && ButtonText.Length > 0 ? ButtonText : Kind == DrawingKind.Shape && Shape?.Words is { Length: > 0 } words ? words.Length > 60 ? words[..60] + "…" : words : Name.Length > 0 ? Name : KindText;
 
     /// <summary>"Picture", "chart"…</summary>
-    public string KindText => Loc.Get("Grid_Kind_" + (IsButton ? "Button" : Slicer is { Slicer.IsTimeline: true } ? "Timeline" : Kind.ToString()));
+    public string KindText => Loc.Get("Grid_Kind_" + (IsButton ? "Button" : IsShape && Shape!.Part.IsLine ? "Line" : IsShape && Shape!.Part.Children is not null ? "Group" : Slicer is { Slicer.IsTimeline: true } ? "Timeline" : Kind.ToString()));
 }
 
 /// <summary>A tab at the bottom of the window.</summary>
-public sealed record SheetTab(Sheet Sheet, bool IsCurrent, Brush? Color)
+public sealed record SheetTab(Sheet Sheet, bool IsCurrent, Brush? Color, bool IsLocked)
 {
     public string Name => Sheet.Name;
-
-    public bool IsLocked => Sheet.IsProtected;
 }
 
 /// <summary>An open workbook: where the user is in it, and everything the buttons and keys do.</summary>
@@ -68,6 +86,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     public WorkbookViewModel(ShellViewModel shell, SheetsModule module, Workbook book, string? path)
     {
         Shell = shell;
+        RelayCommand.MadeFor(shell);
         SheetsModule = module;
         Book = book;
         Editor = new Editor(book);
@@ -78,18 +97,30 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         MakeCommands();
         MakeListCommands();
         MakePivotCommands();
+        MakeLookCommands();
         MakeSlicerCommands();
-        Editor.Layout = new ScreenLayout(() => SheetView.Grid.Texts);
+        Editor.Layout = new ScreenLayout(() => ShellViewModel.IsAside ? _texts! : SheetView.Grid.Texts);
         MakeMacroCommands();
         book.Changed += OnBookChanged;
         Loc.Instance.PropertyChanged += OnLanguage;
         _sumTimer.Tick += (_, _) =>
         {
+            if (Shell.IsBusy)
+            {
+                // It ticks again.
+                return;
+            }
             _sumTimer.Stop();
-            Sums = SumsOfSelection();
+            SumUp();
         };
+        book.History.Changing += EndSum;
         _panelTimer.Tick += (_, _) =>
         {
+            if (Shell.IsBusy || !MayGoAside && Book.IsLarge)
+            {
+                // A panel may have to look through the whole list again; that can wait.
+                return;
+            }
             _panelTimer.Stop();
             Panel?.ContentChanged();
             CheckPivots();
@@ -192,8 +223,8 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     private void RefreshTabs()
     {
-        var now = Book.Sheets.Where(s => s.State == SheetState.Visible || s == _sheet).Select(s => new SheetTab(s, s == _sheet, Book.Styles.Colors.Read(s.TabColor) is { } c ? new SolidColorBrush(CellPainter.ToColor(c)) : null)).ToList();
-        if (Tabs.Count == now.Count && Tabs.Zip(now).All(x => x.First.Sheet == x.Second.Sheet && x.First.IsCurrent == x.Second.IsCurrent && _tabNames.GetValueOrDefault(x.First.Sheet) == x.Second.Name && x.First.Color?.ToString() == x.Second.Color?.ToString()))
+        var now = Book.Sheets.Where(s => s.State == SheetState.Visible || s == _sheet).Select(s => new SheetTab(s, s == _sheet, Book.Styles.Colors.Read(s.TabColor) is { } c ? new SolidColorBrush(CellPainter.ToColor(c)) : null, s.IsProtected)).ToList();
+        if (Tabs.Count == now.Count && Tabs.Zip(now).All(x => x.First.Sheet == x.Second.Sheet && x.First.IsCurrent == x.Second.IsCurrent && x.First.IsLocked == x.Second.IsLocked && _tabNames.GetValueOrDefault(x.First.Sheet) == x.Second.Name && x.First.Color?.ToString() == x.Second.Color?.ToString()))
         {
             return;
         }
@@ -215,7 +246,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     private void OnBookChanged()
     {
-        if (_isPlaying)
+        if (_isPlaying || ShellViewModel.IsAside)
         {
             _changedMeanwhile = true;
             return;
@@ -231,9 +262,16 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             Show(Book.Sheets.Skip(i).Concat(Book.Sheets.Take(i).Reverse()).FirstOrDefault(s => s.State == SheetState.Visible) ?? Book.Sheets[0]);
         }
         _lastIndex = Book.Sheets.IndexOf(_sheet);
-        if (_copied is { } clip && (clip.Sheet.Book != Book || !Book.Sheets.Contains(clip.Sheet) || !_keepCopy))
+        // A step that was called off, or refused half way, has been taken back: then nothing has changed, and what was cut is still waiting.
+        var isOther = Book.History.Position != _shownPosition;
+        _shownPosition = Book.History.Position;
+        if (_copied is { } clip && (clip.Sheet.Book != Book || !Book.Sheets.Contains(clip.Sheet) || isOther && !_keepCopy))
         {
             ForgetCopy();
+        }
+        if (isOther)
+        {
+            FollowShared();
         }
         if (_chosen is not null && ChosenPicture is null)
         {
@@ -252,6 +290,9 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     }
 
     private int _lastIndex;
+
+    /// <summary>The state of the workbook that was shown last.</summary>
+    private long _shownPosition;
 
     private void OnPlaceChanged()
     {
@@ -273,6 +314,11 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     {
         if (e.PropertyName != "Item[]")
         {
+            return;
+        }
+        if (Shell.IsAway)
+        {
+            Shell.WhenBack(() => OnLanguage(sender, e));
             return;
         }
         Book.Culture = Loc.Instance.Texts.Culture;
@@ -348,11 +394,15 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     /// <summary>A cell in words: where it is, what it shows, and what else there is to know about it.</summary>
     public string SpokenCell(int row, int col)
     {
-        var shown = ShownIn(row, col);
+        var shown = _sheet.BoxAt(row, col) is { } ticked ? Loc.Get(ticked ? "Cell_BoxOn" : "Cell_BoxOff") : ShownIn(row, col);
         var text = $"{A1.Cell(row, col)}: {(shown.Length > 0 ? shown : Loc.Get("Cell_Empty"))}";
         if (_sheet.Cells.Get(row, col)?.Formula is not null)
         {
-            text += ", " + Loc.F("Cell_Formula", Editor.EditText(_sheet, row, col));
+            text += ", " + (Editor.IsFormulaHidden(_sheet, row, col) ? Loc.Get("Cell_FormulaHidden") : Loc.F("Cell_Formula", Editor.EditText(_sheet, row, col)));
+        }
+        if (SpokenSpark(row, col) is { Length: > 0 } spark)
+        {
+            text += ", " + spark;
         }
         if (Matrix.Sheets.Editing.Editor.FilterAt(_sheet, row, col) is not null)
         {
@@ -466,26 +516,86 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         private set => Set(ref _sums, value);
     }
 
-    private string SumsOfSelection()
+    /// <summary>So many cells are added up before anybody could notice.</summary>
+    private const long SummedAtOnce = 200_000;
+
+    /// <summary>A sum of millions of cells that is being worked out on the side.</summary>
+    private sealed class SumWork
     {
+        public readonly CancellationTokenSource Stop = new();
+        public Task<string> All = Task.FromResult("");
+    }
+
+    private SumWork? _summing;
+
+    /// <summary>Adds up what is selected. A large selection is gone through on the side, while the user goes on looking around; whatever changes the workbook ends that first.</summary>
+    private void SumUp()
+    {
+        EndSum();
         if (!IsWorksheet || Place.Areas.Count == 1 && Place.Area.IsSingle)
         {
-            return "";
+            Sums = "";
+            return;
         }
+        var (sheet, used) = (_sheet, _sheet.UsedArea);
+        List<Area> areas = [.. Place.Areas];
+        if (areas.Sum(a => a.Intersect(used)?.Count ?? 0) <= SummedAtOnce)
+        {
+            Sums = SumsOf(sheet, areas, default);
+            return;
+        }
+        // The old one would be taken for the new one.
+        Sums = "";
+        var work = new SumWork();
+        work.All = Task.Run(() => SumsOf(sheet, areas, work.Stop.Token));
+        _summing = work;
+        ShellHost.Watch(TakeSumAsync(work));
+    }
+
+    private async Task TakeSumAsync(SumWork work)
+    {
+        try
+        {
+            var sums = await work.All;
+            if (_summing == work)
+            {
+                _summing = null;
+                Sums = sums;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Something else is selected, or about to change.
+        }
+    }
+
+    /// <summary>Nobody reads the workbook for a sum any more when this returns. It is called on whichever thread is about to change it.</summary>
+    private void EndSum()
+    {
+        if (Interlocked.Exchange(ref _summing, null) is { } work)
+        {
+            work.Stop.Cancel();
+            Task.WaitAny(work.All);
+        }
+    }
+
+    private string SumsOf(Sheet sheet, IReadOnlyList<Area> areas, CancellationToken stop)
+    {
         double sum = 0;
         long numbers = 0, filled = 0;
-        var seen = Place.Areas.Count > 1 ? new HashSet<long>() : null;
+        var seen = areas.Count > 1 ? new HashSet<long>() : null;
         string? format = null;
-        foreach (var a in Place.Areas)
+        foreach (var a in areas)
         {
             var hiddenRow = -1;
             var hidden = false;
-            foreach (var (row, col, v) in Book.Calculator.ValuesIn(_sheet, a))
+            foreach (var (row, col, v) in Book.Calculator.ValuesIn(sheet, a))
             {
                 if (row != hiddenRow)
                 {
                     hiddenRow = row;
-                    hidden = _sheet.Cells.Props(row).Hidden;
+                    hidden = sheet.Cells.Props(row).Hidden;
+                    stop.ThrowIfCancellationRequested();
                 }
                 if (hidden || v.IsEmpty || seen?.Add(((long)row << 14) | (uint)col) == false)
                 {
@@ -496,7 +606,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
                 {
                     sum += v.Number;
                     numbers++;
-                    format ??= Book.Styles[_sheet.StyleAt(row, col)].Format;
+                    format ??= Book.Styles[sheet.StyleAt(row, col)].Format;
                 }
             }
         }
@@ -543,7 +653,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     {
         if (_text is { IsNew: false } && CanReadAgain)
         {
-            return Loc.Get("Import_Opened");
+            return TextNotice();
         }
         // Excel leaves an empty project behind where there were macros once.
         var kept = Book.Notices.Where(n => n is not ("strict" or "signature") && (n != "macros" || HasVba)).Select(n => Loc.Get("Notice_" + n)).Distinct().ToList();
@@ -554,7 +664,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         }
         if (Book.IsOld)
         {
-            parts.Add(Loc.Get(Book.IsBinary ? "Notice_Binary" : "Notice_Old"));
+            parts.Add(SourceNotice());
             if (Book.Lost.Count > 0)
             {
                 parts.Add(Loc.F("Notice_OldLost", LostText()));
@@ -579,12 +689,36 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         return parts.Count == 0 ? null : string.Join(" ", parts);
     }
 
+    /// <summary>What kind of file it was, and that it stays as it is.</summary>
+    private string SourceNotice() => Loc.Get("Notice_" + (Book.Source is BookSource.Web or BookSource.Text && !IsNamedSo ? Book.Source + "Named" : Book.Source.ToString()));
+
+    /// <summary>The file is called what it is: a web page .htm, a text .txt.</summary>
+    private bool IsNamedSo => OpenedFrom is null || (Book.Source == BookSource.Text ? SheetsModule.IsText(OpenedFrom) : Path.GetExtension(OpenedFrom).ToLowerInvariant() is ".htm" or ".html" or ".mht" or ".mhtml");
+
+    /// <summary>The same for what can be read in another way: a text file, or the table of a web page.</summary>
+    private string TextNotice() => Book.Source == BookSource.Text && IsNamedSo ? Loc.Get("Import_Opened")
+        : string.Join(" ", ((string?[])[SourceNotice(), Loc.Get("Import_Look"), Book.Lost.Count > 0 ? Loc.F("Notice_OldLost", LostText()) : null]).OfType<string>());
+
     internal void Refuse(EditRefusedException e) => Shell.ShowToast(Loc.F(e.Key, e.Args));
 
-    /// <summary>Carries out an edit: what is being typed is entered first, and a refusal is explained.</summary>
-    public bool Do(Action action)
+    /// <summary>
+    /// Carries out an edit: what is being typed is entered first, and a refusal is explained. In a large workbook it is done on another thread, so it must not touch
+    /// the window; for what it has to show there is <see cref="OnScreen"/>.
+    /// </summary>
+    /// <param name="action">The edit.</param>
+    /// <param name="here">It cannot do without the window or the clipboard: it is done on this thread, however long that takes.</param>
+    /// <param name="canStop">It is one step, and nothing else is changed by it: it can be called off.</param>
+    /// <param name="cells">So many cells are about to be written.</param>
+    /// <returns>False when it was refused or called off; nothing has changed then.</returns>
+    public bool Do(Action action, bool here = false, bool canStop = true, long cells = 0)
     {
-        if (!FinishTyping())
+        if (ShellViewModel.IsAside)
+        {
+            // A part of another one.
+            action();
+            return true;
+        }
+        if (Shell.IsBusy || _isOff || !FinishTyping())
         {
             return false;
         }
@@ -593,7 +727,18 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         try
         {
             var position = Book.History.Position;
-            action();
+            if (here)
+            {
+                action();
+            }
+            else
+            {
+                Work(() =>
+                {
+                    action();
+                    return true;
+                }, null, canStop, cells);
+            }
             if (Book.History.Position != position)
             {
                 GrowColumns(Place.Areas);
@@ -605,11 +750,19 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             Refuse(e);
             return false;
         }
+        catch (CalledOffException)
+        {
+            Shell.ShowToast(Loc.Get("Busy_CalledOff"));
+            return false;
+        }
         finally
         {
             Mouse.OverrideCursor = before;
         }
     }
+
+    /// <summary>For an edit that has something to show: at once, or as soon as the thread that does it is through.</summary>
+    private void OnScreen(Action act) => Shell.OnScreen(act);
 
     /// <summary>The same for an edit of the table the active cell is in: all its columns become wide enough.</summary>
     internal bool DoInTable(Action action)
@@ -641,6 +794,15 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             areas.Add(t.Area with { Col1 = col, Col2 = col });
         }
         return areas;
+    }
+
+    /// <summary>What has just come into a cell of the sheet in front is to fit into its column.</summary>
+    internal void Widen(Sheet sheet, CellPos at)
+    {
+        if (sheet == _sheet)
+        {
+            GrowColumns([Area.Of(at.Row, at.Col)]);
+        }
     }
 
     /// <summary>
@@ -699,6 +861,11 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     public bool FinishTyping()
     {
+        if (Shell.IsAway)
+        {
+            // Nothing is entered into a workbook that is being changed, and nothing else is begun.
+            return false;
+        }
         if (_view?.Grid.Editor.Finish() == false)
         {
             return false;
@@ -727,9 +894,13 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     /// <param name="wrongAt">Where the text is wrong; -1 for all of it.</param>
     public bool Enter(EditSession s, string text, bool everywhere, bool accept, out int? wrongAt)
     {
+        wrongAt = null;
+        if (Shell.IsAway)
+        {
+            return false;
+        }
         // What was in the cell before may stay there.
         accept |= !everywhere && text == s.Before;
-        wrongAt = null;
         FormulaException? wrong = null;
         // A closing bracket forgotten at the end is put there, as everybody expects.
         foreach (var candidate in (string[])[text, text + ")", text + "))", text + ")))"])
@@ -741,14 +912,19 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             try
             {
                 // Cells may have been pointed at on another sheet, which is in front then: the selection is that of the cell's own.
-                if (everywhere)
+                var areas = everywhere ? PlaceOf(s.Sheet).Areas : null;
+                Work(() =>
                 {
-                    Editor.SetInputs(s.Sheet, PlaceOf(s.Sheet).Areas, new CellPos(s.Row, s.Col), candidate, accept);
-                }
-                else
-                {
-                    Editor.SetInput(s.Sheet, s.Row, s.Col, candidate, accept);
-                }
+                    if (areas is not null)
+                    {
+                        Editor.SetInputs(s.Sheet, areas, new CellPos(s.Row, s.Col), candidate, accept);
+                    }
+                    else
+                    {
+                        Editor.SetInput(s.Sheet, s.Row, s.Col, candidate, accept);
+                    }
+                    return true;
+                }, patience: ShellViewModel.TypingPatience);
                 Problem = null;
                 if (s.Sheet == _sheet)
                 {
@@ -768,6 +944,12 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
             catch (CheckFailedException e)
             {
                 return Unsuitable(e, s, candidate, everywhere, out wrongAt);
+            }
+            catch (CalledOffException)
+            {
+                // What was typed stays where it was typed.
+                Shell.ShowToast(Loc.Get("Busy_CalledOff"));
+                return false;
             }
         }
         Problem = Explain(wrong!) + " " + Loc.Get("Typing_Escape");
@@ -842,21 +1024,41 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     public IReadOnlyList<PictureInfo> PicturesOf(Sheet sheet)
     {
+        if (Shell.IsAway)
+        {
+            return _pictures.GetValueOrDefault(sheet).List ?? [];
+        }
         if (!_pictures.TryGetValue(sheet, out var known) || known.Package != Book.Package)
         {
             var old = known.List?.Where(p => p.Image is not null).DistinctBy(p => p.Drawing.Image).ToDictionary(p => p.Drawing.Image!, p => p.Image);
-            var list = Drawing.Of(sheet).Select(d => new PictureInfo(d, d.Image is null ? null : old?.GetValueOrDefault(d.Image) ?? Decode(d.Image), Chart.Of(sheet, d) is { } chart ? new ChartInfo(chart, sheet) : null) { Slicer = ViewOf(sheet, d) }).ToList();
+            var drawings = Drawing.Of(sheet);
+            var seen = new Dictionary<byte[], ImageSource?>();
+            ImageSource? Seen(byte[] bytes) => seen.TryGetValue(bytes, out var image) ? image : seen[bytes] = old?.GetValueOrDefault(bytes) ?? Decode(bytes);
+            var shapes = ShapePicture.Of(sheet, drawings);
+            var list = drawings.Select(d => new PictureInfo(d, d.Image is null ? null : Seen(d.Image), Chart.Of(sheet, d) is { } chart ? new ChartInfo(chart, sheet) : null) { Slicer = ViewOf(sheet, d), Shape = shapes.GetValueOrDefault(d.Index) is { } shape && (d.Kind != DrawingKind.Picture || d.Image is not null && Seen(d.Image) is not null) ? new ShapeInfo(shape, sheet) : null }).ToList();
             _pictures[sheet] = known = (Book.Package, list);
         }
         return known.List!;
     }
 
-    private static ImageSource? Decode(byte[] bytes)
+    internal static ImageSource? Decode(byte[] bytes)
     {
         try
         {
             var image = new BitmapImage();
+            // A small file can hold a picture of a billion points; a large photograph is made as small as is still sharp on any screen.
+            const double sharp = 5e7;
+            var head = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
+            var size = (double)head.PixelWidth * head.PixelHeight;
+            if (size > 2e9)
+            {
+                return null;
+            }
             image.BeginInit();
+            if (size > sharp)
+            {
+                image.DecodePixelWidth = Math.Max(1, (int)(head.PixelWidth * Math.Sqrt(sharp / size)));
+            }
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             image.StreamSource = new MemoryStream(bytes);
@@ -911,7 +1113,18 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
 
     IDocumentModule IDocument.Module => SheetsModule;
 
-    public FrameworkElement View => _view ??= new WorkbookView(this);
+    public FrameworkElement View
+    {
+        get
+        {
+            if (_view is null)
+            {
+                RelayCommand.MadeFor(Shell);
+                _view = new WorkbookView(this);
+            }
+            return _view;
+        }
+    }
 
     public WorkbookView SheetView => (WorkbookView)View;
 
@@ -929,6 +1142,11 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     public IEnumerable<SaveConcern> ConcernsAbout(string path, bool isOwnFile)
     {
         var name = Path.GetFileName(path);
+        if (isOwnFile && !_isWritten && (SheetsModule.IsText(path) ? Book.IsOld : Book.Source != BookSource.Excel))
+        {
+            // It is called .xlsx, but a bank or another program has put something else into it: that would be gone.
+            yield return new SaveConcern(Loc.Get("Concern_KindTitle"), Loc.F("Concern_KindText", name, Loc.Get("Kind_" + Book.Source)), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), ".xlsx");
+        }
         if (SheetsModule.IsText(path))
         {
             if (LosesInText())
@@ -941,11 +1159,11 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         {
             yield return new SaveConcern(Loc.Get("Concern_MacroTitle"), Loc.F("Concern_MacroText", name), Loc.Get("Concern_MacroGo"), Loc.Get("Concern_AsXlsm"), ".xlsm");
         }
-        if (isOwnFile && Book.Notices.Contains("signature"))
+        if (isOwnFile && !_isWritten && Book.Notices.Contains("signature"))
         {
             yield return new SaveConcern(Loc.Get("Concern_SignTitle"), Loc.F("Concern_SignText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
         }
-        if (isOwnFile && Book.Notices.Contains("strict"))
+        if (isOwnFile && !_isWritten && Book.Notices.Contains("strict"))
         {
             yield return new SaveConcern(Loc.Get("Concern_StrictTitle"), Loc.F("Concern_StrictText", name), Loc.Get("Concern_Overwrite"), Loc.Get("Save_AsCopy"), Path.GetExtension(path).ToLowerInvariant());
         }
@@ -964,7 +1182,8 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
     /// <summary>A text file holds the values of one sheet and nothing else.</summary>
     private bool LosesInText()
     {
-        if (Book.Sheets.Count > 1 || _sheet.Merges.Count > 0 || Book.Tables.Count > 0 || Book.Package is not null || !_sheet.Links.IsEmpty)
+        if (Book.Sheets.Count > 1 || _sheet.Merges.Count > 0 || Book.Tables.Count > 0 || Book.Package is not null || !_sheet.Links.IsEmpty
+            || Book.Names.Any(n => !n.IsBuiltIn) || _sheet.IsProtected || _sheet.Sparks.All.Any() || FormatRule.Containers(_sheet.Xml).Any() || CellCheck.Elements(_sheet.Xml).Any())
         {
             return true;
         }
@@ -972,7 +1191,7 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         var fine = new Dictionary<int, bool>();
         foreach (var (_, _, cell) in _sheet.Cells.In(Area.Whole))
         {
-            if (cell.Formula is not null)
+            if (cell.Formula is not null || cell.Extra?.Rich is not null)
             {
                 return true;
             }
@@ -1015,7 +1234,14 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         }
     }
 
-    public void Saved(string path) => _knowsLost |= !SheetsModule.IsText(path);
+    public void Saved(string path)
+    {
+        _knowsLost |= !SheetsModule.IsText(path);
+        _isWritten = true;
+    }
+
+    /// <summary>The file of the workbook is one this program has written.</summary>
+    private bool _isWritten;
 
     public (string Extension, Func<byte[]> Content) RecoveryCopy(CancellationToken stop)
     {
@@ -1037,14 +1263,14 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         WorkbookView.Open(menu, grid, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
     }
 
-    public void ShowPrintPage()
+    public void ShowPrintPage(bool pdf = false)
     {
         if (SheetNotice is { } notice)
         {
             Shell.ShowToast(notice);
             return;
         }
-        Shell.Show(new Printing.PrintPage(this));
+        Shell.Show(new Printing.PrintPage(this, pdf));
     }
 
     public void ShowPlace(Step step)
@@ -1074,6 +1300,8 @@ public sealed partial class WorkbookViewModel : ObservableObject, IDocument
         EndRecording();
         Loc.Instance.PropertyChanged -= OnLanguage;
         Book.Changed -= OnBookChanged;
+        EndSum();
+        Book.History.Changing -= EndSum;
         _sumTimer.Stop();
         _panelTimer.Stop();
         Panel?.Closed();

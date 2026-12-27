@@ -10,6 +10,7 @@ using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 using Matrix.Sheets.Pivots;
 using Matrix.Sheets.Vba;
 using Xunit;
@@ -70,6 +71,72 @@ public class ExcelFilesTests(ITestOutputHelper output)
 
     /// <summary>Far away from everything the samples hold.</summary>
     private static readonly CellPos Free = new(119, 39);
+
+    /// <summary>
+    /// The workbooks of print-make.py ("print"): every print setting is taken away and written anew, into "print-here". Excel has to make the
+    /// same PDF of both (print.sh back).
+    /// </summary>
+    /// <summary>What this program gives for a list of formulas (formulas.txt, over the cells of cells.txt); Excel's own answers come from excel/values.ps1.</summary>
+    [ExcelFact]
+    public void AListOfFormulasIsWorkedOut()
+    {
+        var formulas = Path.Combine(ExcelFiles.Folder!, "formulas.txt");
+        if (!File.Exists(formulas))
+        {
+            return;
+        }
+        var c = new Calc();
+        foreach (var (line, row) in File.ReadAllLines(Path.Combine(ExcelFiles.Folder!, "cells.txt")).Select((x, i) => (x, i)))
+        {
+            foreach (var (text, col) in line.Split('\t').Select((x, i) => (x, i)).Where(x => x.x.Length > 0))
+            {
+                c.Ed.SetInput(c.S, row, col, text);
+            }
+        }
+        using var ours = new StreamWriter(Path.Combine(ExcelFiles.Folder!, "ours.txt"));
+        foreach (var formula in File.ReadLines(formulas))
+        {
+            string said;
+            try
+            {
+                said = c.Run("=" + formula);
+            }
+            catch (Exception e) when (e is FormulaException or EditRefusedException)
+            {
+                said = "REFUSED";
+            }
+            ours.WriteLine(formula + "\t" + said);
+        }
+    }
+
+    [ExcelFact]
+    public void PrintSettingsAreWrittenForExcel()
+    {
+        foreach (var file in Directory.GetFiles(Path.Combine(ExcelFiles.Folder!, "print"), "*.xlsx"))
+        {
+            var book = XlsxReader.Read(File.ReadAllBytes(file), Hu);
+            var editor = new Editor(book);
+            foreach (var s in book.Sheets.Where(s => s.IsWorksheet))
+            {
+                var (page, breaks) = (PageSettings.Of(s), PageBreaks.Of(s));
+                editor.SetPage(s, new PageSettings { Paper = 8, Landscape = !page.Landscape, Scale = 77, Header = "&Cmás", OtherFirst = true, FirstFooter = "x", Notes = NotesOnPaper.AtEnd }.Print([Area.Of(3, 3)]));
+                editor.ClearBreaks(s);
+                editor.SetPage(s, page);
+                foreach (var r in breaks.Rows)
+                {
+                    editor.BreakPage(s, Area.Of(r, 0), true, true);
+                }
+                foreach (var c in breaks.Cols)
+                {
+                    editor.BreakPage(s, Area.Of(0, c), false, true);
+                }
+                Assert.Equal(page, PageSettings.Of(s));
+            }
+            var saved = XlsxWriter.Write(book);
+            PreservationTests.AssertValid(saved);
+            ExcelFiles.Put("print-here", Path.GetFileName(file), saved);
+        }
+    }
 
     /// <summary>Windows with pictures, written for Excel ("forms-here"): what it says about them is looked at with forms.ps1 -Look.</summary>
     [ExcelFact]
@@ -569,6 +636,54 @@ public class ExcelFilesTests(ITestOutputHelper output)
         GoIntoNewOnes("bin", "*.xlsb", XlsxReader.Read);
     }
 
+    /// <summary>
+    /// Files in the formats of other programs, made by Excel or by hand ("foreign": ods, xml, mht, htm, txt, xls), as they are ("foreign-here") and with every
+    /// cell written anew ("foreign-edited"). What Excel makes of them ("foreign-by-excel") is what they are held against outside of here.
+    /// </summary>
+    [ExcelFact]
+    public void ForeignFilesGoIntoNewOnes()
+    {
+        var (failed, said) = (new List<string>(), new List<string>());
+        foreach (var path in Directory.GetFiles(Path.Combine(ExcelFiles.Folder!, "foreign")).Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(path);
+            try
+            {
+                foreach (var folder in (string[])["foreign-here", "foreign-edited"])
+                {
+                    var (book, import) = Matrix.Sheets.Files.Foreign.ForeignFile.Open(File.ReadAllBytes(path), Hu, Path.GetFileNameWithoutExtension(path), path.EndsWith(".txt", StringComparison.Ordinal));
+                    if (folder == "foreign-edited")
+                    {
+                        var ed = new Editor(book);
+                        book.Calculator.RecalculateAll();
+                        foreach (var s in book.Sheets.Where(s => ed.Refusal(s, Area.Of(Free.Row, Free.Col)) is null))
+                        {
+                            ed.SetInput(s, Free.Row, Free.Col, "1");
+                        }
+                    }
+                    else
+                    {
+                        said.Add($"{name}: {book.Source}, sheets {string.Join(", ", book.Sheets.Select(s => $"{s.Name} {s.UsedArea}"))}; lost {string.Join(", ", book.Lost)} ({book.LostFormulas}); {(import is null ? "" : $"skip {import.Guess.Skip}, preface {import.Preface}, header {import.Guess.Header}, point {import.Guess.Decimal}, {string.Join(" ", import.Guess.Columns.Select(c => c.Kind))}")}");
+                    }
+                    var saved = XlsxWriter.Write(book);
+                    XlsxWriter.Verify(book, saved);
+                    ExcelFiles.Put(folder, name + ".xlsx", saved);
+                    PreservationTests.AssertValid(saved, untouched: ["/xl/charts/", "/xl/drawings/"]);
+                }
+            }
+            catch (FileOpenException e)
+            {
+                said.Add($"{name}: NOT OPENED, {e.Problem}");
+            }
+            catch (Exception e)
+            {
+                failed.Add($"{name}: {e}");
+            }
+        }
+        File.WriteAllLines(Path.Combine(ExcelFiles.Folder!, "foreign-here.txt"), said);
+        Assert.True(failed.Count == 0, string.Join("\n", failed));
+    }
+
     private void GoIntoNewOnes(string source, string kinds, Func<byte[], CultureInfo, Workbook> read)
     {
         var failed = new List<string>();
@@ -619,6 +734,56 @@ public class ExcelFilesTests(ITestOutputHelper output)
             }
         }
         Assert.True(failed.Count == 0, string.Join("\n", failed));
+    }
+
+    /// <summary>Every kind of shape and many looks, made here: Excel is to draw them as this program does ("shapes").</summary>
+    [ExcelFact]
+    public void ShapesMadeHere()
+    {
+        var book = Workbook.Create(Hu, "Fajták");
+        var ed = new Editor(book);
+        var looks = ed.AddSheet(1, "Kinézet");
+        var n = 0;
+        DrawingPlace Next()
+        {
+            const int wide = 609_600, high = 190_500;
+            int row = 1 + (n / 4 * 5), col = n % 4 * 2;
+            n++;
+            return new(new CellPos(row, col), (60_000, 0), new CellPos(row + 3, col + 1), (500_000, 100_000), ((col * wide) + 60_000, row * high), (wide + 440_000, (3 * high) + 100_000));
+        }
+        foreach (var kind in ShapeGeometry.Names.Where(ShapeKinds.CanMake))
+        {
+            ed.AddShape(book.Sheets[0], kind, Next(), ShapeKinds.IsLine(kind) ? "" : "Szöveg", new ShapeDress { TextSize = 9 });
+        }
+        n = 0;
+        foreach (var look in new ShapeDress[]
+        {
+            new(), new() { Fill = 0xFFC000 }, new() { Fill = -1, TextColor = 0 }, new() { Line = -1 }, new() { Line = 0xC00000, Width = 4.5 }, new() { Dash = "dash", Width = 2.25 }, new() { Dash = "sysDot", Width = 3 }, new() { Clear = 0.5 }, new() { Bold = true, TextSize = 16 }, new() { Italic = true, Font = "Times New Roman" },
+            new() { TextColor = 0xFFFF00 }, new() { Side = TextSide.Left }, new() { Side = TextSide.Right, Anchor = VAlign.Top }, new() { Anchor = VAlign.Bottom },
+        })
+        {
+            foreach (var kind in new[] { "roundRect", "rightArrow" })
+            {
+                ed.AddShape(looks, kind, Next(), "Szia, nagyi!", look);
+            }
+        }
+        foreach (var (x, y, turn) in new[] { (false, false, 0), (true, false, 0), (false, true, 0), (true, true, 0), (false, false, 30), (true, false, 30), (false, true, 90), (false, false, 200) })
+        {
+            var place = Next();
+            var index = ed.AddShape(looks, "wedgeRoundRectCallout", place, "Fordul", null, x, y);
+            if (turn != 0)
+            {
+                ed.TurnDrawing(looks, Drawing.Of(looks)[index], turn, x, y, place);
+            }
+        }
+        foreach (var kind in new[] { "straightConnector1", "bentConnector3", "curvedConnector3" })
+        {
+            foreach (var head in new[] { "triangle", "arrow", "stealth", "diamond", "oval" })
+            {
+                ed.AddShape(looks, kind, Next(), "", new ShapeDress { End = head, Width = 2.25, Line = 0x2060A0 }, false, n % 2 == 0);
+            }
+        }
+        ExcelFiles.Put("shapes", "made-here.xlsx", XlsxWriter.Write(book));
     }
 
     [ExcelFact]

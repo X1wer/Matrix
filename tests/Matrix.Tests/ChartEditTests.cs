@@ -133,17 +133,27 @@ public class ChartEditTests
 
     public static TheoryData<int> Forms => [.. Enumerable.Range(0, ChartForm.Offered.Count)];
 
+    /// <summary>Those an existing chart is changed over to; for the newer ones it is made anew.</summary>
+    public static TheoryData<int> OlderForms => [.. Enumerable.Range(0, ChartForm.Offered.Count).Where(i => !ChartForm.Offered[i].IsNewer)];
+
     [Theory]
     [MemberData(nameof(Forms))]
     public void AMadeChartLooksTheSameAfterSavingAndOpening(int number)
     {
         var form = ChartForm.Offered[number];
+        // Of some kinds only one column is drawn, and one of them has no names.
+        ChartSource Drawn(ChartSource s) => form.Kind == ChartKind.Histogram ? new ChartSource(s.Sheet, s.Rows, [s.Lines[0]], s.Top, 0, s.InRows) : form.IsNewer ? s.Only([s.Lines[0]]) : s;
         foreach (var (areas, title) in ((string[], string?)[])[(["A1:C7"], "Bevétel és kiadás"), (["A1:B7"], null), (["F1:G7"], ""), (["H1:J7"], "Pontok & <jelek>"), (["N1:P5"], ""), (["A1:A7", "C1:D7"], ""), (["A2:C7"], "")])
         {
             var c = Numbered();
             // Names in two columns, the groups written once.
             c.Fill("N1", "Negyedév|Hó|Bevétel/I. negyedév|jan.|5/|febr.|6/|márc.|7/II. negyedév|ápr.|4");
             var source = Source(c, areas);
+            if (form.IsMixed && source.Lines.Count < 2)
+            {
+                Assert.Equal("refused.chartOneSeries", Assert.Throws<EditRefusedException>(() => c.Ed.AddChart(c.S, form, source, title, Place)).Key);
+                continue;
+            }
             var index = c.Ed.AddChart(c.S, form, source, title, Place);
             var made = Only(c.S);
             Assert.Equal((0, index, DrawingKind.Chart, true), (index, made.Index, made.Kind, made.CanChange));
@@ -158,9 +168,9 @@ public class ChartEditTests
             Assert.Equal(before, Written(Picture(again.Sheets[0], Only(again.Sheets[0]))));
             Assert.False(Picture(again.Sheets[0], Only(again.Sheets[0])).IsEmpty);
             // Its data are understood again as the block of cells they were taken from.
-            Assert.Equal(Said(source.For(form)), Said(ChartSource.Of(Chart.Of(again.Sheets[0], Only(again.Sheets[0]))!, again.Sheets[0])!));
+            Assert.Equal(Said(Drawn(source.For(form))), Said(ChartSource.Of(Chart.Of(again.Sheets[0], Only(again.Sheets[0]))!, again.Sheets[0])!));
             // The remembered values are complete, so programs that only draw have them, too.
-            var xml = again.Package!.Xml("xl/charts/chart1.xml")!;
+            var xml = again.Package!.Xml(Only(again.Sheets[0]).ChartPart!)!;
             Assert.All(xml.Descendants().Where(e => e.Name.LocalName is "numCache" or "strCache" or "multiLvlStrCache"), e => Assert.NotEmpty(e.Descendants(C + "pt")));
             c.Book.History.Undo();
             Assert.Empty(Drawing.Of(c.S));
@@ -275,7 +285,7 @@ public class ChartEditTests
     public static TheoryData<string, string> Changes => new()
     {
         { "title", "title" }, { "notitle", "title,autoTitleDeleted" }, { "legend", "legend" }, { "nolegend", "legend" }, { "color", "ser" }, { "point", "ser" }, { "limits", "scaling" },
-        { "axis", "valAx" }, { "labels", "dLbls" }, { "form", "grouping,overlap,dLblPos,scaling,valAx" }, { "data", "f,order" },
+        { "axis", "valAx" }, { "labels", "dLbls" }, { "form", "grouping,overlap,dLblPos,scaling,valAx,trendline" }, { "data", "f,order" },
     };
 
     [Theory]
@@ -355,11 +365,11 @@ public class ChartEditTests
     }
 
     [Theory]
-    [MemberData(nameof(Forms))]
+    [MemberData(nameof(OlderForms))]
     public void AnyChartCanTakeAnyForm(int number)
     {
         var form = ChartForm.Offered[number];
-        List<(string Name, string Xml)> charts = [.. All.Where(c => c.Name != "Buborék"), ("Térbeli", Space(Bars(Series(0, 'B', Accent(1)) + Series(1, 'C')).Replace("barChart", "bar3DChart").Replace("<c:axId val=\"2\"/>", "<c:axId val=\"2\"/><c:axId val=\"0\"/>") + Axes()).Replace("<c:plotArea>", "<c:view3D><c:rotX val=\"15\"/></c:view3D><c:plotArea>")), ("Különös", Odd())];
+        List<(string Name, string Xml)> charts = [.. All.Where(c => c.Name != "Felület"), ("Térbeli", Space(Bars(Series(0, 'B', Accent(1)) + Series(1, 'C')).Replace("barChart", "bar3DChart").Replace("<c:axId val=\"2\"/>", "<c:axId val=\"2\"/><c:axId val=\"0\"/>") + Axes()).Replace("<c:plotArea>", "<c:view3D><c:rotX val=\"15\"/></c:view3D><c:plotArea>")), ("Különös", Odd())];
         var book = XlsxReader.Read(Build(Numbers, charts), Hu);
         var ed = new Editor(book);
         var sheet = book.FindSheet("Diagramok")!;
@@ -367,14 +377,19 @@ public class ChartEditTests
         for (var i = 0; i < charts.Count; i++)
         {
             var d = Drawing.Of(sheet)[i];
+            if (form.IsMixed && before[i].Series.Count < 2)
+            {
+                Assert.Equal("refused.chartOneSeries", Assert.Throws<EditRefusedException>(() => ed.SetChartForm(sheet, d, form)).Key);
+                continue;
+            }
             var sketch = Editor.SketchChart(sheet, d, form)!;
             ed.SetChartForm(sheet, d, form);
             var chart = Chart.Of(sheet, d)!;
             Assert.Equal(form, ChartForm.Of(chart));
             // Only a chart that stays what it is keeps its depth.
             Assert.Equal(charts[i].Name == "Térbeli" && form == ChartForm.Offered[0], chart.IsFlattened);
-            Assert.Equal(before[i].Series.Select(s => string.Join(";", s.Values)), ChartData.Of(chart, sheet).Series.Select(s => string.Join(";", s.Values)));
-            Assert.Equal(before[i].Series.Select(s => s.Name), ChartData.Of(chart, sheet).Series.Select(s => s.Name));
+            // Of bubbles the second series says how large the ones of the first are.
+            Same(before[i], chart, bubbles: form.Kind == ChartKind.Bubble);
             Assert.Equal(Written(ChartLayout.Of(sketch, ChartData.Of(sketch, sheet), 640, 400, 1, Measured)), Written(Picture(sheet, d)));
             if (form.IsRound)
             {
@@ -383,7 +398,7 @@ public class ChartEditTests
             }
             else
             {
-                Assert.Equal(2, chart.Axes.Count);
+                Assert.True(chart.Axes.Count == 2 || form.IsMixed && chart.Axes.Count == 4);
             }
         }
         var saved = XlsxWriter.Write(book);
@@ -393,11 +408,20 @@ public class ChartEditTests
         for (var i = 0; i < charts.Count; i++)
         {
             ed.SetChartForm(sheet, Drawing.Of(sheet)[i], ChartForm.Offered[0]);
-            Assert.Equal(before[i].Series.Select(s => string.Join(";", s.Values)), ChartData.Of(Chart.Of(sheet, Drawing.Of(sheet)[i])!, sheet).Series.Select(s => string.Join(";", s.Values)));
+            Same(before[i], Chart.Of(sheet, Drawing.Of(sheet)[i])!, bubbles: form.Kind == ChartKind.Bubble);
             var p = Picture(sheet, Drawing.Of(sheet)[i]);
             Assert.True(p.Hits[0].At.X < p.Hits[^1].At.X);
+            Assert.All(Chart.Of(sheet, Drawing.Of(sheet)[i])!.Axes.Where(a => a.Kind != AxisKind.Value && charts[i].Name.Contains("sugár", StringComparison.OrdinalIgnoreCase)), a => Assert.Null(a.Grid));
         }
         PreservationTests.AssertValid(XlsxWriter.Write(book));
+
+        void Same(ChartData was, Chart chart, bool bubbles)
+        {
+            var now = ChartData.Of(chart, sheet).Series;
+            var old = bubbles && now.Count < was.Series.Count ? was.Series.Take(now.Count) : was.Series;
+            Assert.Equal(old.Select(s => string.Join(";", s.Values)), now.Select(s => string.Join(";", s.Values)));
+            Assert.Equal(old.Select(s => s.Name), now.Select(s => s.Name));
+        }
     }
 
     [Fact]
@@ -422,7 +446,7 @@ public class ChartEditTests
     [Fact]
     public void TheColourToldIsTheOneThatIsDrawn()
     {
-        var sheet = XlsxReader.Read(Build(Numbers, [.. All.Where(c => c.Name != "Buborék")]), Hu).FindSheet("Diagramok")!;
+        var sheet = XlsxReader.Read(Build(Numbers, [.. All.Where(c => c.Name != "Felület")]), Hu).FindSheet("Diagramok")!;
         var told = 0;
         foreach (var d in Drawing.Of(sheet))
         {
@@ -459,7 +483,7 @@ public class ChartEditTests
     {
         var c = new Calc("hu-HU").Fill("A1", "Hónap|Bevétel|Megtakarítás/január|120000|40000/február|95000|-10000/március|140000|50000");
         c.Ed.SetStyle(c.S, [Calc.Range("B2:C4")], new StyleChange { Format = "#,##0\\ \"Ft\"" });
-        foreach (var form in ChartForm.Offered.Where(f => f.Kind is ChartKind.Column or ChartKind.Bar))
+        foreach (var form in ChartForm.Offered.Where(f => f.Kind is ChartKind.Column or ChartKind.Bar && !f.IsMixed))
         {
             foreach (var bare in (bool[])[true, false])
             {
@@ -485,7 +509,8 @@ public class ChartEditTests
             var chart = Editor.SketchChart(c.S, form, small, "Cím", bare: true);
             var p = ChartLayout.Of(chart, ChartData.Of(chart, c.S), 96, 58, 0.55, Measured);
             Assert.Empty(p.Shapes.OfType<TextShape>());
-            Assert.True(p.Hits.Count >= 3);
+            // Values are counted together in one, and some bubbles have a size below zero.
+            Assert.True(p.Hits.Count >= (form.Kind == ChartKind.Histogram ? 1 : form.Kind == ChartKind.Bubble ? 2 : 3));
         }
         c.Ed.AddChart(c.S, form, Source(c, "A1:C7"), "Cím", Place);
         foreach (var other in ChartForm.Offered)
@@ -570,7 +595,7 @@ public class ChartEditTests
         var ed = new Editor(book);
         var source = ChartSource.Of(Chart.Of(sheet, Only(sheet))!, sheet)!;
         Assert.Equal("A1:B7; E1:E7", source.Address);
-        Assert.Null(ChartForm.Of(Chart.Of(sheet, Only(sheet))!));
+        Assert.Equal(new ChartForm(ChartKind.Column, Lines: true), ChartForm.Of(Chart.Of(sheet, Only(sheet))!));
         ed.SetChartSource(sheet, Only(sheet), source.Only([4]));
         var chart = Chart.Of(sheet, Only(sheet))!;
         Assert.Equal((ChartKind.Line, 2), (Assert.Single(chart.Groups).Kind, chart.Axes.Count));
@@ -671,11 +696,11 @@ public class ChartEditTests
         var book = XlsxReader.Read(file, Hu);
         var ed = new Editor(book);
         var sheet = book.FindSheet("Diagramok")!;
-        var bubble = Drawing.Of(sheet).Single(d => d.Name == "Buborék");
+        var bubble = Drawing.Of(sheet).Single(d => d.Name == "Felület");
         Assert.Equal("refused.chartKind", Assert.Throws<EditRefusedException>(() => ed.SetChartTitle(sheet, bubble, "x")).Key);
         Assert.Null(Editor.SketchChart(sheet, bubble, ChartForm.Offered[0]));
         var c = new Calc("hu-HU").Fill("A1", "a|1/b|2");
-        c.Book.History.Run("x", () => c.Book.SetXml(c.S, "sheetProtection", new XElement(Sheet.Ns + "sheetProtection", new XAttribute("sheet", 1))));
+        c.Book.History.Run("x", () => c.Book.SetXml(c.S, "sheetProtection", new XElement(Sheet.Ns + "sheetProtection", new XAttribute("sheet", 1), new XAttribute("objects", 1))));
         Assert.Equal("refused.protected", Assert.Throws<EditRefusedException>(() => c.Ed.AddChart(c.S, ChartForm.Offered[0], Source(c, "A1"), "", Place)).Key);
         Assert.Null(c.Book.Package);
         var many = new Calc("hu-HU");

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Common.Editing;
 using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.Formulas;
@@ -76,7 +77,7 @@ internal sealed class RangeNode(Sheet sheet, Area area)
 /// Keeps the results of the formulas up to date. It knows which formula reads which cells; after a change only the
 /// formulas that depend on it are worked out again, each after the ones it needs.
 /// </summary>
-public sealed class Calculator(Workbook book)
+public sealed partial class Calculator(Workbook book)
 {
     private const int TileRows = 128;
     private const int TileCols = 16;
@@ -101,7 +102,19 @@ public sealed class Calculator(Workbook book)
     private bool _rebuild;
 
     /// <summary>Formulas whose stored result is shown because the program cannot calculate them.</summary>
-    public int CountOfUncalculated => book.Sheets.Where(s => s.IsWorksheet).Sum(s => s.Cells.In(Area.Whole).Count(c => c.Cell.Formula is { CanCalculate: false }));
+    public int CountOfUncalculated
+    {
+        get
+        {
+            if (_uncalculated is not { } known || known.Version != Version)
+            {
+                _uncalculated = known = (Version, book.Sheets.Where(s => s.IsWorksheet).Sum(s => s.Cells.In(Area.Whole).Count(c => c.Cell.Formula is { CanCalculate: false })));
+            }
+            return known.Count;
+        }
+    }
+
+    private (int Version, int Count)? _uncalculated;
 
     // ---- Reading ----
 
@@ -205,10 +218,17 @@ public sealed class Calculator(Workbook book)
         switch (f.Mark)
         {
             case Unvisited:
-                Work(f);
+                using (StopSign.Hold())
+                {
+                    // Broken off in the middle, it would leave a result behind that is none.
+                    Work(f);
+                }
                 return true;
             case InCircle:
-                Evaluate(f);
+                using (StopSign.Hold())
+                {
+                    Evaluate(f);
+                }
                 return true;
             default:
                 // It waits for the formula that is reading it now.
@@ -456,6 +476,7 @@ public sealed class Calculator(Workbook book)
             return;
         }
         _inputs.Clear();
+        _names.Clear();
         Collect(f.Tree, f, s, _inputs, 0);
         f.Inputs = _inputs.Count < 8 ? Different(_inputs) : [.. _inputs.Distinct()];
         foreach (var n in f.Inputs)
@@ -470,6 +491,9 @@ public sealed class Calculator(Workbook book)
 
     /// <summary>Holds what one formula reads while it is looked through; there are too many formulas for a list each.</summary>
     private readonly List<RangeNode> _inputs = [];
+
+    /// <summary>The names in it that have been looked through: made of each other, they would be gone through millions of times.</summary>
+    private readonly HashSet<DefinedName> _names = new(ReferenceEqualityComparer.Instance);
 
     private static RangeNode[] Different(List<RangeNode> list)
     {
@@ -530,9 +554,12 @@ public sealed class Calculator(Workbook book)
                 }
                 break;
             case NameNode n:
-                if (depth < 20 && n.Sheet?.Book is null && book.FindName(n.Name, n.Sheet is null ? home : book.FindSheet(n.Sheet.Name)) is { Tree: { } tree })
+                if (n.Sheet?.Book is null && book.FindName(n.Name, n.Sheet is null ? home : book.FindSheet(n.Sheet.Name)) is { Tree: { } tree } name)
                 {
-                    Collect(tree, f, home, inputs, depth + 1);
+                    if (_names.Add(name))
+                    {
+                        Collect(tree, f, home, inputs, depth + 1);
+                    }
                 }
                 else if (book.FindTable(n.Name) is { } table)
                 {
@@ -579,7 +606,7 @@ public sealed class Calculator(Workbook book)
                         Collect(c.Args[i], f, home, inputs, depth);
                     }
                 }
-                if (c.Function is null && book.FindName(c.Name, home) is { Tree: { } body } && depth < 20)
+                if (c.Function is null && book.FindName(c.Name, home) is { Tree: { } body } called && _names.Add(called))
                 {
                     Collect(body, f, home, inputs, depth + 1);
                 }
@@ -676,6 +703,31 @@ public sealed class Calculator(Workbook book)
         }
     }
 
+    /// <summary>The sheet was protected or opened: formulas that are hidden then cannot be read by FORMULATEXT.</summary>
+    internal void LockChanged(Sheet s)
+    {
+        if (_rebuild)
+        {
+            return;
+        }
+        var hides = new Dictionary<int, bool>();
+        foreach (var (row, col, cell) in s.Cells.In(Area.Whole))
+        {
+            if (cell.Formula is null)
+            {
+                continue;
+            }
+            if (!hides.TryGetValue(cell.Style, out var hidden))
+            {
+                hides[cell.Style] = hidden = s.Book.Styles[cell.Style].HidesFormula;
+            }
+            if (hidden)
+            {
+                _changed.Enqueue((s, row, col));
+            }
+        }
+    }
+
     /// <summary>Cells were merged or divided: results that take up several cells have no room on merged ones.</summary>
     internal void MergesChanged(Sheet sheet, IEnumerable<Area> areas)
     {
@@ -705,7 +757,8 @@ public sealed class Calculator(Workbook book)
     internal void Load(IEnumerable<Formula> withoutResult)
     {
         Build(dirty: false);
-        foreach (var f in withoutResult)
+        // Files of earlier versions may have results in tables that must not be there.
+        foreach (var f in withoutResult.Concat(book.Tables.SelectMany(t => t.Sheet.Spills.Values.Where(f => f.Kind == FormulaKind.Dynamic && f.Filled is { } filled && t.Area.Overlaps(filled)))).Distinct().ToList())
         {
             MakeDirty(f);
             _changed.Enqueue((f.Sheet!, f.Row, f.Col));
@@ -767,6 +820,7 @@ public sealed class Calculator(Workbook book)
     /// <summary>Works out everything again, as after opening a file from a program that stores no results.</summary>
     public void RecalculateAll()
     {
+        using var pause = StopSign.Hold();
         Build(dirty: true);
         Recalculate();
     }
@@ -777,6 +831,7 @@ public sealed class Calculator(Workbook book)
     /// <summary>Brings every result up to date after changes.</summary>
     public void Recalculate()
     {
+        using var pause = StopSign.Hold();
         Version++;
         if (_rebuild)
         {
@@ -790,6 +845,23 @@ public sealed class Calculator(Workbook book)
                 _changed.Enqueue((f.Sheet!, f.Row, f.Col));
             }
         }
+        Rounds();
+        _changed.Clear();
+        // They are large, and the next change makes most of them useless.
+        _known.Clear();
+        foreach (var n in _looked)
+        {
+            n.Now = null;
+        }
+        _looked.Clear();
+        if (_dirty.Capacity > 100_000)
+        {
+            _dirty.Capacity = 0;
+        }
+    }
+
+    private void Rounds()
+    {
         // Array results may land on cells other formulas read: then those are worked out in another round.
         for (var round = 0; round < 40; round++)
         {
@@ -812,18 +884,6 @@ public sealed class Calculator(Workbook book)
             {
                 break;
             }
-        }
-        _changed.Clear();
-        // They are large, and the next change makes most of them useless.
-        _known.Clear();
-        foreach (var n in _looked)
-        {
-            n.Now = null;
-        }
-        _looked.Clear();
-        if (_dirty.Capacity > 100_000)
-        {
-            _dirty.Capacity = 0;
         }
     }
 
@@ -1276,6 +1336,11 @@ public sealed class Calculator(Workbook book)
     {
         if (area.Row2 >= A1.MaxRows || area.Col2 >= A1.MaxCols || s.Merges.Any(m => m.Overlaps(area)))
         {
+            return false;
+        }
+        if (s.Book.Tables.Any(t => t.Sheet == s && t.Area.Overlaps(area)))
+        {
+            // As in Excel, which takes the whole file for damaged when it finds such a result in a table.
             return false;
         }
         foreach (var (row, col, cell) in s.Cells.In(area))

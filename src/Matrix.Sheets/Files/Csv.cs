@@ -103,6 +103,10 @@ public static class Csv
         {
             return (Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2), Encoding.BigEndianUnicode);
         }
+        if (IsWide(bytes))
+        {
+            return (Encoding.Unicode.GetString(bytes), Encoding.Unicode);
+        }
         try
         {
             return (new UTF8Encoding(false, true).GetString(bytes), new UTF8Encoding(false));
@@ -113,6 +117,19 @@ public static class Csv
             var e = Encoding.GetEncoding(culture.TextInfo.ANSICodePage is > 0 and var page ? page : 1252);
             return (e.GetString(bytes), e);
         }
+    }
+
+    /// <summary>Two bytes for each letter, though no mark says so: of plain letters every second byte is nothing.</summary>
+    private static bool IsWide(byte[] bytes)
+    {
+        var part = bytes.AsSpan(0, Math.Min(bytes.Length & ~1, 4000));
+        int low = 0, high = 0;
+        for (var i = 0; i < part.Length; i += 2)
+        {
+            low += part[i] == 0 ? 1 : 0;
+            high += part[i + 1] == 0 ? 1 : 0;
+        }
+        return part.Length >= 8 && low == 0 && high > part.Length / 4;
     }
 
     /// <summary>The separator the first lines divide into the most even columns with.</summary>
@@ -152,12 +169,32 @@ public static class Csv
     public static Workbook Read(TextImport import, ImportPlan plan, CultureInfo culture, string sheetName)
     {
         var book = Workbook.Create(culture, sheetName);
+        book.Source = import.IsPage ? BookSource.Web : BookSource.Text;
+        Fill(book, book.Sheets[0], import, plan);
+        return book;
+    }
+
+    /// <summary>Reads into a sheet that is part of a workbook nobody has seen yet.</summary>
+    internal static void Fill(Workbook book, Sheet sheet, TextImport import, ImportPlan plan)
+    {
         foreach (var (r, c, cell) in import.Cells(book, plan))
         {
-            book.Sheets[0].Cells.Set(r, c, cell);
+            sheet.Cells.Set(r, c, cell);
         }
-        book.Sheets[0].Columns = [.. Widths(book, book.Sheets[0]).Select((w, c) => new ColSpan(c, c) { Width = w })];
-        return book;
+        var (merges, hidden, columns) = import.Shape(plan);
+        sheet.Merges = merges;
+        foreach (var row in hidden)
+        {
+            sheet.Cells.SetProps(row, sheet.Cells.Props(row).WithHidden(true));
+        }
+        sheet.Columns = Columns(Widths(book, sheet), columns);
+    }
+
+    /// <summary>The columns as wide as the file says, or else as what is in them needs.</summary>
+    internal static List<ColSpan> Columns(IReadOnlyList<double> widths, IReadOnlyList<(int Col, double? Width, bool IsHidden)> said)
+    {
+        var own = said.ToDictionary(c => c.Col);
+        return [.. Enumerable.Range(0, Math.Max(widths.Count, said.Count == 0 ? 0 : said.Max(c => c.Col) + 1)).Select(c => own.TryGetValue(c, out var o) ? new ColSpan(c, c) { Width = o.Width ?? 9.140625, Hidden = o.IsHidden } : new ColSpan(c, c) { Width = c < widths.Count ? widths[c] : 9.140625 })];
     }
 
     /// <summary>
@@ -190,6 +227,7 @@ public static class Csv
         }
         for (var r = 0; r <= last.Row2; r++)
         {
+            Common.Editing.StopSign.Look();
             var end = -1;
             var values = new string[last.Col2 + 1];
             for (var c = 0; c <= last.Col2; c++)

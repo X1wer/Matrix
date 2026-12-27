@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Matrix.Common.Editing;
 using Matrix.Common.Files;
 using Matrix.Common.Ooxml;
 using Matrix.Sheets.Charts;
@@ -76,6 +77,13 @@ public sealed class XlsxWriter
     }
 
     private CancellationToken _stop;
+
+    /// <summary>A copy that is made on the side is broken off by its token, a file being saved by the user.</summary>
+    private void MayGoOn()
+    {
+        _stop.ThrowIfCancellationRequested();
+        StopSign.Look();
+    }
 
     /// <summary>Reads written bytes back and compares every cell; throws <see cref="SaveCheckException"/> when something is missing.</summary>
     public static void Verify(Workbook book, byte[] bytes)
@@ -258,6 +266,16 @@ public sealed class XlsxWriter
                 _package.AddRel(_main, Office + "styles", part);
             }
             _package.Set(part, _book.Styles.Xml, _package.TypeOf(part)?.Contains("styles", StringComparison.Ordinal) == true ? null : Types + "styles+xml");
+        }
+        if (_book.Styles.Boxes.ToWrite() is { } bags)
+        {
+            var part = _package.RelOfKind(_main, "FeaturePropertyBag")?.Target;
+            if (part is null)
+            {
+                part = BoxMarks.Part;
+                _package.AddRel(_main, BoxMarks.Relationship, part);
+            }
+            _package.Set(part, bags, _package.Has(part) ? null : BoxMarks.ContentType);
         }
         // The order of calculation is Excel's own note; it makes a new one when there is none.
         Drop("calcChain");
@@ -453,7 +471,7 @@ public sealed class XlsxWriter
             {
                 foreach (var (_, data) in s.Cells.Rows())
                 {
-                    _stop.ThrowIfCancellationRequested();
+                    MayGoOn();
                     for (var i = 0; i < data.Count; i++)
                     {
                         if (data.CellAt(i) is { Value: { IsText: true } text } cell)
@@ -550,7 +568,7 @@ public sealed class XlsxWriter
             s.ReadExactly(buffer.AsSpan(0, length));
             for (int n; (n = s.Read(buffer)) > 0;)
             {
-                _stop.ThrowIfCancellationRequested();
+                MayGoOn();
                 target.Write(buffer, 0, n);
             }
         });
@@ -793,7 +811,7 @@ public sealed class XlsxWriter
 
         void Row(int row, RowData? data)
         {
-            _stop.ThrowIfCancellationRequested();
+            MayGoOn();
             var p = data?.Props ?? RowProps.Default;
             if (p == RowProps.Default)
             {

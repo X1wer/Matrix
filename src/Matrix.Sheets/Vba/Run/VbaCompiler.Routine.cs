@@ -387,7 +387,7 @@ internal sealed partial class VbaCompiler
                         break;
                     case VbaOperator.Like:
                         Emit(VbaOp.Like);
-                        left = YesNo;
+                        left = both ? YesNo : Known.Nothing;
                         break;
                     case VbaOperator.And or VbaOperator.Or or VbaOperator.Xor or VbaOperator.Eqv or VbaOperator.Imp:
                         Emit(VbaOp.Logic, data: now.Op);
@@ -1614,7 +1614,7 @@ internal sealed partial class VbaCompiler
                         }
                         else
                         {
-                            Emit(VbaOp.Constant, data: VbaMissing.Value);
+                            Emit(VbaOp.Constant, data: int.MaxValue);
                         }
                         Shaped(value(), null, mid.At);
                         Emit(VbaOp.Function, 4, 0, VbaClasses.PutMid);
@@ -1810,7 +1810,7 @@ internal sealed partial class VbaCompiler
                 var next = -1;
                 if (cases is not null)
                 {
-                    Place(at);
+                    var tried = Place(at);
                     var hits = new List<int>();
                     foreach (var c in cases)
                     {
@@ -1820,6 +1820,8 @@ internal sealed partial class VbaCompiler
                     }
                     next = Emit(VbaOp.Jump);
                     hits.ForEach(Aim);
+                    // Passed over when it cannot be compared, with "On Error Resume Next", it goes on with what belongs to it, as in Excel.
+                    GoesOn(tried);
                 }
                 Block(then);
                 ends.Add(Emit(VbaOp.Jump));
@@ -1865,15 +1867,21 @@ internal sealed partial class VbaCompiler
                 Emit(VbaOp.Constant, data: (short)1);
             }
             Emit(VbaOp.Store, step);
+            if (type == VbaType.Variant)
+            {
+                Emit(VbaOp.ForKind, limit, step);
+            }
             Emit(VbaOp.Store, counter.Number, counter.Where);
             var test = Emit(VbaOp.ForTest, 0, limit, (counter.Number, counter.Where));
             _leaveFor.Push([]);
             Block(f.Body);
-            Place(f.End);
+            var end = Place(f.End);
             // A counter without a type goes over into the next larger one, as in every sum of such variables: "For i = 1 To 40000" is no overflow.
             Emit(VbaOp.ForNext, test, step, (counter.Number, counter.Where, type != VbaType.Variant));
             Aim(test);
             _leaveFor.Pop().ForEach(Aim);
+            // "For i = 254 To 255" with a Byte runs over at its end; with "On Error Resume Next" that is the end of the loop.
+            GoesOn(end);
         }
 
         private void ForEach(VbaForEach f)

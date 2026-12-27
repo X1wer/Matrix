@@ -40,6 +40,7 @@ internal static class MacroWords
     public static readonly IReadOnlyList<(string Hungarian, string English)> Ways =
     [
         ("csökkenő", "descending"), ("növekvő", "ascending"), ("csak értéket", "values only"), ("csak képletet", "formulas only"), ("csak formázást", "format only"), ("elforgatva", "turned"),
+        ("hozzáadva", "added"), ("kivonva", "subtracted"), ("szorozva", "multiplied"), ("osztva", "divided"), ("üresek nélkül", "without blanks"), ("hivatkozásként", "as links"),
         ("automatikus", "automatic"),
     ];
 

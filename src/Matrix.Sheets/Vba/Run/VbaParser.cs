@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Matrix.Sheets.Macros;
 
 namespace Matrix.Sheets.Vba.Run;
@@ -587,5 +588,22 @@ internal sealed partial class VbaParser
     }
 
     /// <summary>#12/24/2026 5:30:00 PM#: always in the American order.</summary>
-    private static object DateOf(VbaToken t) => new VbaConvert(CultureInfo.GetCultureInfo("en-US")).TryDate(t.Text.Trim(), out var date) ? date : throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.syntax", "#" + t.Text + "#");
+    private static object DateOf(VbaToken t)
+    {
+        // The editor of Excel writes every one in this way, also those before 1900, which are none in a cell.
+        if (DayInText().Match(t.Text.Trim()) is { Success: true } m)
+        {
+            int Part(int i) => m.Groups[i].Success ? int.Parse(m.Groups[i].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture) : 0;
+            var (month, day, year, hour) = (Part(1), Part(2), Part(3), Part(4));
+            if (year is >= 100 and <= 9999 && month is >= 1 and <= 12 && day >= 1 && day <= DateTime.DaysInMonth(year, month) && Part(5) < 60 && Part(6) < 60 && (m.Groups[7].Success ? hour is >= 1 and <= 12 : hour < 24))
+            {
+                hour = m.Groups[7].Success ? hour % 12 + (m.Groups[7].ValueSpan[0] is 'p' or 'P' ? 12 : 0) : hour;
+                return VbaConvert.DateOf(new DateTime(year, month, day, hour, Part(5), Part(6)));
+            }
+        }
+        return new VbaConvert(CultureInfo.GetCultureInfo("en-US")).TryDate(t.Text.Trim(), out var date) ? date : throw new VbaSyntaxException(VbaSpot.Of(t), "macro.vba.syntax", "#" + t.Text + "#");
+    }
+
+    [GeneratedRegex(@"^([0-9]{1,2})/([0-9]{1,2})/([0-9]{3,4})(?: +([0-9]{1,2}):([0-9]{1,2})(?::([0-9]{1,2}))?(?: *([AaPp])[Mm])?)?$")]
+    private static partial Regex DayInText();
 }

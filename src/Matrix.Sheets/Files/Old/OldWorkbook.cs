@@ -94,7 +94,7 @@ public static class OldWorkbook
         {
             var (package, lost, formulas) = Convert(stream, box);
             var book = XlsxReader.Read(package, culture);
-            book.IsOld = true;
+            book.Source = BookSource.Old;
             book.Lost = lost;
             book.LostFormulas = formulas;
             return book;

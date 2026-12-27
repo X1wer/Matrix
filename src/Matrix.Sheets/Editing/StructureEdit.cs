@@ -268,7 +268,8 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
                     if (int.TryParse((string?)e.Attribute("id"), out var id) && id > 0 && (edit.Value.Count < 0 ? edit.Value.Index(id) : edit.Value.Index(id - 1) + 1) is var now && now != id)
                     {
                         _changed = true;
-                        if (now is { } n)
+                        // Above the first row there is nothing to break off.
+                        if (now is { } n and > 0)
                         {
                             e.SetAttributeValue("id", n);
                         }
@@ -499,7 +500,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
                 switch (rel.Kind)
                 {
                     case "drawing":
-                        Drawing(rel.Target, here);
+                        Drawing(rel.Target, sheet, here);
                         break;
                     case "comments" or "threadedComment" when here:
                         Comments(rel.Target);
@@ -519,7 +520,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
         }
         return result;
 
-        void Drawing(string part, bool here)
+        void Drawing(string part, Sheet sheet, bool here)
         {
             if (package.Xml(part) is not { } xml)
             {
@@ -535,7 +536,8 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
             }
             foreach (var link in xml.Descendants().Attributes("textlink").Where(a => a.Value.Length > 0).ToList())
             {
-                link.Value = Formula(link.Value, default, default);
+                // A cell without a sheet is one of the sheet the shape lies on.
+                link.Value = Formula(link.Value, new Host(sheet, 0, 0), new Host(sheet, 0, 0));
             }
             if (_changed)
             {

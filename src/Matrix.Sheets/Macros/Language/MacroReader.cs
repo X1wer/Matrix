@@ -828,8 +828,7 @@ internal sealed class MacroReader(string text, string language, Workbook book)
             Wrong(whole, "macro.needsWord", WordFor(["ide", "to"]));
             return;
         }
-        var what = PasteWhat.All;
-        var turned = false;
+        var how = new PasteHow();
         var to = c.After(link.End);
         // The ways to copy stand at the end, after the place.
         for (var i = to.Start; i < to.End; i++)
@@ -840,12 +839,17 @@ internal sealed class MacroReader(string text, string language, Workbook book)
                 to = to.Before(i);
                 while (!rest.IsEmpty)
                 {
-                    if (MacroWords.WayAt(rest.Line, rest.Start, rest.End) is not { Name: "values only" or "formulas only" or "format only" or "turned" } next || move)
+                    if (MacroWords.WayAt(rest.Line, rest.Start, rest.End) is not { Name: "values only" or "formulas only" or "format only" or "turned" or "added" or "subtracted" or "multiplied" or "divided" or "without blanks" or "as links" } next || move)
                     {
                         Wrong(rest, "macro.unexpected", rest.Text);
                         return;
                     }
-                    (what, turned) = next.Name switch { "values only" => (PasteWhat.Values, turned), "formulas only" => (PasteWhat.Formulas, turned), "format only" => (PasteWhat.Formats, turned), _ => (what, true) };
+                    how = next.Name switch
+                    {
+                        "values only" => how with { What = PasteWhat.Values }, "formulas only" => how with { What = PasteWhat.Formulas }, "format only" => how with { What = PasteWhat.Formats }, "turned" => how with { Turned = true },
+                        "added" => how with { Sum = PasteSum.Add }, "subtracted" => how with { Sum = PasteSum.Subtract }, "multiplied" => how with { Sum = PasteSum.Multiply }, "divided" => how with { Sum = PasteSum.Divide },
+                        "without blanks" => how with { SkipBlanks = true }, _ => how with { Linked = true },
+                    };
                     rest = rest.After(next.End);
                     if (!rest.IsEmpty && rest.Line[rest.Start] == ',')
                     {
@@ -858,7 +862,7 @@ internal sealed class MacroReader(string text, string language, Workbook book)
         var (x, y) = (Expression(c.Before(link.Start), "macro.needsPlace", whole), Expression(to, "macro.needsPlace", whole));
         if (x is not null && y is not null)
         {
-            Emit(whole, r => r.Copy(x, y, move, what, turned));
+            Emit(whole, r => r.Copy(x, y, move, how));
         }
     }
 

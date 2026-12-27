@@ -18,7 +18,8 @@ public readonly record struct CellIcon(string Set, int Index);
 /// <summary>How a cell looks once the rules have had their say.</summary>
 /// <param name="Scaled">The background is one of a scale of colours: white is one of them as well, not just paper.</param>
 /// <param name="Mixed">The background and the colour of the text were chosen in different places, so they may not suit each other.</param>
-public sealed record CellLook(CellStyle Style, CellBar? Bar, CellIcon? Icon, bool HidesValue, bool Scaled, bool Mixed);
+/// <param name="Change">What the rules themselves say; null when they only add a bar or an icon.</param>
+public sealed record CellLook(CellStyle Style, CellBar? Bar, CellIcon? Icon, bool HidesValue, bool Scaled, bool Mixed, StyleChange? Change);
 
 /// <summary>
 /// The colouring rules of a sheet and what they give. Only the cells asked for are worked out; what needs a whole range
@@ -137,7 +138,7 @@ public sealed class SheetRules
             return null;
         }
         var style = _sheet.BaseLook(row, col);
-        return new CellLook(change is null ? style : style.Under(change), bar, icon is { Set: "NoIcons" } ? null : icon, hides == true, scaled, filled != inked);
+        return new CellLook(change is null ? style : style.Under(change), bar, icon is { Set: "NoIcons" } ? null : icon, hides == true, scaled, filled != inked, change);
     }
 
     // ---- Whether a rule applies ----
@@ -471,14 +472,16 @@ public sealed class SheetRules
         {
             if (_times is null)
             {
-                _times = [];
+                // Kept only when it is complete: the user may call off what asks for it.
+                var times = new Dictionary<object, int>();
                 foreach (var v in Values())
                 {
                     if (KeyOf(v) is { } k)
                     {
-                        _times[k] = _times.GetValueOrDefault(k) + 1;
+                        times[k] = times.GetValueOrDefault(k) + 1;
                     }
                 }
+                _times = times;
             }
             return KeyOf(value) is { } key ? _times.GetValueOrDefault(key) : 0;
         }

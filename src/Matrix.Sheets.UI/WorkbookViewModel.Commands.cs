@@ -36,6 +36,11 @@ public sealed partial class WorkbookViewModel
 
     public ICommand PasteTurnedCommand { get; private set; } = null!;
 
+    /// <summary>Pastes in one of many ways: takes a <see cref="PasteHow"/>.</summary>
+    public ICommand PasteWithCommand { get; private set; } = null!;
+
+    public ICommand PastePanelCommand { get; private set; } = null!;
+
     public ICommand PaintFormatCommand { get; private set; } = null!;
 
     public ICommand BoldCommand { get; private set; } = null!;
@@ -132,6 +137,15 @@ public sealed partial class WorkbookViewModel
 
     public ICommand NamesCommand { get; private set; } = null!;
 
+    /// <summary>What must a number be for a result to be the wanted one?</summary>
+    public ICommand GoalCommand { get; private set; } = null!;
+
+    /// <summary>Where does this number come from?</summary>
+    public ICommand TraceCommand { get; private set; } = null!;
+
+    /// <summary>A formula worked out a part at a time.</summary>
+    public ICommand StepsCommand { get; private set; } = null!;
+
     public ICommand RecalculateCommand { get; private set; } = null!;
 
     public ICommand CompareCommand { get; private set; } = null!;
@@ -144,6 +158,11 @@ public sealed partial class WorkbookViewModel
 
     public ICommand PrintAreaCommand { get; private set; } = null!;
 
+    /// <summary>"row", "col": a new page begins there; "none": not any more; "clear": nowhere.</summary>
+    public ICommand BreakCommand { get; private set; } = null!;
+
+    public ICommand ShowPagesCommand { get; private set; } = null!;
+
     public ICommand AddSheetCommand { get; private set; } = null!;
 
     public ICommand SheetCommand { get; private set; } = null!;
@@ -152,27 +171,37 @@ public sealed partial class WorkbookViewModel
 
     private void MakeCommands()
     {
-        RelayCommand On(Action a) => new(a, () => IsWorksheet);
-        RelayCommand With(Action<object?> a) => new(a, _ => IsWorksheet);
+        // A screen reader can press what lies behind the notice that something is going on.
+        RelayCommand On(Action a) => new(() => Unless(a), () => IsWorksheet);
+        RelayCommand With(Action<object?> a) => new(x => Unless(() => a(x)), _ => IsWorksheet);
+        void Unless(Action a)
+        {
+            if (!Shell.IsBusy)
+            {
+                a();
+            }
+        }
 
         CloseNoticeCommand = new RelayCommand(() => Notice = null);
         ClosePanelCommand = new RelayCommand(ClosePanel);
 
         CutCommand = On(() => Copy(true));
         CopyCommand = On(() => Copy(false));
-        PasteCommand = On(() => Paste(PasteWhat.All));
-        PasteValuesCommand = On(() => Paste(PasteWhat.Values));
-        PasteFormulasCommand = On(() => Paste(PasteWhat.Formulas));
-        PasteFormatsCommand = On(() => Paste(PasteWhat.Formats));
-        PasteTurnedCommand = On(() => Paste(PasteWhat.All, turned: true));
+        PasteCommand = On(() => PasteWith(new PasteHow()));
+        PasteValuesCommand = On(() => PasteWith(new PasteHow(PasteWhat.Values)));
+        PasteFormulasCommand = On(() => PasteWith(new PasteHow(PasteWhat.Formulas)));
+        PasteFormatsCommand = On(() => PasteWith(new PasteHow(PasteWhat.Formats)));
+        PasteTurnedCommand = On(() => PasteWith(new PasteHow { Turned = true }));
+        PasteWithCommand = With(how => PasteWith((PasteHow)how!));
+        PastePanelCommand = On(() => Open(new PastePanel(this)));
         PaintFormatCommand = On(PaintFormat);
 
-        BoldCommand = On(() => Style(new StyleChange { Bold = !Look.Bold }));
-        ItalicCommand = On(() => Style(new StyleChange { Italic = !Look.Italic }));
-        UnderlineCommand = On(() => Style(new StyleChange { Underline = Look.Underline == Underline.None ? Underline.Single : Underline.None }));
-        StrikeCommand = On(() => Style(new StyleChange { Strike = !Look.Strike }));
-        LargerFontCommand = On(() => Style(new StyleChange { FontSize = NextSize(Look.FontSize, 1) }));
-        SmallerFontCommand = On(() => Style(new StyleChange { FontSize = NextSize(Look.FontSize, -1) }));
+        BoldCommand = On(() => Style(new StyleChange { Bold = !LetterLook.Bold }));
+        ItalicCommand = On(() => Style(new StyleChange { Italic = !LetterLook.Italic }));
+        UnderlineCommand = On(() => Style(new StyleChange { Underline = LetterLook.Underline == Underline.None ? Underline.Single : Underline.None }));
+        StrikeCommand = On(() => Style(new StyleChange { Strike = !LetterLook.Strike }));
+        LargerFontCommand = On(() => Style(new StyleChange { FontSize = NextSize(LetterLook.FontSize, 1) }));
+        SmallerFontCommand = On(() => Style(new StyleChange { FontSize = NextSize(LetterLook.FontSize, -1) }));
         TextColorCommand = With(c => Style(new StyleChange { Color = Convert.ToInt32(c, CultureInfo.InvariantCulture) }));
         FillColorCommand = With(c => Style(new StyleChange { Fill = Convert.ToInt32(c, CultureInfo.InvariantCulture) }));
         BorderCommand = With(k => Do(() => Editor.SetBorders(Sheet, Place.Areas, (BorderKind)k!)));
@@ -201,7 +230,7 @@ public sealed partial class WorkbookViewModel
         SumCommand = With(f => Sum(f as string ?? "SUM"));
         FillDownCommand = On(() => FillInside(down: true));
         FillRightCommand = On(() => FillInside(down: false));
-        GoOnCommand = With(d => GoOn((string)d! == "down"));
+        GoOnCommand = With(d => GoOn((string)d! != "right", (string)d! switch { "weekdays" => FillHow.Weekdays, "months" => FillHow.Months, "years" => FillHow.Years, _ => FillHow.Usual }));
 
         SortCommand = new AsyncCommand(d => SortAsync((string)d! == "down"), _ => IsWorksheet);
         SortPanelCommand = On(() => Open(new SortPanel(this)));
@@ -219,10 +248,16 @@ public sealed partial class WorkbookViewModel
         ChooseCommand = new RelayCommand(() => _view?.Grid.Editor.OpenChoices(), () => HasChoices);
         FunctionsCommand = On(OpenFunctions);
         NamesCommand = On(() => Open(new NamesPanel(this)));
+        GoalCommand = On(() => Open(new GoalPanel(this)));
+        TraceCommand = On(() => Open(new TracePanel(this)));
+        StepsCommand = On(() => Open(new StepsPanel(this)));
         RecalculateCommand = new RelayCommand(() =>
         {
-            Book.History.BeforeChanging();
-            if (Do(Book.Calculator.RecalculateAll))
+            if (Do(() =>
+            {
+                Book.History.BeforeChanging();
+                Book.Calculator.RecalculateAll();
+            }, canStop: false))
             {
                 ContentChanged?.Invoke();
                 OnPlaceChanged();
@@ -230,14 +265,20 @@ public sealed partial class WorkbookViewModel
         });
         CompareCommand = new AsyncCommand(CompareAsync);
 
-        FreezeCommand = With(w => Do(() => Freeze((string)w!)));
+        FreezeCommand = With(w => Do(() => Freeze((string)w!), here: true));
         GridLinesCommand = On(() => Do(() => Editor.ShowGridLines(Sheet, !Sheet.ShowGridLines)));
         ZoomCommand = new RelayCommand(by => Zoom = (int)by! == 0 ? 1 : Math.Round((Zoom * 10) + (int)by!) / 10, _ => IsWorksheet || SheetChart is not null);
-        PrintAreaCommand = With(set => Do(() => Editor.SetPage(Sheet, PageSettings.Of(Sheet) with { PrintArea = (bool)set! ? Place.Area : null })));
+        PrintAreaCommand = With(set => Do(() => Editor.SetPage(Sheet, PageSettings.Of(Sheet).Print((bool)set! ? Place.Areas : []))));
+        BreakCommand = With(what => BreakPage((string)what!));
+        ShowPagesCommand = On(() => ShowsPages = !ShowsPages);
 
         MakeObjectCommands();
 
-        AddSheetCommand = new RelayCommand(() => Do(() => Show(Editor.AddSheet(Book.Sheets.IndexOf(_sheet) + 1))));
+        AddSheetCommand = new RelayCommand(() => Do(() =>
+        {
+            var made = Editor.AddSheet(Book.Sheets.IndexOf(_sheet) + 1);
+            OnScreen(() => Show(made));
+        }));
         SheetCommand = new RelayCommand(w => ChangeSheet((string)w!));
     }
 
@@ -327,7 +368,7 @@ public sealed partial class WorkbookViewModel
     private void ReadLook()
     {
         Look = IsWorksheet ? Book.Styles[_sheet.StyleAt(Place.Active.Row, Place.Active.Col)] : Book.Styles[0];
-        foreach (var name in new[] { nameof(IsBold), nameof(IsItalic), nameof(IsUnderlined), nameof(IsStruck), nameof(IsLeft), nameof(IsCenter), nameof(IsRight), nameof(IsTop), nameof(IsMiddle), nameof(IsBottom), nameof(IsWrapped), nameof(IsMerged), nameof(FontName), nameof(FontSize), nameof(FormatName), nameof(IsFiltered), nameof(IsInTable), nameof(IsInPivot), nameof(IsFrozen), nameof(HasGridLines), nameof(IsPainting) })
+        foreach (var name in new[] { nameof(IsBold), nameof(IsItalic), nameof(IsUnderlined), nameof(IsStruck), nameof(IsLeft), nameof(IsCenter), nameof(IsRight), nameof(IsTop), nameof(IsMiddle), nameof(IsBottom), nameof(IsWrapped), nameof(IsMerged), nameof(FontName), nameof(FontSize), nameof(FormatName), nameof(IsFiltered), nameof(IsInTable), nameof(IsInPivot), nameof(IsFrozen), nameof(HasGridLines), nameof(ShowsPages), nameof(IsPainting), nameof(IsProtected), nameof(AreCellsOpen) })
         {
             Raise(name);
         }
@@ -372,7 +413,7 @@ public sealed partial class WorkbookViewModel
 
     public static IReadOnlyList<string> SizeChoices { get; } = [.. Sizes.Select(s => s.ToString(CultureInfo.InvariantCulture))];
 
-    private static double NextSize(double now, int by) => by > 0 ? Sizes.FirstOrDefault(s => s > now, Math.Min(400, now + 10)) : Sizes.LastOrDefault(s => s < now, Math.Max(1, now - 1));
+    internal static double NextSize(double now, int by) => by > 0 ? Sizes.FirstOrDefault(s => s > now, Math.Min(400, now + 10)) : Sizes.LastOrDefault(s => s < now, Math.Max(1, now - 1));
 
     public string FontName
     {
@@ -404,6 +445,10 @@ public sealed partial class WorkbookViewModel
 
     public void Style(StyleChange change)
     {
+        if (StyleLetters(change))
+        {
+            return;
+        }
         Do(() => Editor.SetStyle(Sheet, Place.Areas, change));
         // A button that was pressed in vain must not stay pressed.
         ReadLook();
@@ -445,30 +490,38 @@ public sealed partial class WorkbookViewModel
 
     public Sheet? CopiedSheet => (_copied ?? _painting)?.Sheet;
 
-    private void Copy(bool cut) => Do(() =>
+    private void Copy(bool cut)
     {
         if (ChosenPicture is { } picture)
         {
-            CopyPicture(picture, cut);
+            Do(() => CopyPicture(picture, cut), here: true);
             return;
         }
-        if (Place.Areas.Count > 1)
+        Do(() =>
         {
-            Shell.ShowToast(Loc.Get("Copy_OneArea"));
-            return;
-        }
-        var clip = cut ? Editor.Cut(Sheet, Place.Area) : Editor.Copy(Sheet, Place.Area);
-        var html = Editor.CopyHtml(Sheet, Place.Area);
-        if (!Shell.Host.Clipboard.Set(Editor.CopyText(Sheet, Place.Area), html is null ? null : Common.Files.ClipboardHtml.Write(html, Files.HtmlTable.Namespaces)))
-        {
-            Shell.ShowToast(Loc.Get("Copy_Held"));
-            return;
-        }
-        _painting = null;
-        _copied = _shared = clip;
-        _sharedNumber = Shell.Host.Clipboard.Number;
-        PlaceChanged?.Invoke();
-    });
+            if (Place.Areas.Count > 1)
+            {
+                Shell.ShowToast(Loc.Get("Copy_OneArea"));
+                return;
+            }
+            var clip = cut ? Editor.Cut(Sheet, Place.Area) : Editor.Copy(Sheet, Place.Area);
+            var html = Editor.CopyHtml(Sheet, Place.Area) is { } table ? Common.Files.ClipboardHtml.Write(table, Files.HtmlTable.Namespaces) : null;
+            var text = Editor.CopyText(Sheet, Place.Area);
+            // The clipboard is the window's.
+            OnScreen(() =>
+            {
+                if (!Shell.Host.Clipboard.Set(text, html))
+                {
+                    Shell.ShowToast(Loc.Get("Copy_Held"));
+                    return;
+                }
+                _painting = null;
+                _copied = _shared = clip;
+                _sharedNumber = Shell.Host.Clipboard.Number;
+                PlaceChanged?.Invoke();
+            });
+        });
+    }
 
     /// <summary>The frame around copied cells goes.</summary>
     public void ForgetCopy()
@@ -487,53 +540,125 @@ public sealed partial class WorkbookViewModel
         Raise(nameof(IsPainting));
     }
 
-    private void Paste(PasteWhat what, bool turned = false) => Do(() =>
+    /// <summary>What is on the clipboard are cells copied in this program: only those can be pasted in every way.</summary>
+    public bool CanPasteWith => _shared is { IsCut: false } && _sharedNumber == Shell.Host.Clipboard.Number;
+
+    /// <summary>Where the copied cells are from.</summary>
+    public string CopiedText => _shared is not { } clip ? "" : (clip.Sheet == Sheet ? "" : Printer.SheetPrefix(new SheetSpec(clip.Sheet.Name))) + A1.Range(clip.Area);
+
+    /// <summary>Pastes what is on the clipboard into the selected cells.</summary>
+    public void PasteWith(PasteHow how)
     {
-        Area target;
-        if (_shared is { } clip && _sharedNumber == Shell.Host.Clipboard.Number)
+        var what = how.What;
+        if (what == PasteWhat.All && how == new PasteHow())
         {
+            var isObject = false;
+            if (!Do(() => isObject = PasteChart() || PasteShape(), here: true) || isObject)
+            {
+                return;
+            }
+        }
+        var clipboard = Shell.Host.Clipboard;
+        if (_shared is { } clip && _sharedNumber == clipboard.Number)
+        {
+            if (clip.Sheet.Book != Book && clip.Sheet.Book.IsHeld)
+            {
+                // Another window is still changing the workbook the cells are from.
+                Shell.ShowToast(Loc.Get("Paste_SourceBusy"));
+                return;
+            }
             _keepCopy = !clip.IsCut;
             try
             {
-                if (clip.IsCut && clip.Sheet.Book != Book)
+                Do(() =>
                 {
-                    // Between two workbooks cells are copied; the original stays until the user clears it.
-                    Shell.ShowToast(Loc.Get("Paste_CutElsewhere"));
-                }
-                target = Editor.Paste(clip.For(Book), Sheet, Place.Area, what, turned);
+                    if (clip.IsCut && clip.Sheet.Book != Book)
+                    {
+                        // Between two workbooks cells are copied; the original stays until the user clears it.
+                        Shell.ShowToast(Loc.Get("Paste_CutElsewhere"));
+                    }
+                    var target = Editor.Paste(how.Linked ? clip : clip.For(Book), Sheet, Place.Area, how);
+                    OnScreen(() =>
+                    {
+                        if (clip.IsCut)
+                        {
+                            ForgetCopy();
+                            _shared = null;
+                        }
+                        ChoosePicture(null);
+                        Place.Select(target);
+                    });
+                }, cells: clip.Area.Count);
             }
             finally
             {
                 _keepCopy = false;
             }
-            if (clip.IsCut)
-            {
-                ForgetCopy();
-                _shared = null;
-            }
+            return;
         }
-        else if (what == PasteWhat.Formats && Shell.Host.Clipboard.GetText() is { Length: > 0 })
+        if (!FinishTyping())
+        {
+            return;
+        }
+        if (how.Sum != PasteSum.None || how.Linked || how.SkipBlanks || what is not (PasteWhat.All or PasteWhat.Values or PasteWhat.Formulas or PasteWhat.Formats))
+        {
+            Shell.ShowToast(Loc.Get("Paste_OnlyCells"));
+            return;
+        }
+        var text = clipboard.GetText();
+        if (what == PasteWhat.Formats && text is { Length: > 0 })
         {
             Shell.ShowToast(Loc.Get("Paste_NoFormats"));
             return;
         }
-        else if (PasteForeign(what) is { } pasted)
+        var html = what == PasteWhat.All ? clipboard.GetHtml() : null;
+        if (html is not null || text is { Length: > 0 })
         {
-            target = pasted;
+            var isThere = false;
+            if (!Do(() =>
+            {
+                if (PasteForeign(html, text) is { } pasted)
+                {
+                    isThere = true;
+                    OnScreen(() =>
+                    {
+                        ChoosePicture(null);
+                        Place.Select(pasted);
+                    });
+                }
+            }, cells: Math.Max(html?.Length ?? 0, text?.Length ?? 0) / 10) || isThere)
+            {
+                return;
+            }
         }
-        else if (what == PasteWhat.All && Shell.Host.Clipboard.GetPicture() is { } picture)
+        if (what == PasteWhat.All && clipboard.GetPicture() is { } picture)
         {
-            AddPicture(picture);
+            Do(() => AddPicture(picture), here: true);
             return;
         }
-        else
+        Shell.ShowToast(Loc.Get("Paste_Nothing"));
+    }
+
+    /// <summary>The selected cells were dragged to another place, or copied there; the clipboard has no part in it.</summary>
+    public async Task MoveCellsAsync(Area from, Area to, bool copy)
+    {
+        if (from == to || !IsWorksheet || !FinishTyping())
         {
-            Shell.ShowToast(Loc.Get("Paste_Nothing"));
             return;
         }
-        ChoosePicture(null);
-        Place.Select(target);
-    });
+        // Cells that go away themselves are in nobody's way.
+        var used = to.Intersect(Sheet.UsedArea);
+        if (used is { } u && Sheet.Cells.In(u).Any(c => !c.Cell.IsBlank && (copy || !from.Contains(c.Row, c.Col))) && await Shell.AskAsync(Loc.Get("Move_Title"), Loc.F("Move_Text", A1.Range(to)), [Loc.Get("Move_Go")]) != 0)
+        {
+            return;
+        }
+        if (Do(() => Editor.Paste(copy ? Editor.Copy(Sheet, from) : Editor.Cut(Sheet, from), Sheet, to)))
+        {
+            ChoosePicture(null);
+            Place.Select(to);
+            Shell.ShowToast(Loc.F(copy ? "Move_Copied" : "Move_Done", A1.Range(from), A1.Range(to)));
+        }
+    }
 
     private void PaintFormat()
     {
@@ -544,11 +669,15 @@ public sealed partial class WorkbookViewModel
         }
         Do(() =>
         {
-            _copied = null;
-            _painting = Editor.Copy(Sheet, Place.Area);
-            PlaceChanged?.Invoke();
-            Raise(nameof(IsPainting));
-            Shell.ShowToast(Loc.Get("Paint_Hint"));
+            var clip = Editor.Copy(Sheet, Place.Area);
+            OnScreen(() =>
+            {
+                _copied = null;
+                _painting = clip;
+                PlaceChanged?.Invoke();
+                Raise(nameof(IsPainting));
+                Shell.ShowToast(Loc.Get("Paint_Hint"));
+            });
         });
     }
 
@@ -574,12 +703,15 @@ public sealed partial class WorkbookViewModel
 
     public void SetHeight((int From, int To) rows, double height) => Do(() => Editor.SetHeight(Sheet, rows.From, rows.To, height));
 
-    public void AutoWidth((int From, int To) cols) => Do(() =>
+    public void AutoWidth((int From, int To) cols)
     {
-        var used = Sheet.UsedArea;
         var metrics = SheetView.Grid.Metrics;
-        Editor.FitWidth(Sheet, cols.From, cols.To, c => metrics.BestWidth(c, 0, used.Row2));
-    });
+        Do(() =>
+        {
+            var used = Sheet.UsedArea;
+            Editor.FitWidth(Sheet, cols.From, cols.To, c => metrics.BestWidth(c, 0, used.Row2));
+        });
+    }
 
     public void AutoHeight((int From, int To) rows) => Do(() => Editor.SetHeight(Sheet, rows.From, Math.Min(rows.To, Math.Max(rows.From, Sheet.UsedArea.Row2)), null));
 
@@ -644,7 +776,7 @@ public sealed partial class WorkbookViewModel
 
     public void FillTo(Area target, bool copyOnly)
     {
-        if (Do(() => Editor.Fill(Sheet, Place.Area, target, copyOnly)))
+        if (Do(() => Editor.Fill(Sheet, Place.Area, target, copyOnly), cells: target.Count))
         {
             Place.Select(target);
         }
@@ -672,7 +804,7 @@ public sealed partial class WorkbookViewModel
     });
 
     /// <summary>What the first rows (or columns) of the selection have goes on in the others: 1, 2 is followed by 3. As with the handle at the corner of the selection.</summary>
-    private void GoOn(bool down)
+    private void GoOn(bool down, FillHow how)
     {
         var (a, used) = (Place.Area, Sheet.UsedArea);
         // Of whole columns or rows only as much as is used: a million numbers are not what is meant.
@@ -687,7 +819,7 @@ public sealed partial class WorkbookViewModel
             Shell.ShowToast(Loc.Get(down ? "GoOn_DownHow" : "GoOn_RightHow"));
             return;
         }
-        Do(() => Editor.Fill(Sheet, down ? a with { Row2 = a.Row1 + filled - 1 } : a with { Col2 = a.Col1 + filled - 1 }, a, copyOnly: false));
+        Do(() => Editor.Fill(Sheet, down ? a with { Row2 = a.Row1 + filled - 1 } : a with { Col2 = a.Col1 + filled - 1 }, a, how));
     }
 
     private void Sum(string function)
@@ -738,7 +870,7 @@ public sealed partial class WorkbookViewModel
                     }
                 }
             }, new Editor.Place(Sheet, results));
-            Place.Select(results);
+            OnScreen(() => Place.Select(results));
         });
     }
 
@@ -855,15 +987,18 @@ public sealed partial class WorkbookViewModel
         switch (what)
         {
             case "rename":
-                Open(new SheetPanel(this));
+                OnScreen(() => Open(new SheetPanel(this)));
                 break;
             case "copy":
                 var (copy, incomplete) = Editor.DuplicateSheet(_sheet);
-                Show(copy);
-                if (incomplete)
+                OnScreen(() =>
                 {
-                    Shell.ShowToast(Loc.Get("Sheet_CopyIncomplete"));
-                }
+                    Show(copy);
+                    if (incomplete)
+                    {
+                        Shell.ShowToast(Loc.Get("Sheet_CopyIncomplete"));
+                    }
+                });
                 break;
             case "delete":
                 var name = _sheet.Name;

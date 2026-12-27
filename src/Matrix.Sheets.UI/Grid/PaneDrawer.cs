@@ -244,6 +244,11 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
             {
                 continue;
             }
+            if (sheet.BoxAt(x.Row1, x.Col1) is { } on)
+            {
+                painter.DrawBox(dc, on, s, rect, pixel, zoom);
+                continue;
+            }
             if (painter.Prepare(sheet, x.Row1, x.Col1, s, rect.Width, zoom, digit) is { } t)
             {
                 painter.Draw(dc, t, s, rect, new Rect(rect.Left, rect.Top, Math.Max(0, rect.Width - pixel), Math.Max(0, rect.Height - pixel)), zoom);
@@ -331,6 +336,14 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
         {
             return;
         }
+        if (sheet.BoxAt(row.Index, index) is { } on)
+        {
+            if (col is not null)
+            {
+                painter.DrawBox(dc, on, s, cell, pixel, zoom);
+            }
+            return;
+        }
         width = cell.Width;
         if (painter.Prepare(sheet, row.Index, index, s, width, zoom, painter.Texts.DigitWidth(sheet.Book.Styles[0])) is not { } t)
         {
@@ -392,11 +405,12 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
         foreach (var d in pictures)
         {
             var r = PictureRect(d.Drawing, p);
-            if (r.Width < 1 || r.Height < 1 || !r.IntersectsWith(p.Clip))
+            if (d.Shape is not null ? !d.Shape.ReachAt(r).IntersectsWith(p.Clip) : r.Width < 1 || r.Height < 1 || !r.IntersectsWith(p.Clip))
             {
                 continue;
             }
-            if (d.Image is { } image)
+            // A picture that is turned, mirrored or cropped is drawn like a shape that is filled with it.
+            if (d.Image is { } image && d.Shape is null)
             {
                 dc.DrawImage(image, r);
                 continue;
@@ -409,6 +423,11 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
             if (d.Slicer is { } slicer)
             {
                 painter.Slicers.Draw(dc, slicer.Info, OnPixels(r), zoom, onPaper ? 0 : pixel, onPaper);
+                continue;
+            }
+            if (d.Shape is { } shape && !(d.IsButton && (d.Drawing.Button is not null || !d.IsSeen)))
+            {
+                painter.Shapes.Draw(dc, shape, r, zoom);
                 continue;
             }
             if (d.IsButton)

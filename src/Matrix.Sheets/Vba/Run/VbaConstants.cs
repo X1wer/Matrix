@@ -25,13 +25,18 @@ internal static class VbaConstants
         + "xlThemeFontNone 0 xlThemeFontMajor 1 xlThemeFontMinor 2 xlThemeColorDark1 1 xlThemeColorLight1 2 xlThemeColorDark2 3 xlThemeColorLight2 4 xlThemeColorAccent1 5 xlThemeColorAccent2 6 xlThemeColorAccent3 7 xlThemeColorAccent4 8 xlThemeColorAccent5 9 xlThemeColorAccent6 10 "
         // Copying
         + "xlPasteAll -4104 xlPasteValues -4163 xlPasteFormulas -4123 xlPasteFormats -4122 xlPasteAllExceptBorders 7 xlPasteColumnWidths 8 xlPasteValuesAndNumberFormats 12 xlPasteFormulasAndNumberFormats 11 xlPasteComments -4144 xlPasteValidation 6 xlPasteAllUsingSourceTheme 13 "
-        + "xlPasteSpecialOperationNone -4142 xlPasteSpecialOperationAdd 2 xlPasteSpecialOperationSubtract 3 xlPasteSpecialOperationMultiply 4 xlPasteSpecialOperationDivide 5 xlCopy 1 xlCut 2 "
+        + "xlPasteSpecialOperationNone -4142 xlPasteSpecialOperationAdd 2 xlPasteSpecialOperationSubtract 3 xlPasteSpecialOperationMultiply 4 xlPasteSpecialOperationDivide 5 xlAdd 2 xlSubtract 3 xlMultiply 4 xlDivide 5 xlPasteAllMergingConditionalFormats 14 xlCopy 1 xlCut 2 "
         // Sorting, filtering, finding
-        + "xlAscending 1 xlDescending 2 xlYes 1 xlNo 2 xlGuess 0 xlSortOnValues 0 xlSortOnCellColor 1 xlSortOnFontColor 2 xlSortNormal 0 xlSortTextAsNumbers 1 xlTopToBottom 1 xlLeftToRight 2 xlSortColumns 1 xlSortRows 2 xlPinYin 1 xlStroke 2 "
-        + "xlAnd 1 xlOr 2 xlTop10Items 3 xlBottom10Items 4 xlTop10Percent 5 xlBottom10Percent 6 xlFilterValues 7 xlFilterCellColor 8 xlFilterFontColor 9 xlFilterDynamic 11 "
+        + "xlAscending 1 xlDescending 2 xlYes 1 xlNo 2 xlGuess 0 xlSortOnValues 0 xlSortOnCellColor 1 xlSortOnFontColor 2 xlSortOnIcon 3 xlSortNormal 0 xlSortTextAsNumbers 1 xlTopToBottom 1 xlLeftToRight 2 xlSortColumns 1 xlSortRows 2 xlPinYin 1 xlStroke 2 "
+        + "xlAnd 1 xlOr 2 xlTop10Items 3 xlBottom10Items 4 xlTop10Percent 5 xlBottom10Percent 6 xlFilterValues 7 xlFilterCellColor 8 xlFilterFontColor 9 xlFilterIcon 10 xlFilterDynamic 11 xlFilterNoFill 12 xlFilterAutomaticFontColor 13 xlFilterNoIcon 14 "
+        + "xlFilterToday 1 xlFilterYesterday 2 xlFilterTomorrow 3 xlFilterThisWeek 4 xlFilterLastWeek 5 xlFilterNextWeek 6 xlFilterThisMonth 7 xlFilterLastMonth 8 xlFilterNextMonth 9 xlFilterThisQuarter 10 xlFilterLastQuarter 11 xlFilterNextQuarter 12 "
+        + "xlFilterThisYear 13 xlFilterLastYear 14 xlFilterNextYear 15 xlFilterYearToDate 16 xlFilterAllDatesInPeriodQuarter1 17 xlFilterAllDatesInPeriodQuarter2 18 xlFilterAllDatesInPeriodQuarter3 19 xlFilterAllDatesInPeriodQuarter4 20 "
+        + "xlFilterAllDatesInPeriodJanuary 21 xlFilterAllDatesInPeriodFebruray 22 xlFilterAllDatesInPeriodMarch 23 xlFilterAllDatesInPeriodApril 24 xlFilterAllDatesInPeriodMay 25 xlFilterAllDatesInPeriodJune 26 xlFilterAllDatesInPeriodJuly 27 "
+        + "xlFilterAllDatesInPeriodAugust 28 xlFilterAllDatesInPeriodSeptember 29 xlFilterAllDatesInPeriodOctober 30 xlFilterAllDatesInPeriodNovember 31 xlFilterAllDatesInPeriodDecember 32 xlFilterAboveAverage 33 xlFilterBelowAverage 34 "
         + "xlValues -4163 xlFormulas -4123 xlComments -4144 xlPart 2 xlWhole 1 xlByRows 1 xlByColumns 2 xlNext 1 xlPrevious 2 "
         + "xlCellTypeLastCell 11 xlCellTypeVisible 12 xlCellTypeBlanks 4 xlCellTypeConstants 2 xlCellTypeFormulas -4123 xlCellTypeComments -4144 xlNumbers 1 xlTextValues 2 xlLogical 4 xlErrors 16 "
-        + "xlFillDefault 0 xlFillCopy 1 xlFillSeries 2 xlFillFormats 3 xlFillValues 4 xlFillDays 5 xlFillWeekdays 6 xlFillMonths 7 xlFillYears 8 xlLinearTrend 9 xlGrowthTrend 10 "
+        + "xlFillDefault 0 xlFillCopy 1 xlFillSeries 2 xlFillFormats 3 xlFillValues 4 xlFillDays 5 xlFillWeekdays 6 xlFillMonths 7 xlFillYears 8 xlLinearTrend 9 xlGrowthTrend 10 xlFlashFill 11 "
+        + "xlNoRestrictions 0 xlUnlockedCells 1 xlNoSelection -4142 "
         // Windows of macros: how they are shown and closed, keys, the colours of Windows, and what their controls can be set to
         + "vbModeless 0 vbModal 1 vbFormControlMenu 0 vbFormCode 1 vbAppWindows 2 vbAppTaskManager 3 "
         + "vbKeyLButton 1 vbKeyRButton 2 vbKeyCancel 3 vbKeyMButton 4 vbKeyBack 8 vbKeyTab 9 vbKeyClear 12 vbKeyReturn 13 vbKeyShift 16 vbKeyControl 17 vbKeyMenu 18 vbKeyPause 19 vbKeyCapital 20 vbKeyEscape 27 vbKeySpace 32 vbKeyPageUp 33 "

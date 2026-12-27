@@ -234,7 +234,7 @@ public class VbaRunTests
     // Into the middle of a loop that has not begun.
     [InlineData("GoTo Bent\nFor i = 1 To 3\nBent:\nx = x + 1\nNext", 92)]
     [InlineData("GoTo Bent\nFor Each i In Array(1, 2)\nBent:\nx = x + 1\nNext", 92)]
-    [InlineData("x = InStr(1, \"a\", \"a\", 7)", 5)]
+    [InlineData("x = InStr(1, \"a\", \"a\", 2)", 5)]
     [InlineData("x = Range(\"nincs ilyen\").Value", 1004)]
     [InlineData("Range(\"A1\").Offset(-1, 0).Select", 1004)]
     [InlineData("Err.Raise 1234, , \"ez\"", 1234)]

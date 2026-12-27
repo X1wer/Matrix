@@ -96,7 +96,14 @@ public interface IDocument
     /// </summary>
     (string Extension, Func<byte[]> Content) RecoveryCopy(CancellationToken stop);
 
-    void ShowPrintPage();
+    /// <param name="pdf">The user wants a PDF, not paper.</param>
+    void ShowPrintPage(bool pdf = false);
+
+    /// <summary>A step is about to be undone, or done again (true); false when the document has something to ask first and goes on by itself.</summary>
+    bool BeforeStep(bool forward) => true;
+
+    /// <summary>Undoes a step, or does it again; null when there is none. A large document may have that done on another thread (<see cref="ShellViewModel.Aside"/>).</summary>
+    Step? Step(bool forward) => forward ? History.Redo() : History.Undo();
 
     /// <summary>A step was undone or done again: shows the place where that happened.</summary>
     void ShowPlace(Step step);

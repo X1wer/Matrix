@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Common.Editing;
 using Matrix.Common.Forms;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Formats;
@@ -57,6 +58,21 @@ public sealed class TableRecords(Editor editor, TableInfo table, Func<Exception,
     public Action<TableInfo, int>? Written { get; init; }
 
     private Workbook Book => editor.Book;
+
+    /// <summary>How an edit is carried out: a window does those of large tables on another thread, and is through with them when this returns. Null: at once.</summary>
+    public Action<Action>? Around { get; init; }
+
+    private void Do(Action edit)
+    {
+        if (Around is { } around)
+        {
+            around(edit);
+        }
+        else
+        {
+            edit();
+        }
+    }
 
     public TableInfo Table => Now.Table;
 
@@ -254,7 +270,7 @@ public sealed class TableRecords(Editor editor, TableInfo table, Func<Exception,
         _family ??= new() { [_part] = this };
         if (!_family.TryGetValue(table.Part, out var records))
         {
-            _family[table.Part] = records = new TableRecords(editor, table, explain) { Written = Written, _family = _family };
+            _family[table.Part] = records = new TableRecords(editor, table, explain) { Written = Written, Around = Around, _family = _family };
         }
         return records;
     }
@@ -400,14 +416,17 @@ public sealed class TableRecords(Editor editor, TableInfo table, Func<Exception,
                     editor.SetInput(t.Sheet, row, col, typed, all);
                 }
             }
-            if (history.CanUndo && history.Position == _written.Position && row == _written.Row)
+            Do(() =>
             {
-                history.Extend(Edit);
-            }
-            else
-            {
-                history.Run(isNew ? "undo.newRecord" : "undo.record", Edit, new Editor.Place(t.Sheet, Area.Of(row, col)));
-            }
+                if (history.CanUndo && history.Position == _written.Position && row == _written.Row)
+                {
+                    history.Extend(Edit);
+                }
+                else
+                {
+                    history.Run(isNew ? "undo.newRecord" : "undo.record", Edit, new Editor.Place(t.Sheet, Area.Of(row, col)));
+                }
+            });
             Written?.Invoke(Now.Table, row);
             _written = (history.Position, row);
         }
@@ -449,7 +468,7 @@ public sealed class TableRecords(Editor editor, TableInfo table, Func<Exception,
         var row = RowOf(record);
         try
         {
-            Book.History.Run("undo.deleteRecord", () => editor.DeleteTableRows(s.Table, row, row), new Editor.Place(s.Table.Sheet, Area.Of(row, s.Table.Area.Col1)));
+            Do(() => Book.History.Run("undo.deleteRecord", () => editor.DeleteTableRows(s.Table, row, row), new Editor.Place(s.Table.Sheet, Area.Of(row, s.Table.Area.Col1))));
             Rest();
             return null;
         }
@@ -493,7 +512,11 @@ public sealed class TableRecords(Editor editor, TableInfo table, Func<Exception,
 
     public int? Step(bool forward, long after)
     {
-        var step = CanStep(forward, after) ? forward ? Book.History.Redo() : Book.History.Undo() : null;
+        Step? step = null;
+        if (CanStep(forward, after))
+        {
+            Do(() => step = forward ? Book.History.Redo() : Book.History.Undo());
+        }
         Rest();
         var t = Now.Table;
         return step?.Before is Editor.Place { Area: var a } place && place.Sheet == t.Sheet && a.Row1 >= t.DataArea.Row1 && a.Row1 <= t.DataArea.Row2 + 1 ? a.Row1 - t.DataArea.Row1 : null;

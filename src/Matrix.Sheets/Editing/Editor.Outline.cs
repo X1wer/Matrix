@@ -44,9 +44,19 @@ public sealed partial class Editor
         }
     }
 
-    private Lines LinesOf(Sheet sheet, bool rows)
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="rows">Rows, not columns.</param>
+    /// <param name="folds">They are only hidden or shown.</param>
+    private Lines LinesOf(Sheet sheet, bool rows, bool folds = false)
     {
-        CheckFilter(sheet);
+        if (folds)
+        {
+            CheckMay(sheet, rows ? Permissions.Rows : Permissions.Columns);
+        }
+        else
+        {
+            CheckOpen(sheet);
+        }
         return new Lines(Book, sheet, rows);
     }
 
@@ -123,7 +133,7 @@ public sealed partial class Editor
     /// <summary>Folds a group up or out. Groups within it that were folded up themselves stay so.</summary>
     public void Fold(Sheet sheet, OutlineGroup group, bool fold)
     {
-        var lines = LinesOf(sheet, group.Rows);
+        var lines = LinesOf(sheet, group.Rows, true);
         using var note = Note(sheet, lines.Of(group.First, group.Last), () => new FoldStep(group.Rows, group.Level, fold));
         Do(fold ? "undo.fold" : "undo.unfold", sheet, lines.Of(group.First, group.Last), () =>
         {
@@ -155,7 +165,7 @@ public sealed partial class Editor
     /// <summary>Shows the rows or columns up to a level: 1 leaves only what is in no group.</summary>
     public void ShowLevel(Sheet sheet, bool rows, int level)
     {
-        var lines = LinesOf(sheet, rows);
+        var lines = LinesOf(sheet, rows, true);
         var groups = lines.Outline.Groups;
         using var note = Note(sheet, [], () => new FoldLevelStep(rows, level > lines.Outline.Depth ? 0 : level));
         if (groups.Count == 0)

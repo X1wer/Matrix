@@ -36,8 +36,17 @@ public sealed record SeriesData(ChartGroup Group, ChartSeries Series, string Nam
     /// <summary>Null where there is nothing to draw.</summary>
     public IReadOnlyList<double?> Values { get; init; } = [];
 
-    /// <summary>For scatter charts only.</summary>
+    /// <summary>For points and bubbles only.</summary>
     public IReadOnlyList<double?> X { get; init; } = [];
+
+    /// <summary>The sizes of bubbles; empty when they are all alike.</summary>
+    public IReadOnlyList<double?> Sizes { get; init; } = [];
+
+    /// <summary>The number formats of the sizes.</summary>
+    public ChartItems SizeItems { get; init; } = ChartItems.None;
+
+    /// <summary>The steps of a histogram: from where to where each of them goes; an end that is open is infinite.</summary>
+    public IReadOnlyList<(double From, double To)> Steps { get; init; } = [];
 
     /// <summary>Places a line passes over instead of breaking: the "not available" error means this.</summary>
     public IReadOnlySet<int> Passed { get; init; } = new HashSet<int>();
@@ -64,6 +73,11 @@ public sealed class ChartData
 
     public CultureInfo Culture => Book.Culture;
 
+    internal bool IsHungarian => Culture.TwoLetterISOLanguageName == "hu";
+
+    /// <summary>What the bars of a waterfall are called.</summary>
+    public string NameOf(ChartChange change) => change switch { ChartChange.Up => IsHungarian ? "Növekedés" : "Increase", ChartChange.Down => IsHungarian ? "Csökkenés" : "Decrease", _ => IsHungarian ? "Végösszeg" : "Total" };
+
     /// <summary>In the order in which they are drawn and listed.</summary>
     public IReadOnlyList<SeriesData> Series { get; private set; } = [];
 
@@ -85,25 +99,50 @@ public sealed class ChartData
         {
             foreach (var s in g.Series)
             {
+                var name = data.TextOf(s.NameXml, home);
+                if (g.IsShare)
+                {
+                    if (series is [.., var bars])
+                    {
+                        series.Add(data.Shares(g, s, bars));
+                    }
+                    continue;
+                }
                 var values = Next(s.ValueXml);
                 var categories = Levels(Next(s.CategoryXml), values.Count);
-                var name = data.TextOf(s.NameXml, home);
-                var scatter = g.Kind == ChartKind.Scatter;
-                series.Add(new SeriesData(g, s, name ?? (data.Culture.TwoLetterISOLanguageName == "hu" ? "Adatsor" : "Series") + (s.Index + 1).ToString(CultureInfo.InvariantCulture))
+                var across = g.Kind is ChartKind.Scatter or ChartKind.Bubble;
+                var sizes = g.Kind == ChartKind.Bubble ? Next(s.SizeXml) : ChartItems.None;
+                var made = new SeriesData(g, s, name ?? (data.IsHungarian ? "Adatsor" : "Series") + (s.Index + 1).ToString(CultureInfo.InvariantCulture))
                 {
                     HasName = name is not null,
                     Items = values,
                     Values = [.. values.Values.Select(Number)],
                     Passed = values.Values.Select((v, i) => (v, i)).Where(x => x.v.IsError && x.v.Error == ErrorCode.NA).Select(x => x.i).ToHashSet(),
                     Categories = categories,
-                    X = scatter ? Across(categories, values.Count) : [],
-                });
+                    X = across ? Across(categories, values.Count) : [],
+                    // A text is no size, and one that is missing is none either.
+                    Sizes = [.. sizes.Values.Select(v => v.IsNumber && double.IsFinite(v.Number) ? v.Number : (double?)null)],
+                    SizeItems = sizes,
+                };
+                series.Add(g.Bins is { } bins ? ChartSteps.Of(made, bins, data) : made);
             }
         }
         data.Series = series;
         data.Title = chart.Title is { } t && data.TextOf(Chart.Child(t.Xml, "tx"), home) is { } own ? own
             : !chart.NoTitle && series.Count == 1 && series[0].HasName ? series[0].Name : "";
         return data;
+    }
+
+    /// <summary>The line of a Pareto chart: how much of the whole the bars up to this one are.</summary>
+    private SeriesData Shares(ChartGroup group, ChartSeries series, SeriesData bars)
+    {
+        var whole = bars.Values.Sum(v => Math.Max(0, v ?? 0));
+        var sum = 0.0;
+        List<double?> shares = [.. bars.Values.Select(v => whole > 0 ? (double?)Math.Min(1, (sum += Math.Max(0, v ?? 0)) / whole) : null)];
+        return new SeriesData(group, series, IsHungarian ? "Együtt" : "Together")
+        {
+            HasName = true, Values = shares, Categories = bars.Categories, Items = new ChartItems([.. shares.Select(v => v is { } n ? (CellValue)n : CellValue.Empty)], [.. shares.Select(_ => "0%")], true),
+        };
     }
 
     /// <summary>As charts take cells: a text counts as zero, an error is not drawn.</summary>
@@ -123,7 +162,7 @@ public sealed class ChartData
     public string Text(CellValue v, string format) => v.Kind switch
     {
         ValueKind.Empty => "",
-        ValueKind.Error => Errors.Name(v.Error, Culture.TwoLetterISOLanguageName == "hu"),
+        ValueKind.Error => Errors.Name(v.Error, IsHungarian),
         _ => NumberFormat.For(format).Format(v, Culture, Book.Date1904).Text.Trim(),
     };
 
@@ -140,6 +179,11 @@ public sealed class ChartData
         {
             var lines = rich.Elements().Where(e => e.Name.LocalName == "p").Select(p => string.Concat(p.Elements().Where(e => e.Name.LocalName is "r" or "fld" or "br").Select(r => r.Name.LocalName == "br" ? "\n" : Chart.Child(r, "t")?.Value ?? "")));
             return string.Join("\n", lines) is { } typed && !string.IsNullOrWhiteSpace(typed) ? typed.Trim() : null;
+        }
+        if (Chart.Child(tx, "txData") is { } typedNow)
+        {
+            // In the newer charts the text of a cell and a typed one stand in the same place.
+            return Chart.Child(typedNow, "v") is { } shown && !string.IsNullOrWhiteSpace(shown.Value) ? Files.XText.Decode(shown.Value).Trim() : null;
         }
         if (Chart.Child(tx, "v") is { } v)
         {

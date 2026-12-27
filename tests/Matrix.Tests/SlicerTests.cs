@@ -41,6 +41,27 @@ public class SlicerTests
 
     private static PivotTable Table(Workbook book, string name) => Assert.Single(book.Sheets.SelectMany(s => s.Pivots.All), t => t.Name == name);
 
+    /// <summary>Excel keeps a name for every slicer. Without it, or with another one, the whole file is damaged for it.</summary>
+    [Fact]
+    public void ItsNameStaysAsLongAsItIsThere()
+    {
+        var (c, table) = WithTable();
+        c.Ed.AddSlicer(table, "Bolt", There);
+        var name = Assert.Single(c.Book.Names, c.Ed.IsOfSlicer);
+        Assert.Equal("#N/A", name.Text);
+        var before = Calc.State(c.Book);
+        foreach (var act in new Action[] { () => c.Ed.SetName(name, "Más", null, c.S, default), () => c.Ed.SetName(name, name.Name, "5", c.S, default), () => c.Ed.DefineName(name.Name, c.S, Calc.Range("A1")), () => c.Ed.DeleteName(name, c.S) })
+        {
+            Assert.Equal("refused.nameOfSlicer", Assert.Throws<EditRefusedException>(act).Key);
+        }
+        Assert.Equal("refused.nameTaken", Assert.Throws<EditRefusedException>(() => c.Ed.SetName(null, name.Name, "5", c.S, default)).Key);
+        Assert.Equal(before, Calc.State(c.Book));
+        // Others may use it.
+        c.Ed.SetName(null, "Más", "=" + name.Name, c.S, default);
+        c.Ed.DeleteSlicer(c.Book.Slicers.All.First());
+        Assert.DoesNotContain(c.Book.Names, n => n.Name == name.Name);
+    }
+
     /// <summary>Saved, read again and still the same; the file for Excel is kept by the check.</summary>
     private static (Workbook Book, Editor Ed) Again(Workbook book)
     {
@@ -51,6 +72,27 @@ public class SlicerTests
             Assert.Equal("", Reason(ed, t));
         }
         return (now, ed);
+    }
+
+    /// <summary>A number beside days stays a number in the slicer, whether the table shows the column or not, and also in the file opened again.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NumbersBesideDaysAreCalledNumbers(bool isShown)
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Mikor|Bolt|Ár/12|Piac|1/2026.03.04|Kert|2/szöveg|Piac|3/2026.03.05|Kert|4");
+        var table = c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, Area.Of(1, 1))), new PivotPlan { Rows = [new PivotBy(isShown ? 0 : 1)], Values = [new PivotAsk(2)] }, "Kimutatás").Table;
+        c.Ed.AddSlicer(table, "Mikor", false, There);
+        string Names(Editor ed) => string.Join("|", ed.SliceItems(Named(ed.Book, "Mikor").Cache).Select(i => i.Name).Order(StringComparer.Ordinal));
+        var names = Names(c.Ed);
+        Assert.Contains("12", names.Split('|'));
+        Assert.DoesNotContain("1900", names);
+        Assert.Equal(2, names.Split('|').Count(n => n.StartsWith("2026", StringComparison.Ordinal)));
+        c.Ed.Slice(Named(c.Book, "Mikor"), ["12", "szöveg"]);
+        Assert.Equal(["12", "szöveg"], c.Ed.SliceItems(Named(c.Book, "Mikor").Cache).Where(i => i.IsOn).Select(i => i.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(names, Names(c.Ed));
+        var (_, ed) = Again(c.Book);
+        Assert.Equal(names, Names(ed));
     }
 
     // ---- Tables ----

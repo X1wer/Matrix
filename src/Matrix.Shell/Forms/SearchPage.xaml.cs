@@ -117,13 +117,13 @@ public partial class SearchPage : UserControl, IPage
 
     private void OnLanguage(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        Dispatcher.BeginInvoke(() =>
+        Dispatcher.BeginInvoke(() => Shell.WhenBack(() =>
         {
             if (IsLoaded)
             {
                 Search();
             }
-        });
+        }));
     }
 
     // ---- Searching ----
@@ -147,6 +147,13 @@ public partial class SearchPage : UserControl, IPage
     /// <summary>A little at a time: typing goes on meanwhile, and what has been found so far is there at once.</summary>
     private void GoOn()
     {
+        if (Shell.IsAway)
+        {
+            // Another thread is changing what is searched.
+            _goesOn = true;
+            Shell.WhenBack(GoOn);
+            return;
+        }
         if (_version != _search.Source.Version)
         {
             _version = _search.Source.Version;

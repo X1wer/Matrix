@@ -356,10 +356,10 @@ public sealed partial class Editor
 
     // ---- Rules go with their cells ----
 
-    private void PasteRules(Clip clip, Sheet sheet, Area target, int down, int across, List<int>? rows, bool transpose, bool checks)
+    private void PasteRules(Clip clip, Sheet sheet, Area target, int down, int across, List<int>? rows, bool transpose, bool checks, bool rules = true)
     {
         var source = clip.Area;
-        if (RuleEdit.Concerns(clip.Xml, source) || RuleEdit.Concerns(sheet.Xml, target))
+        if (rules && (RuleEdit.Concerns(clip.Xml, source) || RuleEdit.Concerns(sheet.Xml, target)))
         {
             var edit = new RuleEdit(Book, sheet);
             edit.Take(clip.Sheet, clip.Xml, source, target, Map, transpose ? (tree, _, _) => TurnOver(tree) : null);

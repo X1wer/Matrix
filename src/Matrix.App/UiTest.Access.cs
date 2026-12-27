@@ -118,6 +118,11 @@ internal sealed partial class UiTest
                 break;
             }
             been.Add(at);
+            if (VisualTreeHelper.GetParent(at) is Panel { } group && KeyboardNavigation.GetTabNavigation(group) == KeyboardNavigationMode.Once)
+            {
+                // At once: when the keyboard has left the panel, it may show something else.
+                Arrows([at]);
+            }
             for (DependencyObject? up = at; up is not null; up = VisualTreeHelper.GetParent(up))
             {
                 if (up is ListBox or ComboBox)
@@ -132,21 +137,24 @@ internal sealed partial class UiTest
             }
             now = at;
         }
+        Arrows(been.OfType<UIElement>());
+
         // Of buttons that exclude each other, or in a grid, the arrows lead to the others.
-        foreach (var direction in new[] { FocusNavigationDirection.Right, FocusNavigationDirection.Down })
+        void Arrows(IEnumerable<UIElement> begin)
         {
-            for (var again = true; again;)
+            var open = new Queue<UIElement>(begin);
+            while (open.TryDequeue(out var from))
             {
-                again = false;
-                foreach (var from in been.OfType<UIElement>().Where(e => e.IsVisible).ToList())
+                foreach (var direction in new[] { FocusNavigationDirection.Right, FocusNavigationDirection.Down })
                 {
-                    if (from.PredictFocus(direction) is Control to && wanted.Contains(to) && to.Focusable && been.Add(to))
+                    if (from.IsVisible && from.PredictFocus(direction) is Control to && wanted.Contains(to) && to.Focusable && been.Add(to))
                     {
-                        again = true;
+                        open.Enqueue(to);
                     }
                 }
             }
         }
+
         var missed = wanted.Where(c => !been.Contains(c)).Select(c => $"{c.GetType().Name} {c.Name} [{NameOf(c)}] focusable: {c.Focusable}, tab: {c.IsTabStop}").ToList();
         Check(missed.Count == 0, $"the keys lead to all {wanted.Count} things of {what}: " + string.Join("; ", missed.Take(12)));
     }
@@ -526,6 +534,7 @@ internal sealed partial class UiTest
     private async Task ScreenReader()
     {
         Go("B3");
+        View.Grid.BringIntoView(2, 1);
         View.FocusSheet();
         await Settle();
         var handle = new WindowInteropHelper(_window).Handle;

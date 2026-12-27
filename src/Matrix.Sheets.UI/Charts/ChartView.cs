@@ -114,6 +114,18 @@ public sealed class ChartView : FrameworkElement
 
     private void Render()
     {
+        if (Chart is { Home.Book.IsHeld: true })
+        {
+            // Another thread is changing the workbook; its picture stays until that is through.
+            var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            later.Tick += (_, _) =>
+            {
+                later.Stop();
+                Render();
+            };
+            later.Start();
+            return;
+        }
         _due = false;
         if (Chart is not { } chart || !IsVisible || RenderSize is not { Width: > 8, Height: > 8 } || SheetGrid.PixelsPerUnit(this) is not { } scale)
         {

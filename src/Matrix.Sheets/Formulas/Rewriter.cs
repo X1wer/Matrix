@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using Matrix.Sheets.Editing;
 using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.Formulas;
@@ -85,6 +86,69 @@ public static class Rewriter
         var result = AreaNode.From(spec, now, a.Shape, abs, to.Row, to.Col);
         return result == a ? node : result;
     });
+
+    /// <summary>
+    /// Gives a name another name wherever it is meant; what LET and LAMBDA call the same is not. Refused where one of theirs is called like the new one: the formula would
+    /// mean that then.
+    /// </summary>
+    internal static Node RenameNames(Node tree, Func<string, SheetSpec?, bool> isMeant, string now)
+    {
+        return Walk(tree, []);
+
+        Node Walk(Node node, HashSet<string> own)
+        {
+            if (node is BinaryNode)
+            {
+                var chain = new Stack<BinaryNode>();
+                while (node is BinaryNode b)
+                {
+                    chain.Push(b);
+                    node = b.Left;
+                }
+                node = Walk(node, own);
+                while (chain.TryPop(out var b))
+                {
+                    var right = Walk(b.Right, own);
+                    node = ReferenceEquals(node, b.Left) && ReferenceEquals(right, b.Right) ? b : new BinaryNode(b.Op, node, right);
+                }
+                return node;
+            }
+            Node One(Node arg, Func<Node, Node> make) => Walk(arg, own) is var a && ReferenceEquals(a, arg) ? node : make(a);
+            IReadOnlyList<Node> List(IReadOnlyList<Node> args)
+            {
+                var changed = args.Select(a => Walk(a, own)).ToList();
+                return changed.SequenceEqual(args, ReferenceEqualityComparer.Instance) ? args : changed;
+            }
+            bool Is(string name, SheetSpec? spec) => !(spec is null && own.Contains(name)) && isMeant(name, spec) && (spec is null && own.Contains(now) ? throw new EditRefusedException("refused.nameTaken", now) : true);
+            switch (node)
+            {
+                case NameNode n:
+                    return Is(n.Name, n.Sheet) ? n with { Name = now } : n;
+                case ParenNode p:
+                    return One(p.Arg, a => new ParenNode(a));
+                case UnaryNode u:
+                    return One(u.Arg, a => new UnaryNode(u.Op, a));
+                case PercentNode p:
+                    return One(p.Arg, a => new PercentNode(a));
+                case SpillNode s:
+                    return One(s.Arg, a => new SpillNode(a));
+                case SingleNode s:
+                    return One(s.Arg, a => new SingleNode(a));
+                case InvokeNode i:
+                    return (Walk(i.Target, own), List(i.Args)) is var (target, args) && ReferenceEquals(target, i.Target) && ReferenceEquals(args, i.Args) ? i : new InvokeNode(target, args);
+                case CallNode c:
+                    if (c.Name is "LET" or "LAMBDA")
+                    {
+                        own = new HashSet<string>(own, StringComparer.OrdinalIgnoreCase);
+                        own.UnionWith(FormulaTrace.OwnNames(c));
+                    }
+                    var called = c.Function is null && Is(c.Name, c.Sheet) ? c with { Name = now } : c;
+                    return List(c.Args) is var all && ReferenceEquals(all, c.Args) ? called : called with { Args = all };
+                default:
+                    return node;
+            }
+        }
+    }
 
     /// <summary>How many levels a formula has. This alone may be asked of one that is too deep for the rest.</summary>
     internal static int Height(Node tree)

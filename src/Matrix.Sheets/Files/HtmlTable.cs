@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using Matrix.Common.Editing;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Model;
 
@@ -19,11 +20,17 @@ public sealed record HtmlCell(int Row, int Col, string Text)
     /// <summary>The exact number behind the text; spreadsheets add it.</summary>
     public double? Number { get; init; }
 
+    /// <summary>The page says that it is a text, whatever it looks like.</summary>
+    public bool IsText { get; init; }
+
     public StyleChange Style { get; init; } = new();
+
+    /// <summary>Tables that stand in the cell, each with the text in front of it; only until they have been laid out.</summary>
+    internal IReadOnlyList<(string Before, HtmlTable Table)>? Inside { get; init; }
 }
 
 /// <summary>
-/// The tables of a page from the clipboard. A page from anywhere is only read: nothing in it is run, fetched or opened,
+/// The tables of a page, from the clipboard or from a file. A page from anywhere is only read: nothing in it is run, fetched or opened,
 /// its links and pictures are left out, and all that comes of it is text with simple formats.
 /// </summary>
 public sealed class HtmlTable
@@ -35,7 +42,7 @@ public sealed class HtmlTable
     private static readonly HashSet<string> Skipped = ["script", "noscript", "title", "template", "svg", "math", "textarea", "select", "object", "iframe", "audio", "video", "canvas", "xml"];
     private static readonly HashSet<string> Blocks = ["p", "div", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "section", "article", "header", "footer", "dt", "dd", "figure", "caption", "address", "hr"];
 
-    private readonly List<HtmlCell> _cells = [];
+    private List<HtmlCell> _cells = [];
 
     private HtmlTable()
     {
@@ -46,6 +53,15 @@ public sealed class HtmlTable
     public int Rows { get; private set; }
 
     public int Cols { get; private set; }
+
+    /// <summary>Rows of a file the page does not show.</summary>
+    public IReadOnlySet<int> HiddenRows => _hidden;
+
+    /// <summary>What a spreadsheet says about its columns, in points of the screen; null for one that is as wide as usual.</summary>
+    public IReadOnlyList<(int? Width, bool IsHidden)> Columns => _columns;
+
+    /// <summary>How many cells of a file have a formula. They come as their results: a page may be from anyone.</summary>
+    public int Formulas { get; private set; }
 
     /// <summary>What an element gives to the text in it.</summary>
     private sealed record Look
@@ -109,6 +125,10 @@ public sealed class HtmlTable
         public int Cols { get; init; } = 1;
 
         public double? Number { get; init; }
+
+        public bool IsText { get; init; }
+
+        public List<(string, HtmlTable)>? Inside { get; set; }
     }
 
     /// <summary>The tables of a page with the texts between them; null when it has no table.</summary>
@@ -123,11 +143,174 @@ public sealed class HtmlTable
         return result._cells.Count > 0 && result.Rows > 0 ? result : null;
     }
 
+    /// <summary>
+    /// The same for a page that is a file. Pages are often laid out with tables: those that stand in the cells of others are taken out
+    /// of them here, and come one below the other. Rows that are not shown are taken along, hidden.
+    /// </summary>
+    /// <param name="html">The page.</param>
+    /// <param name="css">Formats that stand in another part of the same file.</param>
+    public static HtmlTable? ReadFile(string html, string css = "")
+    {
+        if (html.Length > MaxLength)
+        {
+            throw new Matrix.Common.Files.FileOpenException(Matrix.Common.Files.OpenProblem.TooLarge, "the page is too long");
+        }
+        if (!html.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var result = new HtmlTable { _isFile = true };
+        try
+        {
+            result.ReadRules(css);
+            result.Parse(html);
+        }
+        catch (EditRefusedException e)
+        {
+            throw new Matrix.Common.Files.FileOpenException(Matrix.Common.Files.OpenProblem.TooLarge, "too many cells", e);
+        }
+        // The word may stand in a script, or the tables be in frames: files of their own, which nobody goes to look for.
+        return result._hasTable && result._cells.Exists(c => c.Text.Length > 0) && result.Rows > 0 ? result : null;
+    }
+
+    private bool _isFile;
+    private bool _hasTable;
+
+    /// <summary>The table has lines around its cells, in the old way (border="1").</summary>
+    private bool _hasLines;
+    private HashSet<int> _hidden = [];
+    private List<(int? Width, bool IsHidden)> _columns = [];
+
+    /// <summary>Where the reading stood when a table began in a file.</summary>
+    private sealed record Outside(List<HtmlCell> Cells, int Rows, int Cols, HashSet<int> Hidden, List<(int?, bool)> Columns, Dictionary<int, int> Taken, Building? Cell, int Row, int Col, bool HasLines);
+
+    private readonly Stack<Outside> _outside = [];
+
+    /// <summary>A table within so many others is only text.</summary>
+    private const int MostNested = 40;
+
+    private void BeginTable()
+    {
+        _outside.Push(new Outside(_cells, Rows, Cols, _hidden, _columns, _taken, _cell, _row, _col, _hasLines));
+        (_cells, Rows, Cols, _hidden, _columns, _taken, _cell, _row, _col, _hasLines) = ([], 0, 0, [], [], [], null, -1, 0, false);
+    }
+
+    private void EndTable()
+    {
+        EndCell();
+        _hasTable |= _cells.Count > 0;
+        // The last rows are often there only to keep the columns apart.
+        var filled = _cells.Where(c => c.Text.Length > 0 || c.Inside is not null).Select(c => c.Row + c.Rows).DefaultIfEmpty(0).Max();
+        var before = Rows;
+        while (Rows > filled && _hidden.Remove(Rows - 1))
+        {
+            Rows--;
+        }
+        if (Rows < before)
+        {
+            _cells.RemoveAll(c => c.Row >= Rows);
+        }
+        var table = new HtmlTable { _cells = _cells, Rows = Rows, Cols = Cols, _hidden = _hidden, _columns = _columns };
+        table.LayOut();
+        var o = _outside.Pop();
+        (_cells, Rows, Cols, _hidden, _columns, _taken, _cell, _row, _col, _hasLines) = (o.Cells, o.Rows, o.Cols, o.Hidden, o.Columns, o.Taken, o.Cell, o.Row, o.Col, o.HasLines);
+        if (table.Rows == 0)
+        {
+            return;
+        }
+        if (_cell is not { } cell)
+        {
+            Append(table);
+            _row = Rows - 1;
+            return;
+        }
+        if (table.Rows > 1 && table.Cols > 1 && table._cells.Count(c => c.Text.Length > 0) > 2)
+        {
+            (cell.Inside ??= []).Add((cell.Text.ToString().Trim(' ', '\n'), table));
+            cell.Text.Clear();
+            (cell.Break, cell.Space) = (false, false);
+            return;
+        }
+        // A small one only keeps a few words apart.
+        var row = 0;
+        foreach (var c in table._cells.Where(c => c.Text.Length > 0))
+        {
+            cell.Break |= c.Row != row || cell.Text.Length > 0 && c.Col == 0;
+            cell.Space = true;
+            row = c.Row;
+            Before(cell);
+            cell.Text.Append(c.Text);
+        }
+    }
+
+    /// <summary>Puts a finished table below what is there.</summary>
+    private void Append(HtmlTable table)
+    {
+        if (_cells.Count == 0 && _columns.Count == 0)
+        {
+            _columns = table._columns;
+        }
+        _cells.AddRange(table._cells.Select(c => c with { Row = c.Row + Rows }));
+        _hidden.UnionWith(table._hidden.Select(r => r + Rows));
+        Rows += table.Rows;
+        Cols = Math.Max(Cols, table.Cols);
+    }
+
+    /// <summary>Takes tables out of the cells they stand in. A table that has some is only there for the layout: what is in its cells comes one below the other.</summary>
+    private void LayOut()
+    {
+        if (!_cells.Exists(c => c.Inside is not null))
+        {
+            return;
+        }
+        var old = _cells;
+        (_cells, Rows, Cols, _columns) = ([], 0, 0, []);
+        void Line(HtmlCell c, string text, int col)
+        {
+            if (text.Length > 0)
+            {
+                _cells.Add(c with { Row = Rows, Col = col, Text = text, Rows = 1, Cols = 1, Inside = null });
+                Cols = Math.Max(Cols, col + 1);
+            }
+        }
+        foreach (var row in old.GroupBy(c => c.Row).OrderBy(g => g.Key))
+        {
+            if (!row.Any(c => c.Inside is not null))
+            {
+                foreach (var c in row)
+                {
+                    Line(c, c.Text, c.Col);
+                }
+                Rows++;
+                continue;
+            }
+            foreach (var c in row)
+            {
+                foreach (var (before, table) in c.Inside ?? [])
+                {
+                    Line(c, before, 0);
+                    Rows += before.Length > 0 ? 1 : 0;
+                    Append(table);
+                }
+                Line(c, c.Text, 0);
+                Rows += c.Text.Length > 0 ? 1 : 0;
+            }
+        }
+        // Numbers of rows that belonged to the old order mean nothing any more.
+        _columns = [];
+    }
+
     // ---- The page ----
 
     private readonly Dictionary<string, string> _classes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What the rules of the page say of a tag with certain classes, read once: thousands of cells have the same ones.</summary>
+    private readonly Dictionary<(string Tag, string Classes), List<(string Name, string Value)>> _ruled = [];
+
+    /// <summary>Each name keeps a copy of what is said of it: a page of a few megabytes must not become gigabytes, however many blocks of rules it has.</summary>
+    private int _room = 8_000_000;
     private readonly List<Open> _open = [new Open("", new Look())];
-    private readonly Dictionary<int, int> _taken = [];
+    private Dictionary<int, int> _taken = [];
     private Building? _cell;
     private bool _office;
     private int _tables;
@@ -144,6 +327,7 @@ public sealed class HtmlTable
         var i = 0;
         while (i < html.Length)
         {
+            StopSign.Look();
             var next = html.IndexOf('<', i);
             if (next < 0)
             {
@@ -203,6 +387,10 @@ public sealed class HtmlTable
                 continue;
             }
             Start(name, attributes);
+        }
+        while (_outside.Count > 0)
+        {
+            EndTable();
         }
         EndCell();
     }
@@ -282,8 +470,7 @@ public sealed class HtmlTable
             i = comment < 0 || css.IndexOf("*/", comment + 2, StringComparison.Ordinal) is not (>= 0 and var end) ? css.Length : end + 2;
         }
         css = plain.ToString();
-        // Each name keeps a copy of what is said of it: a page of a few megabytes must not become gigabytes.
-        var room = 8_000_000;
+        _ruled.Clear();
         foreach (var rule in css.Split('}').Take(20_000))
         {
             var brace = rule.IndexOf('{');
@@ -293,11 +480,11 @@ public sealed class HtmlTable
             }
             foreach (var selector in rule[..brace].Split(',').Select(s => s.Trim()))
             {
-                if (selector.Length is > 0 and < 100 && room > 0 && _classes.GetValueOrDefault(selector, "").Length + rule.Length < 4000 && selector.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))
+                if (selector.Length is > 0 and < 100 && _room > 0 && _classes.GetValueOrDefault(selector, "").Length + rule.Length < 4000 && selector.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-'))
                 {
                     var all = _classes.GetValueOrDefault(selector, "") + ";" + rule[(brace + 1)..];
                     _classes[selector] = all;
-                    room -= all.Length;
+                    _room -= all.Length;
                 }
             }
         }
@@ -307,14 +494,33 @@ public sealed class HtmlTable
     {
         if (name == "table")
         {
-            _tables++;
-            if (_tables == 1)
+            if (_isFile && _outside.Count < MostNested)
+            {
+                if (_tables == 0)
+                {
+                    EndCell();
+                }
+                BeginTable();
+                _tables = 1;
+                _hasLines = attributes.TryGetValue("border", out var border) && border.Trim() is not ("0" or "0px");
+            }
+            else
+            {
+                _tables++;
+            }
+            if (_tables == 1 && !_isFile)
             {
                 EndCell();
                 _taken.Clear();
             }
         }
         var look = Describe(name, attributes);
+        if (name == "col" && _isFile && _office && _tables == 1 && _columns.Count < 1000)
+        {
+            var width = int.TryParse(attributes.GetValueOrDefault("width"), NumberStyles.None, CultureInfo.InvariantCulture, out var w) && w is > 0 and < 2000 ? w : (int?)null;
+            var span = int.TryParse(attributes.GetValueOrDefault("span"), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, 1000) : 1;
+            _columns.AddRange(Enumerable.Repeat((width, look.Hidden), span));
+        }
         if (name == "br")
         {
             Line(true);
@@ -328,13 +534,28 @@ public sealed class HtmlTable
             look = Describe(name, attributes);
             if (name == "tr")
             {
-                if (!look.Hidden)
+                // Excel writes several empty rows as one that is as high as all of them.
+                for (var more = RowsIn(attributes); more > 1 && !look.Hidden; more--)
+                {
+                    NextRow();
+                    Rows = Math.Max(Rows, _row + 1);
+                }
+                if (_isFile && look.Hidden && !Now.Hidden)
+                {
+                    NextRow();
+                    _hidden.Add(_row);
+                    look = look with { Hidden = false };
+                    Rows = Math.Max(Rows, _row + 1);
+                }
+                else if (!look.Hidden)
                 {
                     NextRow();
                 }
             }
-            else if (!look.Hidden)
+            else if (!look.Hidden || _isFile && !Now.Hidden)
             {
+                // Left out, the cells behind it would stand under wrong heads.
+                look = look with { Hidden = false };
                 StartCell(look, attributes);
             }
         }
@@ -346,10 +567,22 @@ public sealed class HtmlTable
         {
             Line(false);
         }
-        if (!Void.Contains(name) && _open.Count < 2000)
+        // Browsers go no deeper, either.
+        if (!Void.Contains(name) && _open.Count < 512)
         {
             _open.Add(new Open(name, look));
         }
+    }
+
+    private int RowsIn(Dictionary<string, string> attributes)
+    {
+        if (attributes.GetValueOrDefault("style") is not { } css || !css.Contains("mso-xlrowspan", StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
+        var many = Declarations(css).Where(d => d.Name == "mso-xlrowspan").Select(d => int.TryParse(d.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, 1_048_576) : 1).FirstOrDefault(1);
+        _covered += many;
+        return _covered > MaxCells ? throw new EditRefusedException("refused.tooMany") : many;
     }
 
     private void Close(string name)
@@ -367,7 +600,16 @@ public sealed class HtmlTable
             Line(false);
         }
         CloseTo([name], name == "table" ? null : "table");
-        if (name == "table" && _tables > 0 && --_tables == 0)
+        if (name != "table" || _tables == 0)
+        {
+            return;
+        }
+        if (_isFile && _tables == 1 && _outside.Count > 0)
+        {
+            EndTable();
+            _tables = _outside.Count > 0 ? 1 : 0;
+        }
+        else if (--_tables == 0)
         {
             _row = Rows - 1;
         }
@@ -436,9 +678,17 @@ public sealed class HtmlTable
         {
             throw new EditRefusedException("refused.tooMany");
         }
+        // Excel writes empty cells beside each other as one, and a text that reaches over its neighbours, too: those are not merged.
+        if (_hasLines && look is { Left: null, Right: null, Top: null, Bottom: null })
+        {
+            var line = new Edge(LineStyle.Thin, null);
+            look = look with { Left = line, Right = line, Top = line, Bottom = line };
+        }
+        var isLoose = attributes.GetValueOrDefault("style") is { } css && css.Contains("mso-ignore", StringComparison.OrdinalIgnoreCase) && css.IndexOf("colspan", StringComparison.OrdinalIgnoreCase) > css.IndexOf("mso-ignore", StringComparison.OrdinalIgnoreCase);
+        Formulas += _isFile && attributes.ContainsKey("x:fmla") ? 1 : 0;
         _cell = new Building(_row, _col, look)
         {
-            Rows = rows, Cols = cols,
+            Rows = isLoose ? 1 : rows, Cols = isLoose ? 1 : cols, IsText = attributes.ContainsKey("x:str"),
             Number = double.TryParse(attributes.GetValueOrDefault("x:num"), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null,
         };
         for (var c = _col; c < _col + cols; c++)
@@ -463,7 +713,7 @@ public sealed class HtmlTable
         {
             text = text[..32_767];
         }
-        _cells.Add(new HtmlCell(cell.Row, cell.Col, text) { Rows = cell.Rows, Cols = cell.Cols, Number = cell.Number, Style = StyleOf(cell, text) });
+        _cells.Add(new HtmlCell(cell.Row, cell.Col, text) { Rows = cell.Rows, Cols = cell.Cols, Number = cell.Number, IsText = cell.IsText, Style = StyleOf(cell, text), Inside = cell.Inside });
         Rows = Math.Max(Rows, cell.Row + 1);
         Cols = Math.Max(Cols, cell.Col + cell.Cols);
     }
@@ -539,17 +789,23 @@ public sealed class HtmlTable
             Common(cell, text);
             return;
         }
-        foreach (var part in Regex.Matches(text, @"\s+|\S+").Select(m => m.Value))
+        for (var i = 0; i < text.Length;)
         {
-            if (char.IsWhiteSpace(part[0]))
+            var begin = i;
+            var isSpace = char.IsWhiteSpace(text[i]);
+            while (i < text.Length && char.IsWhiteSpace(text[i]) == isSpace)
+            {
+                i++;
+            }
+            if (isSpace)
             {
                 cell.Space = true;
                 continue;
             }
             Before(cell);
-            cell.Text.Append(part);
-            Common(cell, part);
+            cell.Text.Append(text, begin, i - begin);
         }
+        Common(cell, text);
     }
 
     private static void Before(Building cell)
@@ -599,7 +855,7 @@ public sealed class HtmlTable
         };
         if (name == "font")
         {
-            look = look with { Color = attributes.TryGetValue("color", out var color) ? Color(color) ?? look.Color : look.Color, Font = attributes.GetValueOrDefault("face")?.Split(',')[0].Trim() is { Length: > 0 and < 40 } face ? face : look.Font };
+            look = look with { Color = attributes.TryGetValue("color", out var color) ? Color(color) ?? look.Color : look.Color, Font = attributes.GetValueOrDefault("face")?.Split(',')[0].Trim() is { Length: > 0 and < 32 } face && IsWritten(face) ? face : look.Font };
         }
         if (attributes.TryGetValue("bgcolor", out var ground))
         {
@@ -615,23 +871,38 @@ public sealed class HtmlTable
         }
         if (_classes.Count > 0)
         {
-            look = Declared(look, _classes.GetValueOrDefault(name));
-            foreach (var c in attributes.GetValueOrDefault("class")?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(20) ?? [])
-            {
-                look = Declared(Declared(look, _classes.GetValueOrDefault("." + c)), _classes.GetValueOrDefault(name + "." + c));
-            }
+            look = Declared(look, Ruled(name, attributes.GetValueOrDefault("class") ?? ""));
         }
-        look = Declared(look, attributes.GetValueOrDefault("style"));
+        if (attributes.GetValueOrDefault("style") is { } style)
+        {
+            look = Declared(look, Declarations(style));
+        }
         return attributes.ContainsKey("hidden") ? look with { Hidden = true } : look;
     }
 
-    private static Look Declared(Look look, string? css)
+    private List<(string Name, string Value)> Ruled(string tag, string classes)
     {
-        if (css is null)
+        if (classes.Length > 2000)
         {
-            return look;
+            classes = classes[..2000];
         }
-        foreach (var (name, value) in Declarations(css))
+        if (_ruled.TryGetValue((tag, classes), out var known))
+        {
+            return known;
+        }
+        IEnumerable<string?> css = [_classes.GetValueOrDefault(tag), .. classes.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(20).SelectMany(c => (string?[])[_classes.GetValueOrDefault("." + c), _classes.GetValueOrDefault(tag + "." + c)])];
+        // The last ones count; no page of a real program says more than this of a cell.
+        var all = css.OfType<string>().SelectMany(Declarations).TakeLast(300).ToList();
+        if (_ruled.Count < 20_000)
+        {
+            _ruled[(tag, classes)] = all;
+        }
+        return all;
+    }
+
+    private static Look Declared(Look look, IEnumerable<(string Name, string Value)> css)
+    {
+        foreach (var (name, value) in css)
         {
             var v = value.ToLowerInvariant();
             look = name switch
@@ -644,7 +915,7 @@ public sealed class HtmlTable
                 "text-align" => look with { Align = Align(v) ?? (v is "general" or "start" ? null : look.Align) },
                 "vertical-align" => look with { VAlign = Vertical(v) ?? look.VAlign },
                 "font-size" => look with { Size = Points(v) ?? look.Size },
-                "font-family" => look with { Font = value.Split(',')[0].Trim(' ', '"', '\'') is { Length: > 0 and < 40 } font ? font : look.Font },
+                "font-family" => look with { Font = value.Split(',')[0].Trim(' ', '"', '\'') is { Length: > 0 and < 32 } font && IsWritten(font) ? font : look.Font },
                 "white-space" => look with { Keep = v.StartsWith("pre") && v != "pre-line" },
                 "display" => look with { Hidden = look.Hidden || v == "none" },
                 "mso-number-format" => look with { Format = Format(value) },
@@ -659,7 +930,7 @@ public sealed class HtmlTable
         return look;
     }
 
-    private static IEnumerable<(string Name, string Value)> Declarations(string css)
+    internal static IEnumerable<(string Name, string Value)> Declarations(string css)
     {
         // A semicolon in quotes belongs to the value (number formats have them).
         var start = 0;
@@ -698,7 +969,7 @@ public sealed class HtmlTable
         return m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && (m.Groups[2].Value == "px" ? n * 0.75 : n) is >= 4 and <= 100 and var size ? Math.Round(size * 2) / 2 : null;
     }
 
-    private static Edge? Line(string v)
+    internal static Edge? Line(string v)
     {
         var words = v.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0 || words.Contains("none") || words.Contains("hidden") || words[0] is "0" or "0px" or "0pt")
@@ -710,6 +981,9 @@ public sealed class HtmlTable
         var color = Color(v[(v.LastIndexOf("rgb", StringComparison.Ordinal) is >= 0 and var i ? i : v.LastIndexOf(' ') + 1)..]);
         return style == LineStyle.None ? null : new Edge(style, color is { } c and not 0 ? new Rgb(c) : null);
     }
+
+    /// <summary>Nothing in it that no file could hold: a bell, half of a letter made of two.</summary>
+    private static bool IsWritten(string text) => text.All(c => c >= ' ' && c < 0xFFFE && !char.IsSurrogate(c));
 
     private static string? Format(string value)
     {
@@ -731,7 +1005,7 @@ public sealed class HtmlTable
             "medium date" => "d-mmm-yy",
             "short time" => "h:mm",
             "long time" => "h:mm:ss",
-            _ => NumberFormat.IsWellFormed(value) ? value : null,
+            _ => IsWritten(value) && value.Length <= 255 && NumberFormat.IsWellFormed(value) ? value : null,
         };
     }
 
@@ -742,7 +1016,7 @@ public sealed class HtmlTable
         ["pink"] = 0xFFC0CB, ["brown"] = 0xA52A2A, ["gold"] = 0xFFD700, ["lightgray"] = 0xD3D3D3, ["lightgrey"] = 0xD3D3D3, ["darkgray"] = 0xA9A9A9, ["darkred"] = 0x8B0000, ["darkgreen"] = 0x006400, ["darkblue"] = 0x00008B, ["lightblue"] = 0xADD8E6, ["lightgreen"] = 0x90EE90, ["lightyellow"] = 0xFFFFE0,
     };
 
-    private static int? Color(string? v)
+    internal static int? Color(string? v)
     {
         v = v?.Trim().ToLowerInvariant() ?? "";
         if (Names.TryGetValue(v, out var named))

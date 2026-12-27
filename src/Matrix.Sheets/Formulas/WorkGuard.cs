@@ -76,9 +76,10 @@ internal sealed class WorkGuard(WorkGuard? before = null)
         Tick(64);
     }
 
-    /// <summary>So much work is done, in units of about a sum or a comparison.</summary>
+    /// <summary>So much work is done, in units of about a sum or a comparison. It is also where the user can call off what takes long.</summary>
     public static void Tick(int work = 1)
     {
+        Common.Editing.StopSign.Look();
         if (s_current is { } guard && (guard._ticks += Math.Clamp(work, 0, Often)) >= Often)
         {
             guard.Look();

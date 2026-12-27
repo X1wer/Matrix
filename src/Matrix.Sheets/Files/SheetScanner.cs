@@ -240,6 +240,7 @@ internal sealed class SheetScanner(Stream source, SheetScanner.IReceiver receive
                 Add(_attributes, Name(name), value);
             }
         }
+        Common.Editing.StopSign.Look();
         receiver.Row(number, _attributes);
         while (!empty)
         {

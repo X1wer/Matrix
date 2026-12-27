@@ -43,6 +43,15 @@ public static class Live
 
     public static void SetIsShownAtOnce(DependencyObject element, bool value) => element.SetValue(IsShownAtOnceProperty, value);
 
+    /// <summary>A text whose numbers go on all the time ("page 12 of 80"): it is told when something else in it changes. Otherwise nobody would hear the end of it.</summary>
+    public static readonly DependencyProperty IsCountingProperty = DependencyProperty.RegisterAttached("IsCounting", typeof(bool), typeof(Live), new PropertyMetadata(false));
+
+    public static bool GetIsCounting(DependencyObject element) => (bool)element.GetValue(IsCountingProperty);
+
+    public static void SetIsCounting(DependencyObject element, bool value) => element.SetValue(IsCountingProperty, value);
+
+    private static readonly DependencyProperty ToldProperty = DependencyProperty.RegisterAttached("Told", typeof(string), typeof(Live), new PropertyMetadata(""));
+
     /// <summary>What was told last, for the automated tests.</summary>
     public static string LastTold { get; private set; } = "";
 
@@ -64,7 +73,18 @@ public static class Live
     {
         if (d is not UIElement { IsVisible: true } element || d is TextBlock { Text.Length: 0 })
         {
+            // Shown again, it is told again.
+            d.SetValue(ToldProperty, "");
             return;
+        }
+        if (GetIsCounting(d) && d is TextBlock { Text: var words })
+        {
+            var plain = string.Concat(words.Where(c => !char.IsAsciiDigit(c)));
+            if ((string)d.GetValue(ToldProperty) == plain)
+            {
+                return;
+            }
+            d.SetValue(ToldProperty, plain);
         }
         LastTold = d is TextBlock t ? t.Text : AutomationProperties.GetName(d);
         if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))

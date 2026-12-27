@@ -1175,9 +1175,9 @@ public sealed partial class Editor
             throw new EditRefusedException("pivot.tooLarge");
         }
         var full = FullOf(draft, body);
-        if (sheet.IsProtected && HasLocked(sheet, old is null ? full : full.Union(old.Full)))
+        if (IsGuarded(sheet) && !sheet.Lock.May.HasFlag(Permissions.Pivots) && HasLocked(sheet, old is null ? full : full.Union(old.Full)))
         {
-            throw new EditRefusedException("refused.protected");
+            throw Shut(sheet);
         }
         Area[] needed = PagesOf(draft, body) is { } pages ? [pages, body] : [body];
         foreach (var (row, col, _) in needed.SelectMany(a => Book.Calculator.ValuesIn(sheet, a)))
@@ -1488,9 +1488,9 @@ public sealed partial class Editor
 
     private void CheckPivotGoes(PivotTable table)
     {
-        if (table.Sheet.IsProtected && HasLocked(table.Sheet, table.Full))
+        if (IsGuarded(table.Sheet) && !table.Sheet.Lock.May.HasFlag(Permissions.Pivots) && HasLocked(table.Sheet, table.Full))
         {
-            throw new EditRefusedException("refused.protected");
+            throw Shut(table.Sheet);
         }
     }
 

@@ -9,7 +9,7 @@ using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.Charts;
 
-public enum ChartKind { Column, Bar, Line, Area, Pie, Ring, Scatter }
+public enum ChartKind { Column, Bar, Line, Area, Pie, Ring, Scatter, Bubble, Radar, Waterfall, Histogram }
 
 /// <summary>Side by side, on top of each other, or as parts of the whole.</summary>
 public enum Stacking { None, Stacked, Full }
@@ -66,7 +66,10 @@ public sealed record ChartFont(double? Size = null, bool? Bold = null, bool? Ita
 /// <param name="Gone">Points without a label.</param>
 public sealed record ChartLabels(bool Value, bool Category, bool Series, bool Percent, string? Place, string? Separator, string? Format, ChartFont Font, IReadOnlySet<int> Gone)
 {
-    public bool IsEmpty => !Value && !Category && !Series && !Percent;
+    /// <summary>How large a bubble is.</summary>
+    public bool Size { get; init; }
+
+    public bool IsEmpty => !Value && !Category && !Series && !Percent && !Size;
 }
 
 /// <summary>One point that looks different from the others of its series.</summary>
@@ -84,6 +87,9 @@ public sealed record ChartSeries(int Index, XElement Xml)
 
     public XElement? ValueXml { get; init; }
 
+    /// <summary>Where the sizes of bubbles are.</summary>
+    public XElement? SizeXml { get; init; }
+
     public ChartLook Look { get; init; } = ChartLook.Auto;
 
     public ChartMark? Mark { get; init; }
@@ -95,6 +101,31 @@ public sealed record ChartSeries(int Index, XElement Xml)
     public ChartLabels? Labels { get; init; }
 
     public IReadOnlyDictionary<int, ChartPoint> Points { get; init; } = new Dictionary<int, ChartPoint>();
+
+    public IReadOnlyList<ChartTrend> Trends { get; init; } = [];
+
+    /// <summary>In a waterfall: the points that are sums, standing on the ground, not changes.</summary>
+    public IReadOnlySet<int> Totals { get; init; } = new HashSet<int>();
+}
+
+/// <summary>What a bar of a waterfall is; the numbers are those of the colours.</summary>
+public enum ChartChange { Up, Down, Total }
+
+/// <summary>How a histogram puts its values together.</summary>
+/// <param name="Width">The size of a step; null when it is worked out.</param>
+/// <param name="Count">How many steps; null when it is not said.</param>
+/// <param name="Under">Everything up to this is one step.</param>
+/// <param name="Over">Everything above this is one step.</param>
+public sealed record ChartBins(double? Width = null, int? Count = null, double? Under = null, double? Over = null)
+{
+    /// <summary>Every step has its lower end with it, not its upper one.</summary>
+    public bool FromBelow { get; init; }
+
+    /// <summary>Not steps of numbers: the values of the same name are added up.</summary>
+    public bool ByName { get; init; }
+
+    /// <summary>The largest first (a Pareto chart).</summary>
+    public bool Sorted { get; init; }
 }
 
 /// <summary>Series drawn in the same way on the same axes.</summary>
@@ -123,6 +154,29 @@ public sealed record ChartGroup(ChartKind Kind, IReadOnlyList<ChartSeries> Serie
 
     /// <summary>The hole of a ring, in percent of its size.</summary>
     public double Hole { get; init; } = 50;
+
+    /// <summary>A radar chart whose series are surfaces.</summary>
+    public bool IsFilled { get; init; }
+
+    /// <summary>The size of the largest bubble, in percent of the usual one.</summary>
+    public double BubbleScale { get; init; } = 100;
+
+    /// <summary>The number is the width of the bubble, not its surface.</summary>
+    public bool SizeIsWidth { get; init; }
+
+    /// <summary>Bubbles of a size below zero are shown, too (empty inside).</summary>
+    public bool ShowsNegative { get; init; }
+
+    /// <summary>The bars of a waterfall are joined by lines.</summary>
+    public bool IsJoined { get; init; }
+
+    public ChartBins? Bins { get; init; }
+
+    /// <summary>The line of a Pareto chart: the parts of the whole that the bars of the group before it make up together.</summary>
+    public bool IsShare { get; init; }
+
+    /// <summary>A line through the values of a series can be drawn: they stand beside each other, not on top of each other.</summary>
+    public bool CanHaveTrend => Stacking == Stacking.None && Kind is ChartKind.Column or ChartKind.Bar or ChartKind.Line or ChartKind.Area or ChartKind.Scatter or ChartKind.Bubble;
 
     public IReadOnlyList<string> AxisIds { get; init; } = [];
 }
@@ -186,7 +240,7 @@ public sealed record ChartAxis(string Id, AxisKind Kind)
 public sealed record ChartLegend(Side Side, ChartFont Font, IReadOnlySet<int> Gone);
 
 /// <summary>A chart as its part of the file describes it; the numbers come from the cells (<see cref="ChartData"/>).</summary>
-public sealed class Chart
+public sealed partial class Chart
 {
     private readonly ChartColors _colors;
 
@@ -220,17 +274,23 @@ public sealed class Chart
     /// <summary>It has something this program leaves out: a trend line, error bars, a table below.</summary>
     public bool HasMore { get; private set; }
 
+    /// <summary>It is described in the newer way (waterfalls and histograms).</summary>
+    public bool IsNewer { get; private set; }
+
     /// <summary>The colour of a series or point the file gives none.</summary>
     public Rgb Automatic(int number) => _colors.Automatic(number);
 
     /// <summary>Every point has its own colour, so the points are what the legend lists.</summary>
-    public bool Varies(ChartGroup g) => g.VaryColors && (g.IsRound || Groups.Count == 1 && g.Series.Count == 1 && g.Kind is ChartKind.Column or ChartKind.Bar);
+    public bool Varies(ChartGroup g) => g.VaryColors && (g.IsRound || Groups.Count == 1 && g.Series.Count == 1 && g.Kind is ChartKind.Column or ChartKind.Bar or ChartKind.Bubble);
+
+    /// <summary>What a point of a waterfall is.</summary>
+    public static ChartChange ChangeAt(SeriesData s, int point) => s.Series.Totals.Contains(point) ? ChartChange.Total : point >= 0 && point < s.Values.Count && s.Values[point] < 0 ? ChartChange.Down : ChartChange.Up;
 
     /// <summary>The colour a series is drawn in, or one of its points; null when it is not a plain one.</summary>
     public Rgb? ColorOf(ChartGroup g, ChartSeries s, int? point = null)
     {
         ChartColor automatic = Automatic(point ?? s.Index);
-        if (g.Kind is ChartKind.Line or ChartKind.Scatter)
+        if (g.Kind is ChartKind.Line or ChartKind.Scatter || g is { Kind: ChartKind.Radar, IsFilled: false })
         {
             var line = s.Look.Line.Color;
             return (line.IsNone || !g.HasLines ? (s.Mark?.Look.Fill ?? default).Or(line.IsNone ? default : line) : line).Or(automatic).Value;
@@ -242,7 +302,7 @@ public sealed class Chart
     // ---- Reading ----
 
     /// <summary>The chart lying on a sheet; null when it is of a kind that cannot be drawn.</summary>
-    public static Chart? Of(Sheet sheet, Drawing drawing) => drawing.ChartPart is { } part && sheet.Book.Package is { } package && Space(package, part) is { } space ? Read(space, sheet.Book.Styles.Colors) : null;
+    public static Chart? Of(Sheet sheet, Drawing drawing) => drawing.ChartPart is { } part && sheet.Book.Package is { } package && Space(package, part) is { } space ? Read(space, sheet.Book) : null;
 
     /// <summary>The XML of a chart; null when it is damaged: that is no reason not to open or save the workbook.</summary>
     internal static XElement? Space(OoxmlPackage package, string part)
@@ -258,8 +318,13 @@ public sealed class Chart
     }
 
     /// <summary>Null when the chart is of a kind that cannot be drawn.</summary>
-    public static Chart? Read(XElement space, Palette palette)
+    public static Chart? Read(XElement space, Workbook book)
     {
+        var palette = book.Styles.Colors;
+        if (space.Name.Namespace == Newer)
+        {
+            return ReadNewer(space, book);
+        }
         if (Child(space, "chart") is not { } root || Child(root, "plotArea") is not { } plot)
         {
             return null;
@@ -284,7 +349,8 @@ public sealed class Chart
         {
             return null;
         }
-        chart.HasMore |= Child(plot, "dTable") is not null || plot.Elements().Elements().Any(e => e.Name.LocalName is "dropLines" or "hiLowLines" or "upDownBars" or "serLines" || e.Name.LocalName == "ser" && e.Elements().Any(x => x.Name.LocalName is "trendline" or "errBars"));
+        chart.HasMore |= Child(plot, "dTable") is not null || plot.Elements().Elements().Any(e => e.Name.LocalName is "dropLines" or "hiLowLines" or "upDownBars" or "serLines" || e.Name.LocalName == "ser" && e.Elements().Any(x => x.Name.LocalName == "errBars"))
+            || groups.Exists(g => !g.CanHaveTrend && g.Series.Any(s => s.Trends.Count > 0));
         chart.Title = Child(root, "title") is { } title ? chart.ReadTitle(title) : null;
         chart.NoTitle = Flag(root, "autoTitleDeleted", false);
         chart.VisibleOnly = Flag(root, "plotVisOnly", true);
@@ -312,7 +378,7 @@ public sealed class Chart
 
     /// <summary>Marks over the same categories can share a picture; slices, points in both directions and bars lying down cannot.</summary>
     private static bool FitTogether(List<ChartGroup> groups) => groups.Count == 1
-        || groups.All(g => g.Kind is ChartKind.Column or ChartKind.Line or ChartKind.Area) || groups.All(g => g.Kind == ChartKind.Bar) || groups.All(g => g.Kind == ChartKind.Scatter);
+        || groups.All(g => g.Kind is ChartKind.Column or ChartKind.Line or ChartKind.Area) || groups.All(g => g.Kind == ChartKind.Bar) || groups.All(g => g.Kind == ChartKind.Scatter) || groups.All(g => g.Kind == ChartKind.Bubble) || groups.All(g => g.Kind == ChartKind.Radar);
 
     /// <summary>The axis along which the categories (or x values) stand, and that of the values.</summary>
     public (ChartAxis Along, ChartAxis Value)? AxesOf(ChartGroup g)
@@ -322,7 +388,7 @@ public sealed class Chart
         {
             return null;
         }
-        if (g.Kind != ChartKind.Scatter)
+        if (g.Kind is not (ChartKind.Scatter or ChartKind.Bubble))
         {
             return own.Find(a => a.Kind != AxisKind.Value) is { } along && own.Find(a => a.Kind == AxisKind.Value) is { } value ? (along, value) : null;
         }
@@ -344,6 +410,8 @@ public sealed class Chart
             "pieChart" or "pie3DChart" => ChartKind.Pie,
             "doughnutChart" => ChartKind.Ring,
             "scatterChart" => ChartKind.Scatter,
+            "bubbleChart" => ChartKind.Bubble,
+            "radarChart" => ChartKind.Radar,
             _ => null,
         };
         if (kind is not { } k)
@@ -355,12 +423,16 @@ public sealed class Chart
         var round = k is ChartKind.Pie or ChartKind.Ring;
         return new ChartGroup(k, [.. e.Elements().Where(s => s.Name.LocalName == "ser").Take(500).Select((s, i) => ReadSeries(s, i, common)).OrderBy(s => s.Order).Select(s => s.Series)])
         {
-            Stacking = round || k == ChartKind.Scatter ? Stacking.None : Word(e, "grouping") switch { "stacked" => Stacking.Stacked, "percentStacked" => Stacking.Full, _ => Stacking.None },
+            Stacking = round || k is ChartKind.Scatter or ChartKind.Bubble or ChartKind.Radar ? Stacking.None : Word(e, "grouping") switch { "stacked" => Stacking.Stacked, "percentStacked" => Stacking.Full, _ => Stacking.None },
             Gap = Math.Clamp(Number(e, "gapWidth") ?? 150, 0, 500),
             Overlap = Math.Clamp(Number(e, "overlap") ?? 0, -100, 100),
             VaryColors = Flag(e, "varyColors", round),
-            HasMarks = k == ChartKind.Scatter || Flag(e, "marker", false),
-            HasLines = k != ChartKind.Scatter || Word(e, "scatterStyle") is not ("marker" or "none"),
+            HasMarks = k == ChartKind.Scatter || (k == ChartKind.Radar ? Word(e, "radarStyle") == "marker" : Flag(e, "marker", false)),
+            HasLines = k != ChartKind.Bubble && (k != ChartKind.Scatter || Word(e, "scatterStyle") is not ("marker" or "none")),
+            IsFilled = k == ChartKind.Radar && Word(e, "radarStyle") == "filled",
+            BubbleScale = Math.Clamp(Number(e, "bubbleScale") ?? 100, 0, 300),
+            SizeIsWidth = Word(e, "sizeRepresents") == "w",
+            ShowsNegative = Flag(e, "showNegBubbles", false),
             FirstAngle = Math.Clamp(Number(e, "firstSliceAng") ?? 0, 0, 360),
             Hole = Math.Clamp(Number(e, "holeSize") ?? 50, 1, 90),
             AxisIds = [.. e.Elements().Where(a => a.Name.LocalName == "axId").Select(a => (string?)a.Attribute("val") ?? "")],
@@ -382,13 +454,35 @@ public sealed class Chart
             NameXml = Child(s, "tx"),
             CategoryXml = Child(s, "cat") ?? Child(s, "xVal"),
             ValueXml = Child(s, "val") ?? Child(s, "yVal"),
+            SizeXml = Child(s, "bubbleSize"),
             Look = _colors.LookOf(Child(s, "spPr")),
             Mark = ReadMark(s),
             Smooth = Flag(s, "smooth", false),
             Explosion = Number(s, "explosion") ?? 0,
             Labels = Child(s, "dLbls") is { } labels ? ReadLabels(labels, common) : common,
             Points = points,
+            Trends = [.. s.Elements().Where(x => x.Name.LocalName == "trendline").Take(20).Select(ReadTrend)],
         });
+    }
+
+    private ChartTrend ReadTrend(XElement e)
+    {
+        var label = Child(e, "trendlineLbl");
+        var format = label is null ? null : Child(label, "numFmt");
+        return new ChartTrend(Word(e, "trendlineType") switch { "exp" => TrendKind.Exponential, "log" => TrendKind.Logarithmic, "movingAvg" => TrendKind.Average, "poly" => TrendKind.Polynomial, "power" => TrendKind.Power, _ => TrendKind.Linear })
+        {
+            Name = Child(e, "name")?.Value.Trim() is { Length: > 0 } name ? name : null,
+            Order = Math.Clamp(Whole(e, "order") ?? 2, 2, 6),
+            Period = Math.Clamp(Whole(e, "period") ?? 2, 2, 255),
+            Forward = Math.Clamp(Number(e, "forward") ?? 0, 0, 1e6),
+            Backward = Math.Clamp(Number(e, "backward") ?? 0, 0, 1e6),
+            Intercept = Number(e, "intercept"),
+            ShowsEquation = Flag(e, "dispEq", false),
+            ShowsFit = Flag(e, "dispRSqr", false),
+            Line = _colors.LookOf(Child(e, "spPr")).Line,
+            Font = label is null ? ChartFont.Auto : FontOf(Child(label, "txPr")),
+            Format = format is not null && !Sheet.Flag(format, "sourceLinked", false) && (string?)format.Attribute("formatCode") is { Length: > 0 } code and not "General" ? code : null,
+        };
     }
 
     private ChartMark? ReadMark(XElement e) => Child(e, "marker") is not { } m ? null : new ChartMark(
@@ -411,7 +505,7 @@ public sealed class Chart
         var labels = new ChartLabels(Shows("showVal", common?.Value), Shows("showCatName", common?.Category), Shows("showSerName", common?.Series), Shows("showPercent", common?.Percent),
             Word(e, "dLblPos") ?? common?.Place, Child(e, "separator")?.Value ?? common?.Separator,
             Child(e, "numFmt") is { } f && !Sheet.Flag(f, "sourceLinked", false) ? (string?)f.Attribute("formatCode") : common?.Format,
-            FontOf(Child(e, "txPr")).Over(common?.Font ?? ChartFont.Auto), gone);
+            FontOf(Child(e, "txPr")).Over(common?.Font ?? ChartFont.Auto), gone) { Size = Shows("showBubbleSize", common?.Size) };
         return labels.IsEmpty ? null : labels;
     }
 

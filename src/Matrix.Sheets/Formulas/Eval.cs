@@ -176,8 +176,9 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
     private CellValue Convert(CellValue v, char kind) => kind switch
     {
         'n' => ToNumber(v),
+        'p' or 'o' => v.IsBool ? ErrorCode.Value : ToNumber(v),
         's' => ToText(v),
-        'b' => ToBool(v),
+        'b' or 'q' => ToBool(v),
         _ => v,
     };
 
@@ -202,6 +203,8 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 return e.Code;
             case MissingNode:
                 return CellValue.Empty;
+            case KnownNode k:
+                return k.Value;
             case ParenNode p:
                 return Run(p.Arg, array, scope);
             case ArrayNode a:
@@ -512,7 +515,35 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
     public int CompareText(string a, string b)
     {
         WorkGuard.Tick(8);
-        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ? 0 : Culture.CompareInfo.Compare(a, b, CompareOptions.IgnoreCase);
+        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+        if (a.AsSpan().IndexOfAny('-', '\'') < 0 && b.AsSpan().IndexOfAny('-', '\'') < 0)
+        {
+            return Culture.CompareInfo.Compare(a, b, CompareOptions.IgnoreCase);
+        }
+        // "co-op" stands beside "coop", behind it: hyphens and apostrophes only count when everything else is the same.
+        static string Bare(string s) => s.Replace("-", "", StringComparison.Ordinal).Replace("'", "", StringComparison.Ordinal);
+        return Culture.CompareInfo.Compare(Bare(a), Bare(b), CompareOptions.IgnoreCase) is not 0 and var d ? d : CompareMarks(a, b);
+    }
+
+    /// <summary>
+    /// Two texts that are the same but for their hyphens and apostrophes: the first place where they differ decides, and there a hyphen comes after an apostrophe,
+    /// and both after a letter (measured in Excel). "A-1-12" and "A-11-2" are two codes, not one.
+    /// </summary>
+    internal static int CompareMarks(string a, string b)
+    {
+        static int Rank(char c) => c switch { '-' => 2, '\'' => 1, _ => 0 };
+        var least = Math.Min(a.Length, b.Length);
+        for (var i = 0; i < least; i++)
+        {
+            if (Rank(a[i]) != Rank(b[i]))
+            {
+                return Rank(a[i]).CompareTo(Rank(b[i]));
+            }
+        }
+        return a.AsSpan(least).IndexOfAny('-', '\'') >= 0 ? 1 : b.AsSpan(least).IndexOfAny('-', '\'') >= 0 ? -1 : 0;
     }
 
     /// <summary>Compares as Excel does, by the first 15 digits: 0.1+0.2 equals 0.3.</summary>
@@ -583,7 +614,7 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         {
             return ErrorCode.Num;
         }
-        catch (Exception x) when (x is ArgumentException or FormatException or IndexOutOfRangeException or InvalidCastException or NullReferenceException or NotSupportedException or System.Text.RegularExpressions.RegexMatchTimeoutException || x is InvalidOperationException && !WorkGuard.IsStop(x))
+        catch (Exception x) when (x is ArgumentException or FormatException or IndexOutOfRangeException or InvalidCastException or NullReferenceException or NotSupportedException or System.Text.RegularExpressions.RegexMatchTimeoutException || x is InvalidOperationException && !WorkGuard.IsStop(x) && !Common.Editing.StopSign.IsStop(x))
         {
             return ErrorCode.Value;
         }
@@ -630,8 +661,16 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             }
             if (c.Args[i] is MissingNode)
             {
+                if (kind is 'p' or 'q' && i < f.Min)
+                {
+                    return ErrorCode.NA;
+                }
                 args[i] = CellValue.Empty;
                 continue;
+            }
+            if (kind is 'p' or 'q' or 'o' && v.Ref is { IsSingle: false })
+            {
+                return ErrorCode.Value;
             }
             if (f.TakesFirst && v.Ref is { } cells)
             {
@@ -869,6 +908,10 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 if (c.Name == "ISFORMULA")
                 {
                     return cell?.Formula is not null;
+                }
+                if (r.Sheet.IsProtected && cell is not null && r.Sheet.Book.Styles[cell.Style].HidesFormula)
+                {
+                    return ErrorCode.NA;
                 }
                 return cell?.Formula is { } f ? f.Display(r.Area.Row1, r.Area.Col1, FormulaSyntax.For(Culture.TwoLetterISOLanguageName)) : ErrorCode.NA;
             }

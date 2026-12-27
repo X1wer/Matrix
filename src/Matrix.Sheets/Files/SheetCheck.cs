@@ -44,6 +44,7 @@ internal sealed class SheetCheck(Workbook book)
     /// <summary>The cells of the next row of the file.</summary>
     public void Row(int row, ReadOnlySpan<int> cols, ReadOnlySpan<Cell> cells)
     {
+        Common.Editing.StopSign.Look();
         if (cols.Length == 0)
         {
             return;

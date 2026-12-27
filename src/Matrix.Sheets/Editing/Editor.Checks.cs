@@ -74,7 +74,7 @@ public sealed partial class Editor
         using var note = Note(sheet, areas, () => new CheckStep(draft, old?.Areas[0]));
         foreach (var a in areas.Concat(old?.Areas ?? []))
         {
-            CheckCells(sheet, a, false);
+            CheckOpen(sheet);
         }
         var check = Write(sheet, draft, FormatRule.OriginOf(areas), old);
         Do("undo.check", sheet, areas[0], () =>
@@ -93,7 +93,7 @@ public sealed partial class Editor
     public void RemoveCheck(Sheet sheet, CellCheck check)
     {
         using var note = Note(sheet, check.Areas, () => new DeleteCheckStep());
-        CheckCells(sheet, check.Areas[0], false);
+        CheckOpen(sheet);
         Do("undo.checkDelete", sheet, check.Areas[0], () =>
         {
             var edit = new CheckEdit(Book, sheet);

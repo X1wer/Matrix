@@ -65,6 +65,11 @@ public sealed partial class WorkbookViewModel
                     GrowColumns([t.Area with { Row1 = row, Row2 = row }, t.Area with { Row1 = t.Area.Row2 }]);
                 }
             },
+            Around = edit => Work(() =>
+            {
+                edit();
+                return true;
+            }, canStop: false),
         };
         if (!search)
         {

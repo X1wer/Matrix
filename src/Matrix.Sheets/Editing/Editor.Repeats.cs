@@ -34,6 +34,7 @@ public sealed partial class Editor
         var rows = Book.Calculator.ValuesIn(sheet, list.Data).GroupBy(v => v.Row);
         foreach (var row in rows)
         {
+            WorkGuard.Tick();
             if (skip.Contains(row.Key))
             {
                 continue;
@@ -74,7 +75,7 @@ public sealed partial class Editor
         var (list, rows) = (repeats.List, repeats.Extra);
         var sheet = list.Sheet;
         using var note = Note(sheet, list.Area, () => new RemoveRepeatsStep([.. repeats.Columns.Select(c => RefOf(list, c))], list.Header));
-        CheckFilter(sheet);
+        CheckOpen(sheet);
         CheckPivots(sheet, list.Area);
         CheckAllShown(list);
         if (rows.Count == 0)
@@ -129,6 +130,7 @@ public sealed partial class Editor
             var to = 0;
             for (var r = list.Area.Row1; r <= list.Area.Row2; r++)
             {
+                WorkGuard.Tick();
                 if (extra.Contains(r))
                 {
                     continue;

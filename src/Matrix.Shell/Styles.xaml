@@ -215,8 +215,11 @@
           <Border x:Name="Back" Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="2" CornerRadius="10" Padding="14,10">
             <DockPanel>
               <Border x:Name="Box" Width="28" Height="28" Margin="0,0,14,0" CornerRadius="6" BorderThickness="2.5" BorderBrush="{DynamicResource MxBorderBrush}" VerticalAlignment="Center">
-                <TextBlock x:Name="Mark" Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="18" Foreground="{DynamicResource MxOnAccentBrush}"
-                           HorizontalAlignment="Center" Visibility="Collapsed" />
+                <Grid>
+                  <TextBlock x:Name="Mark" Style="{StaticResource Glyph}" Text="&#xE73E;" FontSize="18" Foreground="{DynamicResource MxOnAccentBrush}"
+                             HorizontalAlignment="Center" Visibility="Collapsed" />
+                  <Rectangle x:Name="Some" Width="13" Height="13" RadiusX="2" RadiusY="2" Fill="{DynamicResource MxAccentBrush}" Visibility="Collapsed" />
+                </Grid>
               </Border>
               <ContentPresenter VerticalAlignment="Center">
                 <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></ContentPresenter.Resources>
@@ -229,6 +232,11 @@
               <Setter TargetName="Box" Property="Background" Value="{DynamicResource MxAccentBrush}" />
               <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource MxAccentBrush}" />
               <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource MxAccentBrush}" />
+            </Trigger>
+            <!-- Only a part of what it stands for. -->
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Some" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource MxAccentBrush}" />
             </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource MxAccentBrush}" />
@@ -527,7 +535,9 @@
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <ContentPresenter x:Name="Content" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" Margin="10,4,30,4" VerticalAlignment="Center" />
+            <ContentPresenter x:Name="Content" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" Margin="10,4,30,4" VerticalAlignment="Center">
+              <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="TextTrimming" Value="CharacterEllipsis" /></Style></ContentPresenter.Resources>
+            </ContentPresenter>
             <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}" Margin="6,4,30,4" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource MxTextBrush}" CaretBrush="{DynamicResource MxTextBrush}" ContextMenu="{x:Null}">
               <TextBox.Template>
                 <ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" Focusable="False" /></ControlTemplate>

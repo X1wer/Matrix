@@ -12,17 +12,19 @@ namespace Matrix.Tests;
 /// </summary>
 public class ExcelFunctionTests
 {
-    private static string[] Sample()
+    private static string[] Sample(string name)
     {
-        using var stream = typeof(ExcelFunctionTests).Assembly.GetManifestResourceStream("functions-by-excel.txt")!;
+        using var stream = typeof(ExcelFunctionTests).Assembly.GetManifestResourceStream(name)!;
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd().ReplaceLineEndings("\n").Split('\n');
     }
 
-    [Fact]
-    public void ResultsAreThoseOfExcel()
+    [Theory]
+    [InlineData("functions-by-excel.txt")]
+    [InlineData("finance-by-excel.txt")]
+    public void ResultsAreThoseOfExcel(string sample)
     {
-        var lines = Sample();
+        var lines = Sample(sample);
         var blank = Array.IndexOf(lines, "", 1);
         var c = new Calc("hu-HU");
         string Typed(string formula, int row, int col) => "=" + Printer.Print(Parser.Parse(formula, FormulaSyntax.InFile, row, col), FormulaSyntax.Magyar, row, col);
@@ -43,8 +45,49 @@ public class ExcelFunctionTests
             {
                 wrong.Add($"{formula}: {own}, in Excel {expected}");
             }
+            c.Ed.SetInput(c.S, 200, 30, Typed(formula, 200, 30));
+            if (c.S.Cells.Get(200, 30)?.Formula is { CanCalculate: true } f && Calc.Text(c.Ed.StepsOf(c.S, 200, 30).All().Result) is var stepped && !IsSame(stepped, Calc.Text(f.Result)))
+            {
+                wrong.Add($"{formula}: {Calc.Text(f.Result)}, step by step {stepped}");
+            }
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    /// <summary>Where Excel's own search gives up, or gives a hair's breadth for an answer, the rate is found all the same; and no search goes on for ever.</summary>
+    [Theory]
+    [InlineData("=RATE(2,-15000,1000,0,0,5)", 14.9409715081)]
+    [InlineData("=RATE(60,-50000,100000)", 0.499999999986)]
+    [InlineData("=XIRR({-71.402,714.02},{45107,45472},-0.5)", 9)]
+    [InlineData("=IRR({-0.182,1.82,15.85,-13.85,99.14,-821.56,113.36})", 2.13775694417)]
+    [InlineData("=YIELD(45000,46500,60,95,100,2,1)", 10.000667026)]
+    public void RatesAreFoundWhereExcelGivesUp(string formula, double rate) => Assert.Equal(rate, double.Parse(new Calc().Run(formula), CultureInfo.InvariantCulture), 8);
+
+    [Fact]
+    public void ASearchWithoutAnEndGivesAnError()
+    {
+        var c = new Calc();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var formula in new[] { "=RATE(12,0,1000)", "=RATE(12,100,1000)", "=IRR({1,2,3})", "=IRR({-1,0.0000001,-1})", "=XIRR({-100,100,-100},{1,1,1})", "=YIELD(1,2958465,1E+300,1E-300,1E+300,4)", "=ODDFYIELD(45000,2958465,44990,45292,0.05,1E+300,100,4,1)", "=RATE(1E+300,-1,1)", "=PRICE(61,2958465,0.05,0.06,100,4)" })
+        {
+            var said = c.Run(formula);
+            Assert.True(said.StartsWith('#') || double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out _), formula + ": " + said);
+        }
+        Assert.True(clock.Elapsed.TotalSeconds < 5, clock.Elapsed.ToString());
+    }
+
+    /// <summary>The days of a coupon are counted in one way everywhere: what has gone and what is left are the whole. Excel's COUPDAYS is up to three days off at the end of some months.</summary>
+    [Fact]
+    public void TheDaysOfACouponAddUp()
+    {
+        var c = new Calc();
+        for (var settlement = 44927; settlement < 46500; settlement += 37)
+        {
+            foreach (var maturity in new[] { 46446, 46630, 46811, 52656 }.Where(m => m > settlement))
+            {
+                Assert.Equal(c.Run($"=COUPDAYBS({settlement},{maturity},4,1)+COUPDAYSNC({settlement},{maturity},4,1)"), c.Run($"=COUPDAYS({settlement},{maturity},4,1)"));
+            }
+        }
     }
 
     private static bool IsSame(string a, string b)

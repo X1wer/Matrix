@@ -67,12 +67,10 @@ public class VbaDetailTests
     public void InHungarianNothingIsNoDay() => Assert.Equal("0:00:00", Do("Dim d As Date\nMsgBox d", "hu-HU"));
 
     [Theory]
-    // For the last Monday of some years VBA is known to be wrong, so nobody can say what a macro expects.
-    [InlineData("x = DatePart(\"ww\", #12/29/2003#, vbMonday, vbFirstFourDays)")]
-    [InlineData("x = Format(\"abcdef\", \"!@@@\")")]
     [InlineData("Rows(2).Insert CopyOrigin:=xlFormatFromRightOrBelow")]
-    [InlineData("Range(\"A1:A3\").Sort Range(\"A1\"), DataOption1:=xlSortTextAsNumbers")]
-    [InlineData("ActiveSheet.Sort.SortFields.Add Key:=Range(\"A1\"), DataOption:=xlSortTextAsNumbers")]
+    [InlineData("ActiveSheet.Sort.SortFields.Add Key:=Range(\"A1\"), SortOn:=xlSortOnIcon")]
+    [InlineData("Range(\"A1:A3\").AutoFilter 1, Operator:=xlFilterNoIcon")]
+    [InlineData("Range(\"A1\").Copy: Range(\"B1\").PasteSpecial xlPasteAllMergingConditionalFormats")]
     public void WhatWouldComeOutDifferentlyStops(string text) => Assert.Equal("macro.vba.unsupported", VbaTry.Fails(new Calc().Fill("A1", "3/2/1"), "Dim x\n" + text).Key);
 
     /// <summary>In Excel a ParamArray holds the variables themselves; here copies. A procedure that changes them does not start.</summary>

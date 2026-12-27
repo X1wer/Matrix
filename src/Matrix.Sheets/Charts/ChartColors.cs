@@ -11,6 +11,9 @@ namespace Matrix.Sheets.Charts;
 /// <param name="style">The ready-made style of the chart: every eighth is grey, colourful, or shades of one accent.</param>
 internal sealed class ChartColors(Palette palette, int style = 2)
 {
+    /// <summary>What "the colour asked for" means in a ready-made look of the theme.</summary>
+    public ChartColor Placeholder { get; init; }
+
     /// <summary>
     /// The six accents of the theme in their order, then the same ones darker and lighter, so that many series can still
     /// be told apart: the order Office uses.
@@ -74,19 +77,23 @@ internal sealed class ChartColors(Palette palette, int style = 2)
             name is { Length: > 0 } && name[0] != '+' ? name : null);
     }
 
-    private ChartColor ColorIn(XElement e) => e.Elements().Select(Color).FirstOrDefault(c => c is not null) ?? default;
+    internal ChartColor ColorIn(XElement e) => e.Elements().Select(Color).FirstOrDefault(c => c is not null) ?? default;
 
     private ChartColor? Color(XElement e)
     {
         var value = (string?)e.Attribute("val") ?? "";
         static double Part(XElement x, string name) => double.TryParse(((string?)x.Attribute(name))?.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v / (((string?)x.Attribute(name))!.EndsWith('%') ? 100 : 100_000) : 0;
+        if (e.Name.LocalName == "schemeClr" && value == "phClr" && Placeholder.IsNone)
+        {
+            return ChartColor.None;
+        }
         Rgb? found = e.Name.LocalName switch
         {
             "srgbClr" => Rgb.Parse(value),
             "sysClr" => Rgb.Parse((string?)e.Attribute("lastClr")) ?? (value.Contains("indow", StringComparison.Ordinal) && !value.Contains("Text", StringComparison.Ordinal) ? Rgb.White : Rgb.Black),
             "schemeClr" => value switch
             {
-                "bg1" or "lt1" => palette.Theme(0), "tx1" or "dk1" => palette.Theme(1), "bg2" or "lt2" => palette.Theme(2), "tx2" or "dk2" => palette.Theme(3), "hlink" => palette.Theme(10), "folHlink" => palette.Theme(11),
+                "bg1" or "lt1" => palette.Theme(0), "tx1" or "dk1" => palette.Theme(1), "bg2" or "lt2" => palette.Theme(2), "tx2" or "dk2" => palette.Theme(3), "hlink" => palette.Theme(10), "folHlink" => palette.Theme(11), "phClr" => Placeholder.Value,
                 _ when value.StartsWith("accent", StringComparison.Ordinal) && int.TryParse(value[6..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 6 => palette.Theme(3 + n),
                 _ => null,
             },
@@ -99,7 +106,7 @@ internal sealed class ChartColors(Palette palette, int style = 2)
         {
             return null;
         }
-        var alpha = 1.0;
+        var alpha = value == "phClr" ? Placeholder.Alpha : 1.0;
         foreach (var x in e.Elements())
         {
             var v = Part(x, "val");
@@ -107,15 +114,32 @@ internal sealed class ChartColors(Palette palette, int style = 2)
             switch (x.Name.LocalName)
             {
                 case "alpha": alpha = Math.Clamp(v, 0, 1); break;
+                case "alphaMod": alpha = Math.Clamp(alpha * v, 0, 1); break;
+                case "alphaOff": alpha = Math.Clamp(alpha + v, 0, 1); break;
                 case "lumMod": c = h.Light(v, 0).ToRgb(); break;
                 case "lumOff": c = h.Light(1, v).ToRgb(); break;
                 case "satMod": c = (h with { S = Math.Clamp(h.S * v, 0, 1) }).ToRgb(); break;
-                case "tint": c = StyleTable.Mix(Rgb.White, c, Math.Clamp(v, 0, 1)); break;
-                case "shade": c = StyleTable.Mix(Rgb.Black, c, Math.Clamp(v, 0, 1)); break;
+                case "satOff": c = (h with { S = Math.Clamp(h.S + v, 0, 1) }).ToRgb(); break;
+                case "lum": c = (h with { L = Math.Clamp(v, 0, 1) }).ToRgb(); break;
+                case "tint": c = Light(c, x => (x * Math.Clamp(v, 0, 1)) + 1 - Math.Clamp(v, 0, 1)); break;
+                case "shade": c = Light(c, x => x * Math.Clamp(v, 0, 1)); break;
+                case "gray": c = Light(c, _ => (0.2126 * ToLinear(c.R / 255.0)) + (0.7152 * ToLinear(c.G / 255.0)) + (0.0722 * ToLinear(c.B / 255.0))); break;
             }
         }
         return new ChartColor(c, alpha);
     }
+
+    /// <summary>Lighter or darker as light is, not as the numbers of a colour are: that is how Office does it (measured: 15% of #156082 is #042433).</summary>
+    private static Rgb Light(Rgb c, Func<double, double> change) => Hsl.Pack(FromLinear(change(ToLinear(c.R / 255.0))), FromLinear(change(ToLinear(c.G / 255.0))), FromLinear(change(ToLinear(c.B / 255.0))));
+
+    /// <summary>A part of the way from one colour to another, as light is mixed.</summary>
+    internal static Rgb MixLight(Rgb a, Rgb z, double part)
+    {
+        double Of(int x, int y) => FromLinear((ToLinear(x / 255.0) * (1 - part)) + (ToLinear(y / 255.0) * part));
+        return Hsl.Pack(Of(a.R, z.R), Of(a.G, z.G), Of(a.B, z.B));
+    }
+
+    private static double ToLinear(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
 
     private static double FromLinear(double v) => v <= 0.0031308 ? v * 12.92 : (1.055 * Math.Pow(v, 1 / 2.4)) - 0.055;
 

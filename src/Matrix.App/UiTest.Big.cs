@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Matrix.Common.Localization;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 using Matrix.Sheets.UI.Panels;
 
 namespace Matrix.App;
@@ -18,6 +19,60 @@ namespace Matrix.App;
 /// </summary>
 internal sealed partial class UiTest
 {
+    /// <summary>
+    /// Asks the window again and again, from another thread, whether it answers: as long as it does not, nothing on it moves, no key is heard,
+    /// and after five seconds Windows says that the program does not respond.
+    /// </summary>
+    private sealed class Pulse : IDisposable
+    {
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private readonly Thread _thread;
+        private volatile bool _ends;
+        private long _asked;
+        private long _longest;
+
+        public Pulse(Dispatcher window)
+        {
+            _thread = new Thread(() =>
+            {
+                using var answered = new ManualResetEventSlim();
+                while (!_ends)
+                {
+                    answered.Reset();
+                    Interlocked.Exchange(ref _asked, _clock.ElapsedMilliseconds);
+                    window.BeginInvoke(DispatcherPriority.Input, answered.Set);
+                    while (!answered.Wait(50) && !_ends)
+                    {
+                    }
+                    if (!_ends)
+                    {
+                        Note();
+                    }
+                    Thread.Sleep(5);
+                }
+            }) { IsBackground = true };
+            _thread.Start();
+        }
+
+        /// <summary>The longest time without an answer, in milliseconds.</summary>
+        public long Longest
+        {
+            get
+            {
+                Note();
+                return Interlocked.Read(ref _longest);
+            }
+        }
+
+        private void Note() => Interlocked.Exchange(ref _longest, Math.Max(Interlocked.Read(ref _longest), _clock.ElapsedMilliseconds - Interlocked.Read(ref _asked)));
+
+        public void Dispose()
+        {
+            _ends = true;
+            _thread.Join();
+        }
+    }
+
     private async Task Big()
     {
         var path = Path.Combine(OutDir, "..", "big-rows.xlsx");
@@ -36,12 +91,13 @@ internal sealed partial class UiTest
         async Task Took(string what, double limit, Func<Task> run)
         {
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            using var pulse = new Pulse(Dispatcher.CurrentDispatcher);
             Lap();
             await run();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             var ms = Lap();
             using var me = Process.GetCurrentProcess();
-            Check(ms < limit, FormattableString.Invariant($"{what}: {ms:0} ms (memory {me.WorkingSet64 / 1_000_000} MB, at most {me.PeakWorkingSet64 / 1_000_000} MB)"));
+            Check(ms < limit, FormattableString.Invariant($"{what}: {ms:0} ms, the window stood still for {pulse.Longest:0} (memory {me.WorkingSet64 / 1_000_000} MB, at most {me.PeakWorkingSet64 / 1_000_000} MB)"));
         }
         Task Now(Action act)
         {
@@ -67,6 +123,11 @@ internal sealed partial class UiTest
 
         await Took("opened", 60_000, () => Shell.OpenAsync(path));
         Same(A1.MaxRows, Sheet.UsedArea.Rows, "all of it");
+        if (Environment.GetEnvironmentVariable("MATRIX_UI_ONLY") == "lists")
+        {
+            await BigLists(Took, Now);
+            return;
+        }
         await Shot("big-top");
         await Steps("a turn of the wheel", 100, 60, 400, _ => View.Grid.ScrollRows(3));
         await Steps("a page down", 60, 90, 400, _ => View.Grid.Press(Key.PageDown, ModifierKeys.None));
@@ -95,6 +156,65 @@ internal sealed partial class UiTest
         await Took("a sum of the whole column typed", 3000, () => Now(() => Type("=SZUM(F:F)")));
         await Took("a condition for the whole column", 3000, () => Now(() => Type("=DARABTELI(C:C;C2)")));
 
+        Go("I6");
+        await Took("where that sum comes from", 2000, () => Now(() => Book.TraceCommand.Execute(null)));
+        var trace = (TracePanel)Book.Panel!;
+        Note("      " + string.Join("; ", trace.Sources.Select(s => s.Where + ": " + s.What)));
+        Go("E5");
+        await Took("what is worked out from a number", 2000, () => Settle(60));
+        Note("      " + string.Join("; ", trace.Users.Select(s => s.Where)) + " " + trace.UsersNote);
+        await Steps("a step with the arrow beside that panel", 30, 90, 500, _ => View.Grid.Press(Key.Down, ModifierKeys.None));
+        Go("I6");
+        await Took("that sum step by step", 3000, () => Now(() => Book.StepsCommand.Execute(null)));
+        await Took("the panel to look for a number", 3000, () => Now(() => Book.GoalCommand.Execute(null)));
+        var goal = (GoalPanel)Book.Panel!;
+        // Of a million numbers none is offered: it is chosen in the sheet.
+        Same(Loc.Get("Goal_NoInputs"), goal.NoInputs, "none of a million numbers is offered");
+        Go("F5");
+        await Settle(60);
+        goal.TakeCommand.Execute("input");
+        goal.Goal = "1310600000";
+        await Took("a number found with a sum of a million", 65_000, async () =>
+        {
+            goal.SearchCommand.Execute(null);
+            while (goal.Answer is null && goal.Problem is null)
+            {
+                await Task.Delay(30);
+            }
+        });
+        Check(goal.CanSet && goal.Answer!.Contains("Megvan", StringComparison.Ordinal), "it is found: " + goal.Answer + goal.Problem);
+        Book.Editor.DefineName("Mind", Sheet, new Area(0, 5, A1.MaxRows - 1, 5));
+        await Took("the names, with how many formulas use them", 3000, () => Now(() => Book.NamesCommand.Execute(null)));
+        Shell.UndoCommand.Execute(null);
+        Book.ClosePanelCommand.Execute(null);
+
+        // The new ones of the 34th round: an example, the words, a shape.
+        Go("H2");
+        Type(Shown("C2").Split(' ')[0]);
+        Go("H3");
+        await Took("the panel that learns from an example", 3000, () => Now(() => Book.FlashPanelCommand.Execute(null)));
+        await Took("a million rows filled after it", 60_000, () => Now(() => Book.FlashCommand.Execute(null)));
+        Same(Shown("C9").Split(' ')[0], Shown("H9"), "filled");
+        await Took("that undone", 12_000, () => Now(() => Shell.UndoCommand.Execute(null)));
+        Shell.UndoCommand.Execute(null);
+        var windows = host.Spelling;
+        var none = new Matrix.Shell.TestSpelling();
+        none.Words["hu-HU"] = [];
+        host.Spelling = none;
+        await Took("the first wrong word", 8000, async () =>
+        {
+            Go("A1");
+            Book.SpellingCommand.Execute(null);
+            await Until(() => ((SpellingPanel)Book.Panel!).HasWord, "a word");
+        });
+        host.Spelling = windows;
+        Book.ClosePanelCommand.Execute(null);
+        Go("K5");
+        await Took("a shape laid on it", 2000, () => Now(() => Book.AddShape("rightArrow", "Itt!", new ShapeDress())));
+        await Took("and deleted", 2000, () => Now(() => Book.DeletePictureCommand.Execute(null)));
+        Shell.UndoCommand.Execute(null);
+        Shell.UndoCommand.Execute(null);
+
         Go("G2");
         View.Grid.Press(Key.Space, ModifierKeys.Control);
         await Took("a whole column made bold", 6000, () => Now(() => Book.BoldCommand.Execute(null)));
@@ -105,6 +225,13 @@ internal sealed partial class UiTest
         Go("C2");
         await Took("the filter put on", 6000, () => Now(() => Book.ToggleFilterCommand.Execute(null)));
         await Took("its panel opened", 6000, () => Now(() => Book.Open(new FilterPanel(Book, 0, 2))));
+        for (var i = 0; i < 4; i++)
+        {
+            // The first time says little: memory is asked for, and other programs are at work as well.
+            Book.ClosePanelCommand.Execute(null);
+            await Settle(400);
+            await Took("its panel opened again", 6000, () => Now(() => Book.Open(new FilterPanel(Book, 0, 2))));
+        }
         await Took("filtered", 10_000, () => Now(() => Book.Editor.SetFilter(Sheet, new Area(0, 0, Sheet.UsedArea.Row2, 6), null, 2, new FilterChoice { Rules = [new FilterRule("equal", Shown("C3")[..3] + "*")] })));
         await Shot("big-filtered");
         await Steps("a turn of the wheel in the filtered list", 60, 90, 500, _ => View.Grid.ScrollRows(3));
@@ -128,12 +255,14 @@ internal sealed partial class UiTest
         });
         Book.ClosePanelCommand.Execute(null);
 
+        await BigLists(Took, Now);
+
         // The copy for the worst case is made on the side: the window goes on meanwhile.
         Go("I6");
         Type("5");
         var copies = host.Paths.RecoveryDir;
         int Copies() => Directory.Exists(copies) ? Directory.GetFiles(copies, "*.json").Length : 0;
-        Shell.Keep(aside: true);
+        await Took("a copy for the worst case begun", 1000, () => Now(() => Shell.Keep(aside: true)));
         await Steps("a turn of the wheel while a copy is made", 60, 90, 1500, _ => View.Grid.ScrollRows(3));
         await Took("the copy is there", 60_000, () => Until(() => Copies() > 0, "a copy"));
         Type("7");
@@ -152,6 +281,109 @@ internal sealed partial class UiTest
         });
         Check(!Book.Book.History.IsDirty, "it is saved");
         File.Delete(saved);
+    }
+
+    /// <summary>What else can be done with a list as long as that: the panels that look through it, copying, replacing, and how soon it can be called off.</summary>
+    private async Task BigLists(Func<string, double, Func<Task>, Task> took, Func<Action, Task> now)
+    {
+        // Called off: how long it takes until the workbook is as it was.
+        async Task Off(string what, int after, Action start, Func<string> look)
+        {
+            await Settle(300);
+            var (before, position) = (look(), Book.Book.History.Position);
+            var pressed = new Stopwatch();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(after) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (Shell.StopCommand is { } stop)
+                {
+                    pressed.Start();
+                    stop.Execute(null);
+                }
+            };
+            timer.Start();
+            start();
+            timer.Stop();
+            var ms = pressed.ElapsedMilliseconds;
+            if (pressed.IsRunning && Shell.Toast == Loc.Get("Busy_TooLate"))
+            {
+                // The step was finished while the button was still to be seen: then it is carried through as a whole, and that is said.
+                var isWhole = Book.Book.History.Position != position && look() != before;
+                Shell.UndoCommand.Execute(null);
+                Check(isWhole && look() == before && Book.Book.History.Position == position, $"{what}: after {after} ms it was just finished; it is said, and undone everything is as it was");
+            }
+            else if (pressed.IsRunning)
+            {
+                Check(look() == before && Book.Book.History.Position == position && ms < 10_000, $"{what}, called off after {after} ms: {ms} ms until it is as it was");
+            }
+            else
+            {
+                Note($"      {what}: after {after} ms there was nothing to call off any more");
+                Shell.UndoCommand.Execute(null);
+                Same(before, look(), "undone");
+            }
+        }
+        string Look() => string.Join("|", ((int[])[2, 3, 500, 70_000, 900_000]).SelectMany(r => "ABCDEFG".Select(c => Shown($"{c}{r}")))) + Sheet.UsedArea;
+        Go("C2");
+        foreach (var after in (int[])[600, 2000, 4000, 6000])
+        {
+            await Off("sorting", after, () => Book.SortCommand.Execute("down"), Look);
+        }
+        Go("A3");
+        foreach (var after in Environment.GetEnvironmentVariable("MATRIX_OFF") is { } times ? [.. times.Split(' ').Select(int.Parse)] : (int[])[700, 1800, 2000])
+        {
+            Go("A3");
+            await Off("a row taken out", after, () => Book.DeleteRowsCommand.Execute(null), Look);
+        }
+
+        Go("C1:C1048576");
+        await took("a column copied", 60_000, () => now(() => Book.CopyCommand.Execute(null)));
+        Go("L1");
+        await took("and pasted", 60_000, () => now(() => Book.PasteCommand.Execute(null)));
+        Same(Shown("C900"), Shown("L900"), "it is there");
+        await took("that undone", 60_000, () => now(() => Shell.UndoCommand.Execute(null)));
+        Book.ForgetCopy();
+        Go("A2");
+        Book.ReplaceCommand.Execute(null);
+        var find = (FindPanel)Book.Panel!;
+        find.Text = "a";
+        find.With = "á";
+        await Settle(600);
+        await took("a letter replaced everywhere", 90_000, () => now(() => find.ReplaceAllCommand.Execute(null)));
+        Note("      " + Shell.Toast);
+        await took("that undone", 60_000, () => now(() => Shell.UndoCommand.Execute(null)));
+        Book.ClosePanel();
+        Go("C2");
+        async Task Panel(string what, Func<PanelViewModel> make)
+        {
+            await took(what, 60_000, () => now(() => Book.Open(make())));
+            await Settle(400);
+        }
+        await Panel("the panel for sorting", () => new SortPanel(Book));
+        await Panel("the panel for repeats", () => new RepeatsPanel(Book));
+        var repeats = (RepeatsPanel)Book.Panel!;
+        await took("another choice on it", 60_000, () => now(() =>
+        {
+            foreach (var c in repeats.Columns)
+            {
+                c.IsOn = c.Column == 2;
+            }
+        }));
+        await took("the repeats taken out", 90_000, () => now(() => repeats.RemoveCommand.Execute(null)));
+        Note("      " + Shell.Toast + " " + Sheet.UsedArea);
+        await took("that undone", 60_000, () => now(() => Shell.UndoCommand.Execute(null)));
+        await Panel("the panel for sums by groups", () => new SummaryPanel(Book));
+        await Panel("the panel for subtotals", () => new SubtotalPanel(Book));
+        await Panel("the panel for a pivot table", () => new PivotPanel(Book));
+        await Panel("the panel to divide a column", () => new SplitPanel(Book));
+        await Panel("the panel for a table", () => new TablePanel(Book));
+        Book.ClosePanel();
+        // (A table of a million rows is refused on purpose.)
+        await took("a table made of a hundred thousand rows", 60_000, () => now(() => Book.DoInTable(() => Book.Editor.MakeTable(Sheet, new Area(0, 0, 100_000, 6), true))));
+        Check(Book.CurrentTable?.Area.Rows == 100_001, "it is one: " + Shell.Toast);
+        await took("that undone", 60_000, () => now(() => Shell.UndoCommand.Execute(null)));
+        Book.ClosePanel();
     }
 
     /// <summary>The copy for the worst case is made in the background. Whoever goes on working stops it, and it never holds half of a change.</summary>

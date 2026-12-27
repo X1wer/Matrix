@@ -37,8 +37,8 @@ public class VbaFenceTests
         // The computer and who sits at it.
         "x = Environ(\"USERNAME\")", "x = Environ$(\"TEMP\")", "x = VBA.Environ(1)", "x = Application.UserName", "x = Application.OperatingSystem", "x = Application.Path", "x = ThisWorkbook.Path", "x = ThisWorkbook.FullName", "x = Application.StartupPath", "x = Application.Hwnd", "SaveSetting \"a\", \"b\", \"c\", \"d\"", "x = GetSetting(\"a\", \"b\", \"c\")", "DeleteSetting \"a\"", "x = Command", "x = Application.ActivePrinter",
         "x = Application.Workbooks.Count", "x = Application.ClipboardFormats", "Set o = New DataObject\no.GetFromClipboard", "x = VarPtr(x)", "x = StrPtr(\"a\")", "x = ObjPtr(Range(\"A1\"))",
-        // Other macros, and this program's own protection.
-        "ThisWorkbook.VBProject.VBComponents.Add 1", "Application.VBE.MainWindow.Visible = True", "Application.AutomationSecurity = 1", "Application.EnableCancelKey = 0", "ActiveSheet.Unprotect \"a\"", "ActiveWorkbook.Protect \"a\"", "Application.CommandBars(1).Enabled = False", "Application.AddIns.Add \"a\"", "Application.COMAddIns(1).Connect = True", "ThisWorkbook.BuiltinDocumentProperties(\"Author\") = \"x\"",
+        // Other macros, and how the program works.
+        "ThisWorkbook.VBProject.VBComponents.Add 1", "Application.VBE.MainWindow.Visible = True", "Application.AutomationSecurity = 1", "Application.EnableCancelKey = 0", "Application.CommandBars(1).Enabled = False", "Application.AddIns.Add \"a\"", "Application.COMAddIns(1).Connect = True", "ThisWorkbook.BuiltinDocumentProperties(\"Author\") = \"x\"",
         "Range(\"A1\").Dirty", "Range(\"A1\").CopyPicture", "Range(\"A1\").Validation.Delete", "ActiveSheet.OnCalculate = \"A\"", "Application.OnSheetActivate = \"A\"", "ActiveSheet.Shapes(1).OnAction = \"A\"", "Application.Windows(1).Close", "ActiveWindow.Close", "ActiveWindow.NewWindow", "x = Application.Caller", "Application.Visible = False", "Application.WindowState = xlMinimized", "Beep\nx = Timer\nLoad UserForm1", "UserForm1.Show", "Stop",
     ]);
 

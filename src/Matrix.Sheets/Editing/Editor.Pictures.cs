@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using Matrix.Common.Ooxml;
+using Matrix.Sheets.Charts;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
@@ -78,13 +79,7 @@ public sealed partial class Editor
             var number = root.Descendants().Where(e => e.Name.LocalName == "cNvPr").Select(e => int.TryParse((string?)e.Attribute("id"), out var n) ? n : 0).DefaultIfEmpty(1).Max() + 1;
             var anchor = new XElement(Xdr + "twoCellAnchor", new XAttribute("editAs", "oneCell"), CornerXml("from", place.From, place.FromOffset), CornerXml("to", place.To, place.ToOffset), make(package, part, number), new XElement(Xdr + "clientData", prints ? null : new XAttribute("fPrintsWithSheet", 0)));
             // Files of the strict kind name the same things in other words.
-            if (root.Name.Namespace != Xdr)
-            {
-                foreach (var e in anchor.DescendantsAndSelf().Where(e => e.Name.Namespace == Xdr))
-                {
-                    e.Name = root.Name.Namespace + e.Name.LocalName;
-                }
-            }
+            Rename(anchor, root.Name.Namespace);
             index = Drawing.Anchors(root).Count();
             root.Add(anchor);
             package.Set(part, root);
@@ -93,7 +88,18 @@ public sealed partial class Editor
         return index;
     }
 
-    /// <summary>Lays the pictures and shapes of a sheet on its copy, too. False when something could not come along: a chart, or what hangs together with other parts.</summary>
+    private static void Rename(XElement e, XNamespace to)
+    {
+        if (to != Xdr)
+        {
+            foreach (var x in e.DescendantsAndSelf().Where(x => x.Name.Namespace == Xdr))
+            {
+                x.Name = to + x.Name.LocalName;
+            }
+        }
+    }
+
+    /// <summary>Lays the pictures and shapes of a sheet on its copy, too. False when something could not come along: a slicer, or what hangs together with other parts.</summary>
     private bool CopyDrawings(Sheet from, Sheet to)
     {
         if (Book.Package is null || DrawingPart(from, Book.Package) is not { } old || Book.Package.Xml(old) is not { } root)
@@ -104,10 +110,18 @@ public sealed partial class Editor
         var package = Book.Package.Clone();
         var part = package.FreeName("xl/drawings/drawing{0}.xml");
         var whole = true;
+        var charts = new List<(XElement Chart, PartRel Rel)>();
         foreach (var e in root.Elements().ToList())
         {
+            if (Drawing.Anchors(new XElement(root.Name, new XElement(e))).FirstOrDefault() is { } anchor && Drawing.Content(anchor) is { Name.LocalName: "graphicFrame" }
+                && e.Descendants().Where(x => x.Name.LocalName == "chart" && x.Attributes().Any(a => a.Name.Namespace == Sheet.RelNs)).ToList() is [var chart]
+                && package.Rel(old, chart.Attributes().First(a => a.Name.Namespace == Sheet.RelNs).Value) is { External: false, Kind: "chart" or "chartEx" } rel && package.Has(rel.Target))
+            {
+                charts.Add((chart, rel));
+                continue;
+            }
             var ids = e.DescendantsAndSelf().Attributes().Where(a => a.Name.Namespace == Sheet.RelNs).Select(a => a.Value).Distinct().ToList();
-            if (e.DescendantsAndSelf().Any(x => x.Name.LocalName is "graphicFrame" or "contentPart") || ids.Any(id => package.Rel(old, id) is not ({ Kind: "image" } or { Kind: "hyperlink", External: true })))
+            if (e.DescendantsAndSelf().Any(x => x.Name.LocalName is "graphicFrame" or "contentPart") || ids.Any(id => package.Rel(old, id) is not ({ Kind: "image" } or { Kind: "hyperlink", External: true } or { Kind: "hyperlink", IsPlace: true })))
             {
                 e.Remove();
                 whole = false;
@@ -118,14 +132,33 @@ public sealed partial class Editor
             return whole;
         }
         package.Set(part, root, package.TypeOf(old));
+        foreach (var (chart, rel) in charts)
+        {
+            // A chart of the cells of this sheet shows those of the copy there.
+            var copy = CopyPart(Book.Package, rel.Target, package);
+            if (package.Xml(copy) is { } space)
+            {
+                Resettle(space, (from, to));
+                ChartCache.Refresh(space, to);
+                package.Set(copy, space);
+            }
+            chart.Attributes().First(a => a.Name.Namespace == Sheet.RelNs).Value = "+" + package.AddRel(part, rel.Type, copy);
+            chart.Ancestors().FirstOrDefault(a => a.Name.LocalName == "graphicFrame")?.Descendants().FirstOrDefault(x => x.Name.LocalName == "cNvPr")?.Elements().Where(x => x.Name.LocalName == "extLst").Remove();
+        }
         // The same pictures are not kept twice in the file.
         var known = new Dictionary<string, string>();
         foreach (var a in root.Descendants().Attributes().Where(a => a.Name.Namespace == Sheet.RelNs).ToList())
         {
+            if (a.Value.StartsWith('+'))
+            {
+                // One of the charts, linked already.
+                a.Value = a.Value[1..];
+                continue;
+            }
             if (!known.TryGetValue(a.Value, out var id))
             {
-                var rel = package.Rel(old, a.Value)!;
-                known[a.Value] = id = package.AddRel(part, rel.Type, rel.Target, rel.External);
+                var same = package.Rel(old, a.Value)!;
+                known[a.Value] = id = package.AddRel(part, same.Type, same.Target, same.External);
             }
             a.Value = id;
         }
@@ -169,30 +202,10 @@ public sealed partial class Editor
         using var note = Note(sheet, drawing, name => new PlaceObjectStep(name, place, resized));
         ChangeDrawing(resized ? "undo.sizePicture" : "undo.movePicture", sheet, drawing, Area.Of(place.From.Row, place.From.Col), (anchor, root, package, part) =>
         {
-            var n = anchor.Name.Namespace;
-            void Corner(string name, CellPos at, (double X, double Y) offset)
+            SetAnchor(anchor, place, resized);
+            if (drawing.Slicer is null && Drawing.Content(anchor) is { } content)
             {
-                if (anchor.Element(n + name) is { } e)
-                {
-                    e.ReplaceNodes(new XElement(n + "col", at.Col), new XElement(n + "colOff", Emu(offset.X)), new XElement(n + "row", at.Row), new XElement(n + "rowOff", Emu(offset.Y)));
-                }
-            }
-            Corner("from", place.From, place.FromOffset);
-            Corner("to", place.To, place.ToOffset);
-            anchor.Element(n + "pos")?.ReplaceAttributes(new XAttribute("x", Emu(place.Corner.X)), new XAttribute("y", Emu(place.Corner.Y)));
-            if (resized)
-            {
-                anchor.Element(n + "ext")?.ReplaceAttributes(new XAttribute("cx", Emu(place.Size.X)), new XAttribute("cy", Emu(place.Size.Y)));
-            }
-            // A picture knows its place in the plain way, too. The inside of a group is counted from the group and stays.
-            if (drawing.Slicer is null && Drawing.Content(anchor) is { } content && content.Elements().FirstOrDefault(e => e.Name.LocalName is "spPr" or "grpSpPr" or "xfrm") is { } about
-                && (about.Name.LocalName == "xfrm" ? about : about.Elements().FirstOrDefault(e => e.Name.LocalName == "xfrm")) is { } frame && (string?)frame.Attribute("rot") is null or "0")
-            {
-                frame.Elements().FirstOrDefault(e => e.Name.LocalName == "off")?.ReplaceAttributes(new XAttribute("x", Emu(place.Corner.X)), new XAttribute("y", Emu(place.Corner.Y)));
-                if (resized)
-                {
-                    frame.Elements().FirstOrDefault(e => e.Name.LocalName == "ext")?.ReplaceAttributes(new XAttribute("cx", Emu(place.Size.X)), new XAttribute("cy", Emu(place.Size.Y)));
-                }
+                SetFrame(content, place, resized);
             }
             package.Set(part, root);
         });

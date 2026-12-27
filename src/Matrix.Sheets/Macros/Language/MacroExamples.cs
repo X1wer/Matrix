@@ -142,6 +142,7 @@ public static class MacroExamples
         new("Copy", """
             másold A1:D5 ide H1
             másold A1:D5 ide H10 csak értéket
+            másold D2:D5 ide K11 csak értéket, hozzáadva
             helyezd át H1:K1 ide H8
             F1 = 1
             F2 = 2
@@ -151,6 +152,7 @@ public static class MacroExamples
             """, """
             copy A1:D5 to H1
             copy A1:D5 to H10 values only
+            copy D2:D5 to K11 values only, added
             move H1:K1 to H8
             F1 = 1
             F2 = 2

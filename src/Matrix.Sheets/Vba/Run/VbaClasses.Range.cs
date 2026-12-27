@@ -55,7 +55,8 @@ internal static partial class VbaClasses
     /// <summary>Widths are kept with the room beside the letters; macros count without it.</summary>
     private static double Letters(double width) => Math.Round(width < 12 / 7.0 ? width * 7 / 12 : (width * 7 - 5) / 7, 2);
 
-    private static double Width(double letters) => letters < 1 ? letters * 12 / 7 : (letters * 7 + 5) / 7;
+    /// <summary>A column is so many whole dots wide: 5.5 letters are 5.57.</summary>
+    private static double Width(double letters) => Math.Round(letters < 1 ? letters * 12 : letters * 7 + 5, MidpointRounding.AwayFromZero) / 7;
 
     private static string AddressOf(Area a, bool rows, bool cols)
     {
@@ -186,6 +187,7 @@ internal static partial class VbaClasses
         Do("Insert Shift? CopyOrigin?", (r, o, a) => r.Insert(Cells(o), Or(r, a[1], 0) == 0 ? a[0] : throw VbaRunner.Unsupported("CopyOrigin"))),
         Do("Delete Shift?", (r, o, a) => r.Delete(Cells(o), a[0])),
         Do("AutoFill Destination Type?", (r, o, a) => r.Fill(Cells(o), a[0], Or(r, a[1], 0))),
+        Do("FlashFill", (r, o, _) => r.FlashFill(Cells(o))),
         Do("FillDown", (r, o, _) => r.FillFrom(Cells(o), a => a with { Row2 = a.Row1 })),
         Do("FillUp", (r, o, _) => r.FillFrom(Cells(o), a => a with { Row1 = a.Row2 })),
         Do("FillRight", (r, o, _) => r.FillFrom(Cells(o), a => a with { Col2 = a.Col1 })),
@@ -195,21 +197,35 @@ internal static partial class VbaClasses
         Do("Sort Key1? Order1? Key2? Type? Order2? Key3? Order3? Header? OrderCustom? MatchCase? Orientation? SortMethod? DataOption1? DataOption2? DataOption3?", (r, o, a) =>
         {
             var c = Cells(o);
-            if (Or(r, a[10], 1) == 2 || Or(r, a[8], 1) > 1 || !IsLeft(a[3]) || OrNo(r, a[9]) || Or(r, a[12], 0) != 0 || Or(r, a[13], 0) != 0 || Or(r, a[14], 0) != 0)
+            if (!IsLeft(a[3]))
             {
                 throw VbaRunner.Unsupported("Sort");
             }
-            var keys = new List<(VbaRange, bool)>();
-            foreach (var (key, order) in new[] { (a[0], a[1]), (a[2], a[4]), (a[5], a[6]) })
+            var sorting = new VbaSorting(c.Sheet);
+            var last = r.LastSorted.GetValueOrDefault(c.Sheet, ([false, false, false], 1, false, false));
+            var down = new bool[3];
+            var given = new[] { (a[0], a[1], a[12]), (a[2], a[4], a[13]), (a[5], a[6], a[14]) };
+            for (var i = 0; i < 3; i++)
             {
+                var (key, order, data) = given[i];
+                down[i] = Or(r, order, last.Item1[i] ? 2 : 1) == 2;
                 if (!IsLeft(key))
                 {
-                    keys.Add((key as VbaRange ?? r.RangeOf(r.Text(key), c.Sheet), Or(r, order, 1) == 2));
+                    sorting.Keys.Add(new VbaSortField(sorting, key as VbaRange ?? r.RangeOf(r.Text(key), c.Sheet)) { Descending = down[i], TextAsNumbers = Or(r, data, 0) == 1 });
                 }
             }
-            r.Sort(c.Sheet, VbaRunner.OnePiece(c).Area, keys.Count > 0 ? keys : throw new VbaError(1004), Or(r, a[7], 2));
+            var list = Or(r, a[8], last.Item2);
+            if (sorting.Keys.Count > 0 && list > 1)
+            {
+                // Only the first key goes by it; 1 is the usual order.
+                sorting.Keys[0].CustomOrder = list - 1;
+            }
+            var (letters, across) = (IsLeft(a[9]) ? last.Item3 : r.Bool(a[9]), Or(r, a[10], last.Item4 ? 2 : 1) == 2);
+            r.LastSorted[c.Sheet] = (down, list, letters, across);
+            r.Sort(c.Sheet, VbaRunner.OnePiece(c).Area, sorting.Keys.Count > 0 ? sorting.Keys : throw new VbaError(1004), Or(r, a[7], 2), letters, across);
         }),
         Do("AutoFilter Field? Criteria1? Operator? Criteria2? SubField? VisibleDropDown?", (r, o, a) => r.Filter(Cells(o), a[0], a[1], Or(r, a[2], 1), a[3])),
+        Call("GoalSeek Goal ChangingCell", (r, o, a) => r.SeekGoal(Cells(o), r.Number(a[0]), a[1] as VbaRange ?? throw new VbaError(1004)), VbaType.Boolean),
         Do("RemoveDuplicates Columns? Header?", (r, o, a) => r.RemoveRepeats(Cells(o), a[0], Or(r, a[1], 2))),
         Call("Find What After? LookIn? LookAt? SearchOrder? SearchDirection? MatchCase? MatchByte? SearchFormat?", (r, o, a) => OrNo(r, a[8]) ? throw VbaRunner.Unsupported("SearchFormat")
             : r.Find(Cells(o), a[0], a[1], IsLeft(a[2]) ? null : r.Int(a[2]), IsLeft(a[3]) ? null : r.Int(a[3]), IsLeft(a[4]) ? null : r.Int(a[4]), IsLeft(a[5]) ? null : r.Int(a[5]), OrNo(r, a[6])), gives: "Range"),
@@ -238,7 +254,7 @@ internal static partial class VbaClasses
                 r.Border(Cells(o), side, _ => new Edge(line, color));
             }
         }),
-        OfLook("NumberFormat", s => s.Format, (r, v) => r.Convert.ToText(v) is { Length: > 0 and < 256 } f && NumberFormat.IsWellFormed(f) ? new StyleChange { Format = f } : throw new VbaError(1004)),
+        OfCells("NumberFormat", (r, c) => r.Look(c, s => r.Formats.ToMacro(s.Format)), (r, c, v) => r.Dress(c, r.Convert.ToText(v) is { Length: > 0 and < 256 } f && NumberFormat.IsWellFormed(f) ? new StyleChange { Format = r.Formats.FromMacro(f) } : throw new VbaError(1004))),
         OfLook("HorizontalAlignment", s => Across.First(x => x.Align == s.HAlign).Vba, (r, v) => new StyleChange { HAlign = Known(Across, r.Convert.ToInt(v)) }),
         OfLook("VerticalAlignment", s => Upright.First(x => x.Align == s.VAlign).Vba, (r, v) => new StyleChange { VAlign = Known(Upright, r.Convert.ToInt(v)) }),
         OfLook("WrapText", s => s.Wrap, (r, v) => new StyleChange { Wrap = r.Convert.ToBool(v) }),
@@ -248,6 +264,9 @@ internal static partial class VbaClasses
             Rotation = r.Convert.ToInt(v) switch { -4128 => 0, -4171 => 90, -4170 => -90, -4166 => 255, >= -90 and <= 90 and var n => n, _ => throw new VbaError(1004) },
         }),
         OfLook("Locked", s => s.Locked, (r, v) => new StyleChange { Locked = r.Convert.ToBool(v) }),
+        OfLook("FormulaHidden", s => s.HidesFormula, (r, v) => new StyleChange { HidesFormula = r.Convert.ToBool(v) }),
+        OfCells("Style", StyleIn, SetStyle),
+        Call("Characters Start? Length?", (r, o, a) => new VbaLetters(Cells(o), IsLeft(a[0]) ? null : r.Int(a[0]), IsLeft(a[1]) ? null : r.Int(a[1])), gives: "Characters"),
         Usual("AddIndent", false, IsNo),
         Usual("ShrinkToFit", false, IsNo),
         Usual("ReadingOrder", -5002, (r, v) => r.Convert.ToInt(v) == -5002),
@@ -347,7 +366,7 @@ internal static partial class VbaClasses
     // ---- Font, background, borders ----
 
     private static VbaMember OfPart(string name, Func<CellStyle, object?> get, Func<VbaRunner, object?, StyleChange> put) =>
-        Property(name, (r, o) => r.Look(((VbaPart)o).Range, get), (r, o, v) => r.Dress(((VbaPart)o).Range, put(r, v)));
+        Property(name, (r, o) => Seen(r, o, get), (r, o, v) => Write(r, o, put(r, v)));
 
     private static bool ToBool(VbaRunner r, object? v) => v is not VbaNull && r.Convert.ToBool(v);
 
@@ -361,23 +380,25 @@ internal static partial class VbaClasses
         {
             Underline = v is bool b ? b ? Underline.Single : Underline.None : r.Convert.ToInt(v) switch { VbaConstants.None => Underline.None, 2 or 4 => Underline.Single, -4119 or 5 => Underline.Double, _ => throw new VbaError(1004) },
         }),
-        OfPart("Color", s => VbaRunner.FromColor(s.Color ?? Rgb.Black), (r, v) => new StyleChange { Color = VbaRunner.ToColor(r.Convert.ToInt(v)).Value }),
-        Property("ColorIndex", (r, o) => r.Look(((VbaPart)o).Range, s => s.Color is { } c ? r.NumberOf(c) : VbaConstants.Automatic),
-            (r, o, v) => r.Dress(((VbaPart)o).Range, new StyleChange { Color = r.Convert.ToInt(v) is var n && n is VbaConstants.Automatic or 0 ? -1 : r.Numbered(n).Value })),
-        Make("ThemeColor", null, (r, o, _, v) => r.Dress(((VbaPart)o).Range, new StyleChange { Color = r.Themed(r.Convert.ToInt(v)).Value }), VbaType.Variant, null),
-        Make("TintAndShade", null, (r, o, _, v) => r.Tint(((VbaPart)o).Range, r.Convert.ToDouble(v), s => s.Color, c => new StyleChange { Color = c.Value }), VbaType.Variant, null),
+        OfPart("Color", s => (double)VbaRunner.FromColor(s.Color ?? Rgb.Black), (r, v) => new StyleChange { Color = VbaRunner.ToColor(r.Convert.ToInt(v)).Value }),
+        Property("ColorIndex", (r, o) => Seen(r, o, s => s.Color is { } c ? r.NumberOf(c) : VbaConstants.Automatic),
+            (r, o, v) => Write(r, o, new StyleChange { Color = r.Convert.ToInt(v) is var n && n is VbaConstants.Automatic or 0 ? -1 : r.Numbered(n).Value })),
+        // The second one is the usual colour of letters.
+        Make("ThemeColor", null, (r, o, _, v) => Write(r, o, new StyleChange { Color = r.Convert.ToInt(v) == 2 ? -1 : r.Themed(r.Convert.ToInt(v)).Value }), VbaType.Variant, null),
+        Make("TintAndShade", null, (r, o, _, v) => VbaRunner.Tint(r.Convert.ToDouble(v), () => Seen(r, o, s => s.Color), c => Write(r, o, new StyleChange { Color = c.Value })), VbaType.Variant, null),
         Usual("ThemeFont", 0, (_, _) => true),
-        Usual("Superscript", false, IsNo),
-        Usual("Subscript", false, IsNo),
+        Raised("Superscript", Raise.Super, Raise.Sub),
+        Raised("Subscript", Raise.Sub, Raise.Super),
         Usual("OutlineFont", false, IsNo),
         Usual("Shadow", false, IsNo));
 
     public static readonly VbaClass Interior = new VbaClass("Interior").With(
-        OfPart("Color", s => VbaRunner.FromColor(s.Fill ?? Rgb.White), (r, v) => new StyleChange { Fill = VbaRunner.ToColor(r.Convert.ToInt(v)).Value }),
+        // Of several colours it says 0, where everything else says Null.
+        Property("Color", (r, o) => r.Look(((VbaPart)o).Range, s => (double)VbaRunner.FromColor(s.Fill ?? Rgb.White)) is double one ? one : 0.0, (r, o, v) => r.Dress(((VbaPart)o).Range, new StyleChange { Fill = VbaRunner.ToColor(r.Convert.ToInt(v)).Value })),
         Property("ColorIndex", (r, o) => r.Look(((VbaPart)o).Range, s => s.Fill is { } c ? r.NumberOf(c) : VbaConstants.None),
             (r, o, v) => r.Dress(((VbaPart)o).Range, new StyleChange { Fill = r.Convert.ToInt(v) is var n && n is VbaConstants.None or VbaConstants.Automatic or 0 ? -1 : r.Numbered(n).Value })),
         Make("ThemeColor", null, (r, o, _, v) => r.Dress(((VbaPart)o).Range, new StyleChange { Fill = r.Themed(r.Convert.ToInt(v)).Value }), VbaType.Variant, null),
-        Make("TintAndShade", null, (r, o, _, v) => r.Tint(((VbaPart)o).Range, r.Convert.ToDouble(v), s => s.Fill, c => new StyleChange { Fill = c.Value }), VbaType.Variant, null),
+        Make("TintAndShade", null, (r, o, _, v) => VbaRunner.Tint(r.Convert.ToDouble(v), () => r.Look(((VbaPart)o).Range, s => s.Fill), c => r.Dress(((VbaPart)o).Range, new StyleChange { Fill = c.Value })), VbaType.Variant, null),
         Property("Pattern", (r, o) => r.Look(((VbaPart)o).Range, s => s.Fill is null ? VbaConstants.None : 1), (r, o, v) =>
         {
             switch (r.Convert.ToInt(v))
@@ -399,12 +420,12 @@ internal static partial class VbaClasses
 
     private static IEnumerable<VbaMember> LinesOn() =>
     [
-        Property("LineStyle", (r, o) => VbaRunner.LineOf(r.EdgeOf(((VbaPart)o).Range, SideOf(o)).Style).Line, (r, o, v) =>
+        Property("LineStyle", (r, o) => OfLines(r, o, e => VbaRunner.LineOf(e.Style).Line), (r, o, v) =>
         {
             var line = v is bool b ? b ? 1 : VbaConstants.None : r.Convert.ToInt(v);
             r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => VbaRunner.LineFor(line, e.Visible ? VbaRunner.LineOf(e.Style).Weight : 2) is var style && style == LineStyle.None ? default : new Edge(style, e.Color));
         }),
-        Property("Weight", (r, o) => VbaRunner.LineOf(r.EdgeOf(((VbaPart)o).Range, SideOf(o)).Style).Weight, (r, o, v) =>
+        Property("Weight", (r, o) => OfLines(r, o, e => VbaRunner.LineOf(e.Style).Weight), (r, o, v) =>
         {
             var weight = r.Convert.ToInt(v);
             if (weight is not (1 or 2 or 4 or -4138))
@@ -413,12 +434,12 @@ internal static partial class VbaClasses
             }
             r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(VbaRunner.LineFor(e.Visible ? VbaRunner.LineOf(e.Style).Line : 1, weight), e.Color));
         }),
-        Property("Color", (r, o) => VbaRunner.FromColor(r.EdgeOf(((VbaPart)o).Range, SideOf(o)).Color ?? Rgb.Black), (r, o, v) =>
+        Property("Color", (r, o) => OfLines(r, o, e => (double)VbaRunner.FromColor(e.Color ?? Rgb.Black)), (r, o, v) =>
         {
             var color = VbaRunner.ToColor(r.Convert.ToInt(v));
             r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(e.Visible ? e.Style : LineStyle.Thin, color));
         }),
-        Property("ColorIndex", (r, o) => r.EdgeOf(((VbaPart)o).Range, SideOf(o)) is { Visible: true } e ? e.Color is { } c ? r.NumberOf(c) : VbaConstants.Automatic : VbaConstants.None, (r, o, v) =>
+        Property("ColorIndex", (r, o) => OfLines(r, o, e => e.Visible ? e.Color is { } c ? r.NumberOf(c) : VbaConstants.Automatic : VbaConstants.None), (r, o, v) =>
         {
             var n = r.Convert.ToInt(v);
             Rgb? color = n is VbaConstants.Automatic or 0 or VbaConstants.None ? null : r.Numbered(n);
@@ -436,7 +457,17 @@ internal static partial class VbaClasses
         }, VbaType.Variant, null),
     ];
 
-    private static int SideOf(VbaObject o) => ((VbaPart)o).Number is > 0 and var n ? n : 7;
+    /// <summary>What a line on one side is like. Without a side it is about all of them, and Null when they are not the same.</summary>
+    private static object? OfLines(VbaRunner r, VbaObject o, Func<Edge, object> what)
+    {
+        var part = (VbaPart)o;
+        if (part.Number > 0)
+        {
+            return what(r.EdgeOf(part.Range, part.Number));
+        }
+        var all = new[] { 7, 8, 9, 10 }.Concat(part.Range.Area.Cols > 1 ? [11] : Array.Empty<int>()).Concat(part.Range.Area.Rows > 1 ? [12] : Array.Empty<int>()).Select(side => r.EdgeOf(part.Range, side)).Distinct().ToList();
+        return all is [var one] ? what(one) : VbaNull.Value;
+    }
 
     public static readonly VbaClass Border = new VbaClass("Border").With(LinesOn());
 

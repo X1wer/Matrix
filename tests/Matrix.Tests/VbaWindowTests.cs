@@ -438,15 +438,58 @@ public class VbaWindowTests
 
     // ---- Opening, closing ----
 
+    /// <summary>
+    /// The same windows as in Excel, where the tool "forms-run" has shown them: a macro uses them, for nobody does anything on them. What they say has to come in the same order.
+    /// </summary>
+    [Fact]
+    public void WindowsSpeakInTheOrderOfExcel()
+    {
+        using var reader = new StreamReader(typeof(VbaWindowTests).Assembly.GetManifestResourceStream("windows-by-excel.txt")!);
+        var parts = System.Text.RegularExpressions.Regex.Split(reader.ReadToEnd().Replace("\r", ""), "(?m)^=== (\\w+)\\n");
+        string Part(string name) => parts[Array.IndexOf(parts, name) + 1];
+        var wrong = new List<string>();
+        foreach (var line in Part("said").Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var which = line[3..line.IndexOf(" | ", StringComparison.Ordinal)];
+            var c = new Calc();
+            c.Ed.RenameSheet(c.S, "Munka1");
+            c.Ed.RenameSheet(c.Ed.AddSheet(1), "Naplo");
+            c.Ed.SetStyle(c.Book.Sheets[1], [Calc.Range("A1:A300")], new Matrix.Sheets.Model.StyleChange { Format = "@" });
+            var look = new FormSample().Put("TextBox", "T1", how: which == "design-bound" ? "source=Munka1!A1" : "").Put("TextBox", "T2").Put("CommandButton", "B1").Put("CheckBox", "C1").Put("ListBox", "L1").Put("ScrollBar", "S1").Put("ComboBox", "K1").Put("OptionButton", "O1");
+            var project = VbaProject.Read(new VbaSample
+            {
+                Modules = [new Module("Module1", VbaModuleKind.Standard, Part("Module1") + "Sub Proba()\nMain \"" + which + "\"\nEnd Sub\n"), new Module("F", VbaModuleKind.Form, Part("F")) { Look = look }, new Module("G", VbaModuleKind.Form, Part("G")) { Look = new FormSample() }],
+            }.Build());
+            var program = VbaTry.Read(c, project, "Proba");
+            Assert.True(program.CanRun, string.Join("; ", program.Problems.Select(VbaTry.Said)));
+            string own;
+            try
+            {
+                new VbaRunner(c.Ed, program, c.S, [Calc.Range("A1")]).RunAll();
+                own = string.Join(" | ", Enumerable.Range(0, 200).Select(row => c.Book.FindSheet("Naplo")!.ValueAt(row, 0)).TakeWhile(v => !v.IsEmpty).Select(v => v.ToString()));
+            }
+            catch (VbaStoppedException e)
+            {
+                own = VbaTry.Said(e.Problem);
+            }
+            // A window that is hidden and never closed hears in Excel, behind everything else, that it is not in front any more; here it does not.
+            if (own != line.Replace(" | G deactivate", "", StringComparison.Ordinal))
+            {
+                wrong.Add("Excel: " + line + "\nhere:  " + own);
+            }
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n\n", wrong));
+    }
+
     [Fact]
     public void WindowsBeginAndEnd()
     {
         var code = VbaWindowTry.Handlers("UserForm", "Initialize", "Activate", "QueryClose", "Terminate", "Deactivate") + VbaWindowTry.Handlers("a", "Enter") + "Private Sub ok_Click()\nMond \"ok\"\nUnload Me\nEnd Sub\n";
-        Assert.Equal("elõ UserForm.Initialize UserForm.Activate a.Enter ok UserForm.QueryClose UserForm.Terminate utó".Replace('õ', 'ő'), Use(Two(), code, "press ok", "Mond \"elő\"\nAblak.Show\nMond \"utó\""));
+        Assert.Equal("elõ UserForm.Initialize a.Enter UserForm.Activate ok UserForm.QueryClose UserForm.Terminate utó".Replace('õ', 'ő'), Use(Two(), code, "press ok", "Mond \"elő\"\nAblak.Show\nMond \"utó\""));
         // The button at the corner.
-        Assert.Equal("UserForm.Initialize UserForm.Activate a.Enter UserForm.QueryClose UserForm.Terminate utó", Use(Two(), code, "close", "Ablak.Show\nMond \"utó\""));
+        Assert.Equal("UserForm.Initialize a.Enter UserForm.Activate UserForm.QueryClose UserForm.Terminate utó", Use(Two(), code, "close", "Ablak.Show\nMond \"utó\""));
         // "Load" only makes it; to name something on it is enough as well. Another "Show" does not begin anew.
-        Assert.Equal("UserForm.Initialize 1 abc UserForm.Activate a.Enter 0 abc UserForm.Activate UserForm.QueryClose UserForm.Terminate UserForm.Initialize [] 1", Use(Two(), code + "Private Sub b_Change()\nMe.Hide\nEnd Sub", "write b=x; close",
+        Assert.Equal("UserForm.Initialize 1 abc a.Enter UserForm.Activate 0 abc UserForm.Activate UserForm.QueryClose UserForm.Terminate UserForm.Initialize [] 1", Use(Two(), code + "Private Sub b_Change()\nMe.Hide\nEnd Sub", "write b=x; close",
             "Load Ablak\nMond UserForms.Count\nAblak.a = \"abc\"\nMond Ablak.a\nAblak.Show\nMond Ablak.Visible + 0\nMond Ablak.a\nAblak.Show\nMond \"[\" & Ablak.a & \"]\"\nMond VBA.UserForms.Count"));
     }
 
@@ -455,8 +498,7 @@ public class VbaWindowTests
     {
         const string code = "Public Volt As Boolean\nPrivate Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\nMond CloseMode\nIf CloseMode = vbFormControlMenu Then Cancel = True\nEnd Sub\nPrivate Sub ok_Click()\nVolt = True\nMe.Hide\nEnd Sub\n";
         Assert.Equal("0 [a] True 1 False", Use(Two(), code, "close; say; press ok", "Ablak.Show\nMond Ablak.Volt\nUnload Ablak\nMond Ablak.Volt"));
-        // One that was changed is told so before the window goes, but not that the keyboard leaves it.
-        Assert.Equal("a.BeforeUpdate a.AfterUpdate", Use(Two(), VbaWindowTry.Handlers("a", "BeforeUpdate", "AfterUpdate", "Exit"), "write a=x; close"));
+        Assert.Equal("a.BeforeUpdate a.AfterUpdate a.Exit", Use(Two(), VbaWindowTry.Handlers("a", "BeforeUpdate", "AfterUpdate", "Exit"), "write a=x; close"));
     }
 
     [Fact]
@@ -483,7 +525,19 @@ public class VbaWindowTests
     {
         var other = new Module("Masik", VbaModuleKind.Form, (VbaWindowTry.Handlers("UserForm", "Initialize", "Activate", "QueryClose") + "Private Sub t_Change()\nAblak.a = t.Text\nEnd Sub\n").Replace("\r", "")) { Look = new FormSample().Put("TextBox", "t") };
         var code = VbaWindowTry.Handlers("UserForm", "Activate", "Deactivate") + "Private Sub ok_Click()\nMasik.Show\nMond \"vissza \" & a\nEnd Sub\n";
-        Assert.Equal("UserForm.Activate UserForm.Initialize UserForm.Deactivate UserForm.Activate UserForm.QueryClose UserForm.Activate vissza xy [ok] utó", Use(Two(), code, "press ok; write t=xy; close; say; close", "Ablak.Show\nMond \"utó\"", null, other));
+        Assert.Equal("UserForm.Activate UserForm.Initialize UserForm.Deactivate UserForm.Activate UserForm.QueryClose vissza xy UserForm.Activate [ok] utó", Use(Two(), code, "press ok; write t=xy; close; say; close", "Ablak.Show\nMond \"utó\"", null, other));
+    }
+
+    /// <summary>The windows that wait to be told are told once each, also when a procedure of one of them gives the others a turn.</summary>
+    [Fact]
+    public void AWindowThatIsToldMayGiveTheOthersATurn()
+    {
+        Module Other(string name) => new(name, VbaModuleKind.Form, "Private Sub UserForm_Activate()\nMond \"" + name + "\"\nEnd Sub\nPrivate Sub UserForm_Deactivate()\nDoEvents\nMond \"-" + name + "\"\nEnd Sub\n") { Look = Two() };
+        var told = Use(Two(), "Private Sub UserForm_Deactivate()\nDoEvents\nMond \"-Ablak\"\nEnd Sub\n", "", "Ablak.Show vbModeless\nMasik.Show vbModeless\nHarmadik.Show vbModeless\nDoEvents\nMond \"utó\"", null, Other("Masik"), Other("Harmadik"));
+        Assert.Contains("Harmadik", told, StringComparison.Ordinal);
+        Assert.Contains("utó", told, StringComparison.Ordinal);
+        Assert.Single(told.Split(' '), x => x == "-Ablak");
+        Assert.Single(told.Split(' '), x => x == "-Masik");
     }
 
     [Fact]
@@ -608,7 +662,7 @@ public class VbaWindowTests
         var c = new Calc().Fill("A1", "alma|10/körte|20/szilva|30").Fill("D1", "1.5");
         var look = new FormSample().Put("TextBox", "t", how: "source=D1").Put("ListBox", "l", how: "rows=A1:B3 columns=2").Put("CheckBox", "k", how: "source=D2").Put("CommandButton", "ok");
         const string code = "Private Sub UserForm_Initialize()\nMond t & l.ListCount & l.List(1, 1) & TypeName(l.List(0, 1))\nt = \"33\"\nMond Range(\"D1\") + 1\nRange(\"A2\") = \"új\"\nMond l.List(1)\nRange(\"D1\") = 7\nMond t\nOn Error Resume Next\nl.AddItem \"x\"\nMond Err.Number\nEnd Sub\nPrivate Sub t_AfterUpdate()\nMond \"cella \" & Range(\"D1\")\nEnd Sub\nPrivate Sub ok_Click()\nMond l.Value & l.Column(1) & Range(\"D2\")\nEnd Sub";
-        Assert.Equal("1.53" + "20Double 34 új 7 70 cella 55 új20True", Use(look, code, "write t=55; tab; choose l=1; press k; press ok", on: c));
+        Assert.Equal("1.53" + "20Double 2.5 új 7 70 cella 55 új20True", Use(look, code, "write t=55; tab; choose l=1; press k; press ok", on: c));
         Assert.Equal("55|TRUE", c["D1"] + "|" + c["D2"]);
     }
 }

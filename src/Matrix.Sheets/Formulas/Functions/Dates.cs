@@ -179,12 +179,7 @@ public static partial class FunctionTable
         switch (basis)
         {
             case 0:
-                bool feb1 = m1 == 2 && d1 == DateTime.DaysInMonth(y1, 2), feb2 = m2 == 2 && d2 == DateTime.DaysInMonth(y2, 2);
-                d2 = feb1 && feb2 ? 30 : d2;
-                d1 = feb1 ? 30 : d1;
-                d2 = d2 == 31 && d1 >= 30 ? 30 : d2;
-                d1 = Math.Min(d1, 30);
-                return ((y2 - y1) * 360 + (m2 - m1) * 30 + d2 - d1) / 360.0;
+                return Nasd(from, to) / 360;
             case 1:
                 double year;
                 if (y1 == y2)

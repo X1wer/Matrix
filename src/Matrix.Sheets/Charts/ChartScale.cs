@@ -22,7 +22,8 @@ public sealed record ValueScale(double Min, double Max, double Step, double? Log
     /// <param name="axis">What the file prescribes.</param>
     /// <param name="full">The values are parts of a whole.</param>
     /// <param name="intervals">The most intervals that can be labelled readably.</param>
-    public static ValueScale For(double low, double high, ChartAxis axis, bool full, int intervals)
+    /// <param name="tight">No room beyond the values: around a radar chart nothing is cut off, and Excel leaves none there either.</param>
+    public static ValueScale For(double low, double high, ChartAxis axis, bool full, int intervals, bool tight = false)
     {
         intervals = Math.Clamp(intervals, 1, 20);
         if (axis.LogBase is { } b)
@@ -45,21 +46,22 @@ public sealed record ValueScale(double Min, double Max, double Step, double? Log
             return to > from ? new ValueScale(from, to, StepFor(axis.Step, to - from, intervals), null, axis.Reversed) : new ValueScale(0, 1, 0.2, null, axis.Reversed);
         }
         var spread = high - low;
+        var beyond = tight ? 0 : 0.05;
         // Where the axis would have to begin and end without rounding.
         double bottom, top;
         if (low >= 0)
         {
             bottom = high > 0 && spread > 0 && spread / high <= 1.0 / 6 ? low - (spread / 2) : 0;
-            top = high + (0.05 * (spread > 0 ? spread : high));
+            top = high + (beyond * (spread > 0 ? spread : high));
         }
         else if (high <= 0)
         {
             top = spread > 0 && spread / -low <= 1.0 / 6 ? high + (spread / 2) : 0;
-            bottom = low - (0.05 * (spread > 0 ? spread : -low));
+            bottom = low - (beyond * (spread > 0 ? spread : -low));
         }
         else
         {
-            (bottom, top) = (low - (0.05 * spread), high + (0.05 * spread));
+            (bottom, top) = (low - (beyond * spread), high + (beyond * spread));
         }
         if (bottom == 0 && top == 0)
         {
@@ -113,12 +115,21 @@ public sealed record ValueScale(double Min, double Max, double Step, double? Log
 
     private static ValueScale Logarithmic(double low, double high, ChartAxis axis, double b, int intervals)
     {
+        if (!(low <= high))
+        {
+            (low, high) = (1, b);
+        }
         double Power(double v) => Math.Log(v) / Math.Log(b);
         var from = axis.Min is > 0 and var own ? own : Math.Pow(b, Math.Floor(Power(low > 0 && double.IsFinite(low) ? low : 1) + 1e-9));
         var to = axis.Max is > 0 and var end ? end : Math.Pow(b, Math.Ceiling(Power(high > 0 && double.IsFinite(high) ? high : b) - 1e-9));
         if (!(to > from))
         {
             to = from * b;
+        }
+        if (!double.IsFinite(to) || !double.IsFinite(from))
+        {
+            // The next power is more than a number can be.
+            (from, to) = (1, b);
         }
         return new ValueScale(from, to, Math.Max(1, Math.Ceiling((Power(to) - Power(from)) / intervals)), b, axis.Reversed);
     }
@@ -217,6 +228,9 @@ public sealed record SlotScale(int Count, IReadOnlyList<double> Places, IReadOnl
     /// <summary>Groups of categories: from which place to which, and their names, the innermost level first.</summary>
     public IReadOnlyList<IReadOnlyList<(int From, int To, string Text)>> Groups { get; init; } = [];
 
+    /// <summary>On an axis of dates: the number of the first place, counted in days, months or years.</summary>
+    public double First { get; init; }
+
     /// <summary>The width of a place, as a part of the axis.</summary>
     public double Slot => Between || Count < 2 ? 1.0 / Math.Max(1, Count) : 1.0 / (Count - 1);
 
@@ -234,8 +248,12 @@ public sealed record SlotScale(int Count, IReadOnlyList<double> Places, IReadOnl
         return Reversed ? 1 - t : t;
     }
 
-    public static SlotScale Names(int count, IReadOnlyList<string> texts, bool between, bool reversed, IReadOnlyList<IReadOnlyList<(int, int, string)>>? groups = null) =>
-        new(Math.Max(1, count), [.. Enumerable.Range(0, count).Select(i => (double)i)], [.. texts.Take(count).Select((t, i) => (i, t))], between, reversed) { Groups = groups ?? [] };
+    /// <summary>A place for every name, and some free ones before and behind them where a trend line needs them.</summary>
+    public static SlotScale Names(int count, IReadOnlyList<string> texts, bool between, bool reversed, IReadOnlyList<IReadOnlyList<(int From, int To, string Text)>>? groups = null, int before = 0, int behind = 0) =>
+        new(Math.Max(1, before + count + behind), [.. Enumerable.Range(before, count).Select(i => (double)i)], [.. texts.Take(count).Select((t, i) => (i + before, t))], between, reversed)
+        {
+            Groups = [.. (groups ?? []).Select(level => (IReadOnlyList<(int, int, string)>)[.. level.Select(g => (g.From + before, g.To + before, g.Text))])],
+        };
 
     /// <summary>A place for every day, month or year between the first and the last date.</summary>
     /// <param name="dates">The date of every point.</param>
@@ -244,7 +262,9 @@ public sealed record SlotScale(int Count, IReadOnlyList<double> Places, IReadOnl
     /// <param name="labels">The most labels there is room for.</param>
     /// <param name="date1904">The calendar of the workbook begins in 1904.</param>
     /// <param name="text">Writes a date.</param>
-    public static SlotScale Dates(IReadOnlyList<double> dates, ChartAxis axis, bool between, int labels, bool date1904, Func<double, string> text)
+    /// <param name="ahead">So many places more behind the last date.</param>
+    /// <param name="before">And before the first one.</param>
+    public static SlotScale Dates(IReadOnlyList<double> dates, ChartAxis axis, bool between, int labels, bool date1904, Func<double, string> text, int ahead = 0, int before = 0)
     {
         var shift = date1904 ? Serial.Offset1904 : 0;
         var days = dates.Select(d => Math.Clamp(Math.Floor(d) + shift, 0, Serial.Max)).ToList();
@@ -260,8 +280,8 @@ public sealed record SlotScale(int Count, IReadOnlyList<double> Places, IReadOnl
             TimeUnit.Months => Serial.From((int)index / 12, ((int)index % 12) + 1, 1) ?? 0,
             _ => index,
         };
-        var from = Index(axis.Min is { } min ? Math.Clamp(min + shift, 0, Serial.Max) : days.Count > 0 ? days.Min() : 1);
-        var to = Math.Max(from, Index(axis.Max is { } max ? Math.Clamp(max + shift, 0, Serial.Max) : days.Count > 0 ? days.Max() : 1));
+        var from = axis.Min is { } min ? Index(Math.Clamp(min + shift, 0, Serial.Max)) : Math.Max(unit == TimeUnit.Days ? 0 : Index(0), Index(days.Count > 0 ? days.Min() : 1) - before);
+        var to = Math.Max(from, axis.Max is { } max ? Index(Math.Clamp(max + shift, 0, Serial.Max)) : Math.Min(Index(Serial.Max), Index(days.Count > 0 ? days.Max() : 1) + ahead));
         var count = (int)Math.Min(to - from + 1, 3_000_000);
         // Labels at every so many days, months or years: what the file says, or what there is room for.
         var stepUnit = axis.StepUnit ?? unit;
@@ -278,7 +298,7 @@ public sealed record SlotScale(int Count, IReadOnlyList<double> Places, IReadOnl
                 }
             }
         }
-        return new SlotScale(Math.Max(1, count), [.. days.Select(d => Index(d) - from)], marks, between, axis.Reversed) { IsDates = true };
+        return new SlotScale(Math.Max(1, count), [.. days.Select(d => Index(d) - from)], marks, between, axis.Reversed) { IsDates = true, First = from - (unit == TimeUnit.Days ? shift : 0) };
 
         List<(int, string)> Marks(TimeUnit u, double every)
         {

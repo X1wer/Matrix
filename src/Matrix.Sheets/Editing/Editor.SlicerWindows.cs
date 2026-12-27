@@ -60,7 +60,7 @@ public sealed partial class Editor
     public string AddSlicer(TableInfo table, string column, DrawingPlace place)
     {
         CheckObjects(table.Sheet);
-        CheckFilter(table.Sheet);
+        CheckOpen(table.Sheet);
         if (table.HeaderRows == 0)
         {
             throw new EditRefusedException("refused.tableNoHeader");

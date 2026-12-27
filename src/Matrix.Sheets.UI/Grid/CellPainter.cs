@@ -2,20 +2,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Windows;
 using System.Windows.Media;
-using System.Xml.Linq;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.UI.Grid;
 
 /// <summary>What a cell shows.</summary>
-public readonly record struct CellText(string Text, HAlign Align, bool IsNumber, Rgb? Color = null, int FillAt = -1, char FillChar = ' ', XElement? Rich = null)
+public readonly record struct CellText(string Text, HAlign Align, bool IsNumber, Rgb? Color = null, int FillAt = -1, char FillChar = ' ', RichText? Rich = null)
 {
     public bool IsEmpty => Text.Length == 0;
 }
 
 /// <summary>A text ready to be drawn, and how wide it is.</summary>
-public sealed record ReadyText(CellText Cell, FormattedText Text, double Width, bool Wraps);
+public sealed record ReadyText(CellText Cell, FormattedText Text, double Width, bool Wraps)
+{
+    /// <summary>The same text with letters above or below its line, when it has any: then this is what is drawn.</summary>
+    public RaisedText? Raised { get; init; }
+
+    public double Height => Raised?.Height ?? Text.Height;
+
+    internal double LetterWidth => Raised?.Width ?? Text.Width;
+
+    internal double FullWidth => Raised?.FullWidth ?? Text.WidthIncludingTrailingWhitespace;
+
+    internal void Draw(DrawingContext dc, Point at)
+    {
+        if (Raised is { } raised)
+        {
+            raised.Draw(dc, at);
+        }
+        else
+        {
+            dc.DrawText(Text, at);
+        }
+    }
+}
 
 /// <summary>Draws the content of cells: on the screen and on paper alike.</summary>
 public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool adapt)
@@ -28,10 +49,18 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
 
     public TextMaker Texts { get; } = text;
 
+    /// <summary>For paper: no backgrounds, and everything written in black.</summary>
+    public bool Plain { get; init; }
+
+    /// <summary>For paper: what stands in place of errors.</summary>
+    public Editing.ErrorsOnPaper InsteadOfErrors { get; init; }
+
     /// <summary>Draws the charts of the sheet in the same colours.</summary>
     public ChartPainter Charts => field ??= new ChartPainter(Texts, paper, ink, adapt);
 
     /// <summary>Draws slicers and timelines in the same colours.</summary>
+    public ShapePainter Shapes => field ??= new ShapePainter(Texts, paper, adapt);
+
     internal SlicerPainter Slicers => field ??= new SlicerPainter(Texts, paper, ink, adapt);
 
     // ---- Colours ----
@@ -58,7 +87,7 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
     /// The cell's own background; null when it is the paper. White cells of a file are paper as well, and the pale stripes
     /// of a table become dark ones on a dark sheet.
     /// </summary>
-    public Color? Fill(CellStyle s) => s.Fill is not { } f || adapt && f == Rgb.White ? null : ToColor(adapt && s.FillOfTable ? f.OnDark() : f);
+    public Color? Fill(CellStyle s) => Plain || s.Fill is not { } f || adapt && f == Rgb.White ? null : ToColor(adapt && s.FillOfTable ? f.OnDark() : f);
 
     /// <summary>
     /// The colour of a text. Files are made for white paper: on a dark sheet a colour that could not be read is made
@@ -66,6 +95,10 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
     /// </summary>
     public Color Ink(Rgb? wanted, CellStyle s)
     {
+        if (Plain)
+        {
+            return ink;
+        }
         var back = Fill(s) ?? paper;
         if (wanted is not { } w)
         {
@@ -132,7 +165,7 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         }
         var f = NumberFormat.For(s.Format).Format(v, sheet.Book.Culture, sheet.Book.Date1904, Math.Clamp(width, 1, 255));
         var align = s.HAlign != HAlign.General ? s.HAlign : v.IsNumber && !NumberFormat.For(s.Format).IsText ? HAlign.Right : HAlign.Left;
-        return new CellText(f.Text, align, v.IsNumber, f.Color, f.FillAt, f.FillChar, v.IsText && s.Format == "General" ? sheet.Cells.Get(row, col)?.Extra?.Rich : null);
+        return new CellText(f.Text, align, v.IsNumber, f.Color, f.FillAt, f.FillChar, v.IsText && sheet.Cells.Get(row, col) is { Extra.Rich: not null } cell && f.Text == v.Text ? RichText.Of(sheet.Book.Styles, cell) : null);
     }
 
     public static bool Wraps(CellStyle s) => s.Wrap || s.HAlign is HAlign.Justify or HAlign.Distributed || s.VAlign is VAlign.Justify or VAlign.Distributed;
@@ -142,6 +175,10 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
     {
         var inner = Math.Max(0, width - (2 * Padding * zoom) - (s.Indent * IndentWidth * zoom));
         var cell = TextOf(sheet, row, col, s, (int)(inner / Math.Max(1, digit * zoom * s.FontSize / sheet.Book.Styles[0].FontSize)));
+        if (InsteadOfErrors != Editing.ErrorsOnPaper.Shown && sheet.ValueAt(row, col).Kind == ValueKind.Error)
+        {
+            cell = cell with { Text = InsteadOfErrors switch { Editing.ErrorsOnPaper.Dash => "--", Editing.ErrorsOnPaper.NotAvailable => Model.Errors.Name(ErrorCode.NA, sheet.Book.Culture.TwoLetterISOLanguageName == "hu"), _ => "" } };
+        }
         if (cell.IsEmpty)
         {
             return null;
@@ -150,15 +187,21 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         var brush = Brush(Ink(cell.Color ?? s.Color, s));
         var shown = wraps ? cell.Text : cell.Text.Replace("\r", "").Replace('\n', ' ');
         var ft = Texts.Make(shown, s, zoom, brush, sheet.Book.Culture);
-        if (cell.Rich is { } rich && shown.Length == cell.Text.Length)
+        var rich = shown.Length == cell.Text.Length ? cell.Rich : null;
+        Brush InkOf(Rgb? c) => c is null ? brush : Brush(Ink(c, s));
+        if (rich is not null)
         {
-            TextMaker.ApplyRich(ft, rich, zoom, sheet.Book.Styles.Colors, c => Brush(Ink(c, s)));
+            Texts.Dress(ft, rich, s, zoom, InkOf);
         }
         if (wraps)
         {
             ft.MaxTextWidth = Math.Max(4, inner);
             ft.TextAlignment = cell.Align switch { HAlign.Center or HAlign.CenterAcross or HAlign.Distributed => TextAlignment.Center, HAlign.Right => TextAlignment.Right, HAlign.Justify => TextAlignment.Justify, _ => TextAlignment.Left };
-            return new ReadyText(cell, ft, inner, true);
+            return new ReadyText(cell, ft, inner, true) { Raised = Texts.Raised(shown, rich, s, zoom, InkOf, ft.MaxTextWidth, ft.TextAlignment, sheet.Book.Culture) };
+        }
+        if (!cell.IsNumber && Texts.Raised(shown, rich, s, zoom, InkOf, null, TextAlignment.Left, sheet.Book.Culture) is { } raised)
+        {
+            return new ReadyText(cell, ft, raised.FullWidth + (2 * Padding * zoom) + (s.Indent * IndentWidth * zoom), false) { Raised = raised };
         }
         if (ft.Width > inner && s.Rotation == 0)
         {
@@ -203,10 +246,10 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         var y = s.VAlign switch
         {
             VAlign.Top or VAlign.Justify => cell.Top + Math.Min(1, zoom),
-            VAlign.Center or VAlign.Distributed => cell.Top + ((cell.Height - ft.Height) / 2),
-            _ => cell.Bottom - ft.Height - Math.Min(1, zoom),
+            VAlign.Center or VAlign.Distributed => cell.Top + ((cell.Height - t.Height) / 2),
+            _ => cell.Bottom - t.Height - Math.Min(1, zoom),
         };
-        if (t.Wraps && ft.Height > cell.Height)
+        if (t.Wraps && t.Height > cell.Height)
         {
             // What does not fit is cut off at the bottom, so the beginning can be read.
             y = cell.Top + Math.Min(1, zoom);
@@ -221,11 +264,11 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
             ? cell.Left + pad + (t.Cell.Align == HAlign.Right ? 0 : indent)
             : t.Cell.Align switch
             {
-                HAlign.Right => cell.Right - pad - indent - ft.WidthIncludingTrailingWhitespace,
-                HAlign.Center or HAlign.CenterAcross => cell.Left + ((cell.Width - ft.Width) / 2),
+                HAlign.Right => cell.Right - pad - indent - t.FullWidth,
+                HAlign.Center or HAlign.CenterAcross => cell.Left + ((cell.Width - t.LetterWidth) / 2),
                 _ => cell.Left + pad + indent,
             };
-        dc.DrawText(ft, new Point(x, y));
+        t.Draw(dc, new Point(x, y));
         dc.Pop();
     }
 
@@ -265,7 +308,7 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         }
         // A positive number of degrees rises, a negative one falls.
         var turn = new RotateTransform(-s.Rotation);
-        var box = turn.TransformBounds(new Rect(0, 0, ft.Width, ft.Height));
+        var box = turn.TransformBounds(new Rect(0, 0, t.LetterWidth, t.Height));
         var x = t.Cell.Align switch
         {
             HAlign.Center or HAlign.CenterAcross => cell.Left + ((cell.Width - box.Width) / 2),
@@ -281,7 +324,7 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         };
         dc.PushTransform(new TranslateTransform(x - box.Left, y - box.Top));
         dc.PushTransform(turn);
-        dc.DrawText(ft, default);
+        t.Draw(dc, default);
         dc.Pop();
         dc.Pop();
     }
@@ -381,11 +424,56 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         dc.Pop();
     }
 
+    // ---- Check boxes ----
+
+    /// <summary>The side of a box at normal zoom: as high as the letters beside it.</summary>
+    public static double BoxSize(CellStyle s) => Math.Clamp(s.FontSize, 6, 96) * TextMaker.Point * 1.1;
+
+    /// <summary>Where the box of a cell stands; in the middle, unless the cell says something else.</summary>
+    public static Rect BoxAt(CellStyle s, Rect cell, double pixel, double zoom)
+    {
+        double pad = (Padding + 1) * zoom, indent = s.Indent * IndentWidth * zoom, side = Math.Max(4 * pixel, Math.Min(BoxSize(s) * zoom, Math.Min(cell.Width, cell.Height) - (3 * pixel)));
+        double Snap(double v) => Math.Round(v / pixel) * pixel;
+        side = Snap(side);
+        var x = s.HAlign switch { HAlign.Left or HAlign.Justify or HAlign.Fill => cell.Left + pad + indent, HAlign.Right => cell.Right - pad - indent - side, _ => cell.Left + ((cell.Width - pixel - side) / 2) };
+        var y = s.VAlign switch { VAlign.Top or VAlign.Justify => cell.Top + (2 * pixel), VAlign.Center or VAlign.Distributed => cell.Top + ((cell.Height - pixel - side) / 2), _ => cell.Bottom - side - Math.Max(2 * pixel, Math.Min(3 * zoom, (cell.Height - side) / 2)) };
+        return new Rect(Snap(Math.Max(cell.Left + pixel, x)), Snap(Math.Max(cell.Top + pixel, y)), side, side);
+    }
+
+    /// <summary>A box in the colour of the letters; ticked, it is filled, so that it can be told from an empty one from afar.</summary>
+    public void DrawBox(DrawingContext dc, bool ticked, CellStyle s, Rect cell, double pixel, double zoom)
+    {
+        var r = BoxAt(s, cell, pixel, zoom);
+        if (cell.Width < 4 * pixel || cell.Height < 4 * pixel)
+        {
+            return;
+        }
+        // Unlike a text of the same colour as its cell, a box is never hidden on purpose.
+        var back = Fill(s) ?? paper;
+        var color = Ink(s.Color, s) is var wanted && Contrast(wanted, back) >= 3 ? wanted : Readable(wanted, back);
+        double line = Math.Max(pixel, Math.Round(r.Width / 12 / pixel) * pixel), round = r.Width / 6;
+        dc.PushClip(new RectangleGeometry(cell));
+        dc.DrawRoundedRectangle(ticked ? Brush(color) : null, new Pen(Brush(color), line), Rect.Inflate(r, -line / 2, -line / 2), round, round);
+        if (ticked)
+        {
+            var mark = new StreamGeometry();
+            using (var g = mark.Open())
+            {
+                g.BeginFigure(new Point(r.Left + (r.Width * 0.22), r.Top + (r.Height * 0.52)), false, false);
+                g.LineTo(new Point(r.Left + (r.Width * 0.43), r.Top + (r.Height * 0.73)), true, true);
+                g.LineTo(new Point(r.Left + (r.Width * 0.79), r.Top + (r.Height * 0.29)), true, true);
+            }
+            mark.Freeze();
+            dc.DrawGeometry(null, new Pen(Brush(back), Math.Max(pixel, r.Width / 8)) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, mark);
+        }
+        dc.Pop();
+    }
+
     // ---- Borders ----
 
     private Pen? PenOf(Edge e, double pixel, double zoom)
     {
-        var color = e.Color is { } c ? ToColor(c) : ink;
+        var color = e.Color is { } c && !Plain ? ToColor(c) : ink;
         if (adapt && Contrast(color, paper) < 1.6)
         {
             color = ink;

@@ -25,6 +25,19 @@ internal sealed partial class VbaConvert
         _ => throw NoNumber(value),
     };
 
+    /// <summary>A number as one of the largest kind among these three; days and what is no number stay as they are.</summary>
+    public object? Widest(object? from, object? a, object? b)
+    {
+        if (from is not (null or bool or string) && !IsNumber(from) || from is VbaNull || a is VbaNull || b is VbaNull)
+        {
+            return from is VbaNull || a is VbaNull || b is VbaNull ? throw new VbaError(94) : from;
+        }
+        var (own, first, second) = (RankOf(from), RankOf(a), RankOf(b));
+        var most = first > second ? first : second;
+        most = own > most ? own : most;
+        return To(from, most switch { Rank.Byte => VbaType.Byte, Rank.Integer => VbaType.Integer, Rank.Long => VbaType.Long, Rank.LongLong => VbaType.LongLong, Rank.Single => VbaType.Single, Rank.Double => VbaType.Double, Rank.Currency => VbaType.Currency, _ => VbaType.Decimal });
+    }
+
     private static object Boxed(double d) => double.IsFinite(d) ? d : throw new VbaError(6);
 
     /// <summary>A sum, a product and so on.</summary>
@@ -36,7 +49,7 @@ internal sealed partial class VbaConvert
     {
         if (op == VbaOperator.Concat)
         {
-            return a is VbaNull && b is VbaNull ? VbaNull.Value : Join(a is VbaNull ? "" : ToText(a), b is VbaNull ? "" : ToText(b));
+            return a is VbaNull && b is VbaNull ? VbaNull.Value : a is VbaErrorValue || b is VbaErrorValue ? throw new VbaError(13) : Join(a is VbaNull ? "" : ToText(a), b is VbaNull ? "" : ToText(b));
         }
         // The two most usual ones, without any detours.
         if (a is double x && b is double y && op <= VbaOperator.Div)
@@ -51,7 +64,26 @@ internal sealed partial class VbaConvert
         }
         if (a is VbaNull || b is VbaNull)
         {
+            // Nothing is known then; but what stands beside it has to be a number all the same.
+            var other = a is VbaNull ? b : a;
+            if (other is VbaNull or VbaDate || op == VbaOperator.Add && other is string)
+            {
+                return VbaNull.Value;
+            }
+            if (op is VbaOperator.IntDiv or VbaOperator.Mod)
+            {
+                ToWhole(other, other is long ? long.MinValue : int.MinValue, other is long ? long.MaxValue : int.MaxValue);
+            }
+            else
+            {
+                ToDouble(other);
+            }
             return VbaNull.Value;
+        }
+        if (strict && op == VbaOperator.Add && (a is VbaDate && b is string || a is string && b is VbaDate))
+        {
+            // With types of their own the text is taken for a day: "1,5" is the fifth of January.
+            return ToDate(ToDate(a).Days + ToDate(b).Days);
         }
         switch (op)
         {
@@ -73,6 +105,10 @@ internal sealed partial class VbaConvert
         }
         Rank left = RankOf(a), right = RankOf(b);
         var rank = left > right ? left : right;
+        if (a is null && b is byte || a is byte && b is null)
+        {
+            rank = Rank.Byte;
+        }
         if (rank == Rank.Single && (left is Rank.Long or Rank.LongLong || right is Rank.Long or Rank.LongLong))
         {
             rank = Rank.Double;
@@ -81,7 +117,7 @@ internal sealed partial class VbaConvert
         {
             rank = Rank.Double;
         }
-        var days = op != VbaOperator.Mul && (a is VbaDate) != (b is VbaDate) || op == VbaOperator.Add && a is VbaDate && b is VbaDate;
+        var days = rank != Rank.Decimal && op != VbaOperator.Mul && (a is VbaDate) != (b is VbaDate) || op == VbaOperator.Add && a is VbaDate && b is VbaDate;
         switch (rank)
         {
             case Rank.Decimal or Rank.Currency when !days:
@@ -100,7 +136,13 @@ internal sealed partial class VbaConvert
                 var d = op == VbaOperator.Add ? p + q : op == VbaOperator.Sub ? p - q : p * q;
                 if (days)
                 {
-                    return ToDate(d);
+                    // Outside of the calendar it is a number again.
+                    return strict || d is > -657435 and < 2958466 ? ToDate(d) : Boxed(d);
+                }
+                if (d == 0 && op == VbaOperator.Mul && (a is null || b is null))
+                {
+                    // Nothing has no sign.
+                    d = 0;
                 }
                 return rank == Rank.Single ? float.IsFinite((float)d) ? (object)(float)d : throw new VbaError(6) : Boxed(d);
             default:
@@ -111,7 +153,7 @@ internal sealed partial class VbaConvert
                 }
                 catch (OverflowException)
                 {
-                    return rank == Rank.LongLong ? throw new VbaError(6) : throw new VbaError(6);
+                    return strict ? throw new VbaError(6) : (ToDouble(a), ToDouble(b)) is var (u, v) && op == VbaOperator.Add ? u + v : op == VbaOperator.Sub ? u - v : u * v;
                 }
         }
     }
@@ -211,13 +253,20 @@ internal sealed partial class VbaConvert
         if (a is VbaNull || b is VbaNull)
         {
             // What is not known does not always matter.
+            // What of it is certain all the same: the bits that are 0 in one of them with And, those that are 1 with Or; but only when that decides about yes or no.
             var known = a is VbaNull ? b : a;
-            var bit = known is VbaNull ? (bool?)null : known is bool k ? k : ToWhole(known, long.MinValue, long.MaxValue) is var n && n == 0 ? false : n == -1 ? true : null;
+            if (known is VbaNull)
+            {
+                return known;
+            }
+            var bits = Logic(VbaOperator.Or, known, known);
+            object? No() => bits is bool no ? !no : Logic(VbaOperator.Eqv, bits, known is byte ? (object)(byte)0 : (short)0);
+            bool IsZero(object? x) => x is bool yes ? !yes : ToDouble(x) == 0;
             return op switch
             {
-                VbaOperator.And when bit == false => known is null ? (short)0 : known,
-                VbaOperator.Or when bit == true => known,
-                VbaOperator.Imp when bit == (a is VbaNull) => a is VbaNull ? known : Not(known),
+                VbaOperator.And when IsZero(bits) => bits,
+                VbaOperator.Or or VbaOperator.Imp when (op == VbaOperator.Or || a is VbaNull) && !IsZero(bits) => bits,
+                VbaOperator.Imp when b is VbaNull && No() is var no && !IsZero(no) => no,
                 _ => VbaNull.Value,
             };
         }
@@ -250,7 +299,7 @@ internal sealed partial class VbaConvert
             VbaOperator.Eqv => ~(i ^ j),
             _ => ~i | j,
         };
-        return isLong ? (object)r : left == Rank.Byte && right == Rank.Byte && r is >= 0 and <= 255 ? (object)(byte)r : left <= Rank.Integer && right <= Rank.Integer ? (object)(short)r : (int)r;
+        return isLong ? (object)r : left == Rank.Byte && right == Rank.Byte ? (object)unchecked((byte)r) : left <= Rank.Integer && right <= Rank.Integer ? (object)(short)r : (int)r;
     }
 
     // ---- Comparing ----
@@ -266,7 +315,7 @@ internal sealed partial class VbaConvert
     {
         if (a is VbaNull || b is VbaNull)
         {
-            return VbaNull.Value;
+            return a is VbaErrorValue || b is VbaErrorValue ? throw new VbaError(13) : VbaNull.Value;
         }
         var order = Order(a, b, typedA, typedB, asText);
         return op switch
@@ -312,6 +361,18 @@ internal sealed partial class VbaConvert
                 // Neither has a type: every number is less than every text.
                 return a is string ? 1 : -1;
             }
+            if (typedNumber && !typedText)
+            {
+                // A text with no type of its own counts as a number when it is one, and is larger than every number otherwise.
+                try
+                {
+                    ToDouble(text is string s2 && number is VbaDate ? ToDate(s2) : text);
+                }
+                catch (VbaError)
+                {
+                    return a is string ? 1 : -1;
+                }
+            }
             if (!typedNumber)
             {
                 return a is string ? CompareTexts((string)a, ToText(b), asText) : CompareTexts(ToText(a), (string)b!, asText);
@@ -328,18 +389,37 @@ internal sealed partial class VbaConvert
                 return a is string ? day.CompareTo(((VbaDate)number).Days) : ((VbaDate)number).Days.CompareTo(day);
             }
         }
+        if (a is bool && b is byte || a is byte && b is bool)
+        {
+            // Yes is every bit of a Byte.
+            return a is bool left ? (left ? 255 : 0).CompareTo((int)(byte)b!) : ((int)(byte)a!).CompareTo((bool)b! ? 255 : 0);
+        }
+        if (a is float && b is decimal || a is decimal && b is float)
+        {
+            return ToDouble(a).CompareTo(ToDouble(b));
+        }
         if (RankOf(a) >= Rank.Currency || RankOf(b) >= Rank.Currency)
         {
             return a is double or float && Math.Abs(ToDouble(a)) > 7e28 || b is double or float && Math.Abs(ToDouble(b)) > 7e28 ? ToDouble(a).CompareTo(ToDouble(b)) : ToDecimal(a).CompareTo(ToDecimal(b));
         }
-        // 0.1 as a Single is compared as the Single it is.
-        return a is float && b is float ? ((float)a).CompareTo((float)b) : ToDouble(a).CompareTo(ToDouble(b));
+        // 0.1 as a Single is compared as the Single it is, and a Double becomes one, too; a text does when it is a String and nothing else.
+        return a is float && b is float or double || a is double && b is float || a is float && b is string && typedB || a is string && typedA && b is float ? ((float)ToDouble(a)).CompareTo((float)ToDouble(b)) : ToDouble(a).CompareTo(ToDouble(b));
     }
 
     public int CompareTexts(string a, string b, bool asText)
     {
         Formulas.WorkGuard.Tick(Math.Min(a.Length, b.Length) / 64);
-        return asText ? Culture.CompareInfo.Compare(a, b, CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth) : string.CompareOrdinal(a, b);
+        return asText ? Loosely(a, b) : string.CompareOrdinal(a, b);
+    }
+
+    /// <summary>Hyphens and apostrophes only count when everything else is the same, and "ß" is "ss", as in Excel.</summary>
+    private int Loosely(string a, string b)
+    {
+        const CompareOptions how = CompareOptions.IgnoreCase | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth;
+        static bool Counts(char c) => c is not ('-' or '\'');
+        static string Plain(string s) => s.All(c => Counts(c) && c != 'ß') ? s : new string([.. s.Where(Counts)]).Replace("ß", "ss", StringComparison.Ordinal);
+        var order = Culture.CompareInfo.Compare(Plain(a), Plain(b), how);
+        return order != 0 ? order : Formulas.Eval.CompareMarks(a.Replace("ß", "ss", StringComparison.Ordinal), b.Replace("ß", "ss", StringComparison.Ordinal));
     }
 
     /// <summary>"Like": ? is any letter, * any number of them, # a digit, [a-z] one of these, [!a-z] none of them.</summary>
@@ -370,7 +450,7 @@ internal sealed partial class VbaConvert
                     var end = pattern.IndexOf(']', i + 1);
                     if (end < 0)
                     {
-                        throw new VbaError(93);
+                        return text.Length == 0 ? false : throw new VbaError(93);
                     }
                     var set = pattern[(i + 1)..end];
                     i = end;

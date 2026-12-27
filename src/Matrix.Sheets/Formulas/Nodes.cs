@@ -171,3 +171,6 @@ public sealed record PlaceNode(SheetSpec? Sheet, Node? Col, Node Row, Node? Last
 
 /// <summary>{name}!A1:B2: a reference on a sheet whose name is worked out. Only macros have it.</summary>
 public sealed record OnSheetNode(Node Sheet, Node Area) : Node;
+
+/// <summary>A part of a formula that has been worked out already, while one looks how the rest is. It stands in no cell.</summary>
+public sealed record KnownNode(Val Value) : Node;

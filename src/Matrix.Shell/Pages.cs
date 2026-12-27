@@ -114,6 +114,7 @@ public sealed class SettingsViewModel : ObservableObject, IPage
     public SettingsViewModel(ShellViewModel shell)
     {
         _shell = shell;
+        RelayCommand.MadeFor(shell);
         SmallerCommand = new RelayCommand(() => TextPercent -= 10, () => TextPercent > (int)Math.Round(AppSettings.MinTextScale * 100));
         LargerCommand = new RelayCommand(() => TextPercent += 10, () => TextPercent < (int)Math.Round(AppSettings.MaxTextScale * 100));
         ResetTextCommand = new RelayCommand(() => TextPercent = 100, () => TextPercent != 100);

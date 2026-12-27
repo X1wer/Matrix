@@ -236,11 +236,11 @@ internal sealed partial class UiTest
         filter.ApplyCommand.Execute(null);
         Book.Book.History.Undo();
         await Settle(400);
-        Check(ReferenceEquals(Book.Panel, filter) && filter.Items.All(i => i.IsOn), "undoing a filter ticks its values again");
+        Check(ReferenceEquals(Book.Panel, filter) && filter.Items.All(i => i.IsOn == true), "undoing a filter ticks its values again");
         filter.Items.First(i => i.Text == "zöld").IsOn = false;
         Fill("C6", ["lila"]);
         await Settle(400);
-        Same("kék+|lila+|piros+|zöld-", string.Join('|', filter.Items.OrderBy(i => i.Text, StringComparer.Ordinal).Select(i => i.Text + (i.IsOn ? "+" : "-"))), "a new value comes into the list, and what was ticked stays");
+        Same("kék+|lila+|piros+|zöld-", string.Join('|', filter.Items.OrderBy(i => i.Text, StringComparer.Ordinal).Select(i => i.Text + (i.IsOn == true ? "+" : "-"))), "a new value comes into the list, and what was ticked stays");
         Book.Editor.InsertCols(Sheet, 0, 1);
         await Settle(400);
         Check(Book.Panel is null, "when another column comes into its place, the panel goes");

@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using Matrix.Common.Files;
 using Matrix.Sheets.Files;
-using Matrix.Sheets.Files.Old;
+using Matrix.Sheets.Files.Foreign;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Templates;
 using Matrix.Sheets.Vba;
@@ -23,9 +23,18 @@ public sealed class SheetsSettings
     /// the latest ones last. All others are only played after a question.
     /// </summary>
     public List<string> KnownRecordings { get; set; } = [];
+
+    /// <summary>The orders of words the user has made for sorting, the latest one last; a word in a line.</summary>
+    public List<string> SortOrders { get; set; } = [];
+
+    /// <summary>The lists of words the user has made for filling; a word in a line.</summary>
+    public List<string> FillLists { get; set; } = [];
+
+    /// <summary>Words the user has said are right, whatever the dictionary says.</summary>
+    public List<string> KnownWords { get; set; } = [];
 }
 
-/// <summary>A workbook made of a text file, which could be read in another way, too.</summary>
+/// <summary>A workbook made of a text file or a web page, which could be read in another way, too.</summary>
 internal sealed record LoadedText(Workbook Book, TextImport Import);
 
 /// <summary>A workbook made of a template, with the name to save it under.</summary>
@@ -44,7 +53,7 @@ public sealed class SheetsModule : IDocumentModule
 
     public string NewKey => "Doc_NewButton";
 
-    public IReadOnlyList<string> Extensions { get; } = [".xlsx", ".xlsm", ".xltx", ".xltm", ".csv", ".tsv", ".txt", ".xls", ".xlt", ".xlsb"];
+    public IReadOnlyList<string> Extensions { get; } = [".xlsx", ".xlsm", ".xltx", ".xltm", ".csv", ".tsv", ".txt", ".xls", ".xlt", ".xlsb", ".ods", ".ots", ".fods", ".htm", ".html", ".mht", ".mhtml", ".xml"];
 
     public IReadOnlyList<FileType> SaveTypes { get; } = [new(".xlsx", "File_Xlsx", true), new(".xlsm", "File_Xlsm", true), new(".csv", "File_Csv"), new(".tsv", "File_Tsv"), new(".xltx", "File_Xltx", true), new(".xltm", "File_Xltm", true)];
 
@@ -95,17 +104,16 @@ public sealed class SheetsModule : IDocumentModule
 
     public object Load(string path, byte[] content)
     {
-        var culture = Loc.Instance.Texts.Culture;
-        if (!IsText(path))
+        // By what is in it: an old workbook may be called .xlsx, and what a bank calls .xls may be a web page or a text.
+        var (book, import) = ForeignFile.Open(content, Loc.Instance.Texts.Culture, SheetNameFor(path), IsText(path));
+        if (import is not null)
         {
-            // By what is in it: an old workbook may be called .xlsx, and a new one .xls.
-            var book = OldWorkbook.IsOne(content) ? OldWorkbook.Read(content, culture) : XlsxReader.Read(content, culture);
-            // Looked through here already, where nobody waits for it: the notice about the file tells of them.
-            VbaReport.Of(book);
-            return book;
+            return new LoadedText(book, import);
         }
-        var import = new TextImport(content, culture);
-        return new LoadedText(Csv.Read(import, import.Guess, culture, SheetNameFor(path)), import);
+        // Looked through here already, where nobody waits for it: the notice about the file tells of them.
+        VbaReport.Of(book);
+        _ = book.Calculator.CountOfUncalculated;
+        return book;
     }
 
     public IReadOnlyList<DocumentTemplate> Templates { get; } = [.. Template.All.Select(t => new DocumentTemplate(t.Id,

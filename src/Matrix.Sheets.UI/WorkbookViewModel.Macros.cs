@@ -95,18 +95,23 @@ public sealed partial class WorkbookViewModel
         _recorder = new Recorder(Editor, _sheet, Place.Active);
         _recorder.Changed += TellRecording;
         // After what the edit itself says: that this is missing in the recording matters more.
-        _recorder.Missed += what => Application.Current.Dispatcher.BeginInvoke(() =>
+        _recorder.Missed += what => OnScreen(() => Application.Current.Dispatcher.BeginInvoke(() =>
         {
             if (IsRecording)
             {
                 Shell.ShowToast(what == "recorder.full" ? Loc.F("Record_Full", Recording.MaxSteps) : Loc.F("Record_Missed", Loc.Get(what)));
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Background));
         TellRecording();
     }
 
     private void TellRecording()
     {
+        if (ShellViewModel.IsAside)
+        {
+            OnScreen(TellRecording);
+            return;
+        }
         Raise(nameof(IsRecording));
         Raise(nameof(RecordText));
         Raise(nameof(RecordLast));
@@ -320,7 +325,7 @@ public sealed partial class WorkbookViewModel
         _interrupt = player.Cancel;
         try
         {
-            finished = await Shell.InPiecesAsync(player.Next, () => Loc.F("Play_Busy", recording.Name, player.Done, player.Count), CatchUp);
+            finished = await InPiecesAsync(player.Next, () => Loc.F("Play_Busy", recording.Name, player.Done, player.Count));
             changed = finished && player.Finish();
         }
         catch (PlayStoppedException e)

@@ -43,7 +43,7 @@ internal sealed partial class UiTest
         Book.Do(() => Book.Editor.RenameSheet(Sheet, "Vevők"));
         Fill("A1", ["Kód", "Név", "Város"], ["V-01", "Minta Mária", "Pécs"], ["V-02", "Próba Bt.", "Győr"], ["V-03", "Teszt Elek", "Pécs"], ["V-04", "Senki Sándor", "Eger"]);
         Book.Do(() => Book.Editor.RenameTable(Book.Editor.MakeTable(Sheet, new Area(0, 0, 4, 2), true), "Vevők"));
-        Book.Do(() => Book.Show(Book.Editor.AddSheet(1, "Számlák")));
+        Book.Do(() => Book.Show(Book.Editor.AddSheet(1, "Számlák")), here: true);
         Fill("B2", ["Szám", "Vevő", "Kelt", "Összeg", "Megjegyzés"], ["101", "V-01", "2026.03.04", "12500", "havi díj"], ["102", "V-02", "2026.03.09", "4300"], ["103", "V-01", "2026.04.02", "800"], ["104", "V-09", "2026.04.15", "61000"], ["105", "V-03", "2026.05.01", "2500", "utánvét"]);
         Go("E3:E7");
         Book.FormatCommand.Execute("#,##0\\ \"Ft\"");

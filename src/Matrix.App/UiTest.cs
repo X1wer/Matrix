@@ -56,12 +56,17 @@ internal sealed partial class UiTest(ShellHost host)
             host.Settings.Update(s => (s.Language, s.Theme, s.TextScale) = ("hu", ThemeChoice.Light, 1));
             Loc.Instance.SetLanguage("hu");
             Appearance.ApplyTheme(ThemeChoice.Light);
+            if (Environment.GetEnvironmentVariable("MATRIX_ASIDE") == "2")
+            {
+                // The window goes on during every edit, however short: whatever may come in between comes in between.
+                (WorkbookViewModel.AlwaysAside, ShellViewModel.Patience, ShellViewModel.TypingPatience) = (true, 0, 0);
+            }
             _window = host.NewWindow();
             _window.WindowStartupLocation = WindowStartupLocation.Manual;
             (_window.Width, _window.Height) = (1380, 880);
             await Settle(500);
             var args = Environment.GetCommandLineArgs();
-            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyz1234d";
+            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyz123456789+=d";
             if (part.Contains('a'))
             {
                 await Part("typing", Typing);
@@ -188,13 +193,53 @@ internal sealed partial class UiTest(ShellHost host)
             {
                 await Part("windows of macros of Excel at work", ExcelWindows);
             }
+            if (part.Contains('5'))
+            {
+                await Part("paper", PaperWork);
+            }
+            if (part.Contains('6'))
+            {
+                await Part("lists", ListWork);
+            }
+            if (part.Contains('7'))
+            {
+                await Part("files of other programs", ForeignFiles);
+            }
+            if (part.Contains('8'))
+            {
+                await Part("newer charts", NewCharts);
+            }
+            if (part.Contains('9'))
+            {
+                await Part("protection, letters, styles, boxes", Locks);
+            }
+            if (part.Contains('@'))
+            {
+                await Part("shapes, filling by example, spelling", Shapes);
+            }
+            if (part.Contains('+'))
+            {
+                await Part("where numbers come from, names", Numbers);
+            }
             if (part.Contains('x'))
             {
                 await Part("keys and screen reader", Access);
             }
+            if (part.Contains('='))
+            {
+                await Asides();
+            }
+            if (part.Contains('!'))
+            {
+                await Part("review of 0.3.0", Review);
+            }
             if (part.Contains('w'))
             {
                 await Part("a million rows", Big);
+            }
+            if (part.Contains('0'))
+            {
+                await Part("a folder on paper", PrintFolder);
             }
             if (part.Contains('d'))
             {
@@ -202,6 +247,11 @@ internal sealed partial class UiTest(ShellHost host)
                 await Part("very long macros of Excel", LongMacros);
             }
             Check(host.UnexpectedErrors == 0, $"no unexpected errors ({host.UnexpectedErrors})");
+            if (Matrix.Sheets.UI.WorkbookViewModel.AlwaysAside)
+            {
+                Note("      every edit was done on another thread");
+            }
+            Check(_near.IsEmpty, $"nobody looks at a workbook that another thread is changing ({_near.Sum(n => n.Value)})" + string.Concat(_near.OrderByDescending(n => n.Value).Select(n => $"\n      {n.Value} times: {n.Key}")));
         }
         catch (Exception e)
         {
@@ -209,12 +259,22 @@ internal sealed partial class UiTest(ShellHost host)
         }
         Note($"{_checks} checks, {_failed} failed");
         host.Dispose();
+        DrawnPdf.EndIfUsed(_failed == 0 ? 0 : 1);
         Environment.Exit(_failed == 0 ? 0 : 1);
     }
+
+    /// <summary>Who has looked at a workbook while another thread was changing it.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _near = new();
 
     private async Task Part(string name, Func<Task> run)
     {
         Note("== " + name);
+        Matrix.Sheets.Model.Workbook.Trespassed ??= () =>
+        {
+            // The way from the window to it, without what WPF does in between.
+            var way = Environment.StackTrace.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("at Matrix.", StringComparison.Ordinal)).Skip(2).TakeWhile(l => !l.Contains(".GoOnUntil(", StringComparison.Ordinal)).Select(l => l[3..].Split('(')[0].Split('.')[^1]);
+            _near.AddOrUpdate(string.Join(" < ", way.Take(12)), 1, (_, n) => n + 1);
+        };
         try
         {
             await run();
@@ -244,6 +304,11 @@ internal sealed partial class UiTest(ShellHost host)
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         await Task.Delay(ms);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        // The window may be idle because another thread is at work for it.
+        while (ShellHost.Current?.Windows.Any(w => w.ViewModel.IsAway) == true)
+        {
+            await Task.Delay(5);
+        }
     }
 
     private static void SavePng(BitmapSource picture, string path)
@@ -1620,7 +1685,7 @@ internal sealed partial class UiTest(ShellHost host)
 
         // Files that cannot be opened.
         var bad = Path.Combine(OutDir, "hibas.xlsx");
-        File.WriteAllText(bad, "ez nem táblázat");
+        File.WriteAllBytes(bad, [0x89, 0x50, 0x4E, 0x47, .. Enumerable.Range(0, 400).Select(i => (byte)(i * 7))]);
         Shell.OpenPathCommand.Execute(bad);
         await Settle(300);
         await Shot("cannot-open");
@@ -1682,7 +1747,8 @@ internal sealed partial class UiTest(ShellHost host)
             await Shell.OpenAsync(path);
             await Settle(400);
             Same(path, Shell.FilePath, name + " opened");
-            Check(Book.Notice is { Length: > 0 }, "said what is kept: " + Book.Notice);
+            // Of the one without macros everything can be shown by now.
+            Check(Book.Notice is { Length: > 0 } == name.EndsWith('m'), "said what is kept: " + Book.Notice);
             foreach (var tab in Book.Tabs.Select(t => t.Sheet).ToList())
             {
                 Book.Show(tab);
@@ -1755,7 +1821,7 @@ internal sealed partial class UiTest(ShellHost host)
         vm.Headings = true;
         await Shot("print-one-page");
         SavePages(vm.Pages, "print-one");
-        vm.OnlySelection = true;
+        vm.What = PrintWhat.Selection;
         vm.Fit = PrintFit.Normal;
         Same(1, vm.Pages.PageCount, "only the selection");
         var xps = Path.Combine(OutDir, "print.xps");
@@ -1769,7 +1835,7 @@ internal sealed partial class UiTest(ShellHost host)
         Check(PageSettings.Of(Sheet).Landscape, "the settings are kept with the sheet");
     }
 
-    private void SavePages(SheetPages pages, string name)
+    private void SavePages(System.Windows.Documents.DocumentPaginator pages, string name)
     {
         for (var i = 0; i < Math.Min(3, pages.PageCount); i++)
         {

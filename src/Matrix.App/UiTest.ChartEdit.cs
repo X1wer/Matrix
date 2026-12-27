@@ -373,17 +373,14 @@ internal sealed partial class UiTest
         Book.ClosePanel();
         await Settle();
 
-        // Copied, it can be pasted as a picture.
+        // Copied, it can be pasted as a chart (more of this: ChartsCopied).
         View.Grid.Press(Key.C, ModifierKeys.Control);
         await Settle();
         Same(Loc.Get("Chart_Copied"), Shell.Toast, "copied");
-        View.Grid.Press(Key.X, ModifierKeys.Control);
-        await Settle();
-        Same($"{Loc.Get("Chart_NoCut")}|1", $"{Shell.Toast}|{Book.PicturesOf(Sheet).Count}", "but not cut: only its picture would be left");
         Go("A12");
         Book.PasteCommand.Execute(null);
         await Settle();
-        Same("2|False", $"{Book.PicturesOf(Sheet).Count}|{Book.ChosenPicture?.Chart is not null}", "pasted as a picture");
+        Same("2|True", $"{Book.PicturesOf(Sheet).Count}|{Book.ChosenPicture?.Chart is not null}", "pasted as a chart");
         Shell.UndoCommand.Execute(null);
         await Settle();
         Book.ChoosePicture(Book.PicturesOf(Sheet)[0]);

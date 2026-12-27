@@ -48,7 +48,7 @@ public sealed class ChartInfo(Chart chart, Sheet home)
     {
         var w = ChartLayout.Words(chart, Data, hit);
         var what = string.Join(", ", ((string[])[w.Category, Data.Series.Count > 1 || Data.Series[hit.Series].HasName ? w.Series : ""]).Where(t => t.Length > 0));
-        var value = w.Percent.Length > 0 ? $"{w.Value} ({w.Percent})" : w.Value;
+        var value = w.Percent.Length > 0 ? $"{w.Value} ({w.Percent})" : w.Size.Length > 0 ? $"{w.Value}, {Loc.F("Chart_BubbleSize", w.Size)}" : w.Value;
         return what.Length > 0 ? $"{what}: {value}" : value;
     }
 }

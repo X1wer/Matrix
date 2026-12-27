@@ -184,7 +184,7 @@ public sealed partial class Editor
                         continue;
                     }
                     CheckCells(s, Area.Of(r, c));
-                    Book.Put(s, r, c, Read(s, r, c, text, true));
+                    Book.Put(s, r, c, WithLettersOf(s.Cells.Get(r, c), Read(s, r, c, text, true)));
                     changed++;
                 }
                 catch (Exception e) when (e is FormulaException or EditRefusedException)

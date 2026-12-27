@@ -53,7 +53,13 @@ public partial class MacroPage : UserControl, IPage
         Code.Box.IsUndoEnabled = true;
 
         _check = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
-        _check.Tick += (_, _) => Check();
+        _check.Tick += (_, _) =>
+        {
+            if (!_book.Shell.IsAway)
+            {
+                Check();
+            }
+        };
         // For the copy that is kept in case the program or the computer stops.
         _keep = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _keep.Tick += (_, _) =>

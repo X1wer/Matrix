@@ -150,8 +150,9 @@ public sealed class PivotData
         }
         if (end > area.Row1)
         {
-            foreach (var (row, col, v) in book.Calculator.ValuesIn(sheet, area with { Row1 = area.Row1 + 1, Row2 = end }))
+            foreach (var (row, col, given) in book.Calculator.ValuesIn(sheet, area with { Row1 = area.Row1 + 1, Row2 = end }))
             {
+                var v = Known(given);
                 var column = columns[col - area.Col1];
                 column.Rows[row - area.Row1 - 1] = column.Add(new PivotItem(v, v.IsNumber && v.Number is >= 0 and < Serial.Max + 1 && IsDate(sheet.StyleAt(row, col))));
             }
@@ -282,9 +283,12 @@ public sealed class PivotData
         ValueKind.Number => ("n", item.Value.Number.ToString("R", CultureInfo.InvariantCulture)),
         ValueKind.Text => ("s", TableInfo.Escape(item.Value.Text.Length > 32767 ? item.Value.Text[..32767] : item.Value.Text)),
         ValueKind.Bool => ("b", item.Value.Bool ? "1" : "0"),
-        ValueKind.Error => ("e", Errors.Name(item.Value.Error is ErrorCode.Circular ? ErrorCode.Value : item.Value.Error)),
+        ValueKind.Error => ("e", Errors.Name(Known(item.Value).Error)),
         _ => ("m", null),
     };
+
+    /// <summary>The newer errors (#SPILL!, #CALC!) are not known in the data of a pivot table: with one of them the whole file is a damaged one for Excel.</summary>
+    private static CellValue Known(CellValue v) => v is { IsError: true, Error: > ErrorCode.GettingData } ? ErrorCode.Value : v;
 
     internal static string WriteDate(double serial)
     {

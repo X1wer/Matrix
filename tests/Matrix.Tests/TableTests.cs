@@ -86,6 +86,26 @@ public class TableTests
         Assert.DoesNotContain("tablePart", Part(file, "xl/worksheets/sheet1.xml"));
     }
 
+    /// <summary>Only words and formulas may stand in the row of totals: a plain number there makes the file a damaged one for Excel (seen with it).</summary>
+    [Fact]
+    public void ANumberInTheRowOfTotalsStaysOne()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Név|Ár|Nap|Kész/alma|100|3|1/körte|250|4|0");
+        c.Ed.MakeTable(c.S, Calc.Range("A1:D3"), true);
+        c.Ed.SetTotalsRow(c.Book.Tables[0], true);
+        (c["A4"], c["B4"], c["C4"], c["D4"]) = ("12", "-0,5", "2026.03.01", "igaz");
+        c["F1"] = "=A4+B4";
+        Assert.Equal("12|-0.5|46082|TRUE|11.5", string.Join("|", c["A4"], c["B4"], c["C4"], c["D4"], c["F1"]));
+        Assert.Equal("=12|=-0,5", c.Ed.EditText(c.S, 3, 0) + "|" + c.Ed.EditText(c.S, 3, 1));
+        var again = Again(c.Book, out _);
+        Assert.Equal("12", Calc.Text(again.Sheets[0].ValueAt(3, 0)));
+        Assert.All(c.Book.Tables[0].ColumnXml, x => Assert.Equal("custom", (string?)x.Attribute("totalsRowFunction")));
+        c.Book.History.Undo();
+        c.Book.History.Undo();
+        // The sum that stood there before.
+        Assert.Equal("1", c["D4"]);
+    }
+
     [Fact]
     public void WithoutAHeaderTheColumnsGetNames()
     {

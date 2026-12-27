@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
 using System.Xml.Linq;
+using Matrix.Sheets.Editing;
 using Matrix.Sheets.Formats;
 
 namespace Matrix.Sheets.Model;
@@ -17,6 +18,9 @@ public readonly record struct Rgb(int Value)
 
     public static readonly Rgb Black = new(0);
     public static readonly Rgb White = new(0xFFFFFF);
+
+    /// <summary>The same to the eye: shades of a theme and those of a scale are rounded a little differently in Excel.</summary>
+    public bool IsLike(Rgb other) => Math.Abs(R - other.R) <= 3 && Math.Abs(G - other.G) <= 3 && Math.Abs(B - other.B) <= 3;
 
     public string Hex => Value.ToString("X6", CultureInfo.InvariantCulture);
 
@@ -168,6 +172,9 @@ public enum LineStyle { None, Thin, Medium, Thick, Double, Hair, Dotted, Dashed,
 
 public enum Underline { None, Single, Double }
 
+/// <summary>Letters that stand smaller above or below the line: m², H₂O.</summary>
+public enum Raise { None, Super, Sub }
+
 /// <summary>One side of a border; null colour is automatic (black).</summary>
 public readonly record struct Edge(LineStyle Style, Rgb? Color)
 {
@@ -193,9 +200,14 @@ public sealed record CellStyle
 
     public bool Strike { get; init; }
 
+    public Raise Raise { get; init; }
+
     public Rgb? Color { get; init; }
 
     public Rgb? Fill { get; init; }
+
+    /// <summary>The background is a pattern or runs from one colour to another: what is shown for it is none of the colours it has.</summary>
+    public bool Patterned { get; init; }
 
     public Edge Left { get; init; }
 
@@ -223,6 +235,12 @@ public sealed record CellStyle
     public int Rotation { get; init; }
 
     public bool Locked { get; init; } = true;
+
+    /// <summary>While the sheet is protected, only the result is to be seen.</summary>
+    public bool HidesFormula { get; init; }
+
+    /// <summary>TRUE and FALSE are shown as a box, ticked or not.</summary>
+    public bool IsBox { get; init; }
 
     /// <summary>The value was typed with an apostrophe in front: it is a text whatever it looks like.</summary>
     public bool QuotePrefix { get; init; }
@@ -274,6 +292,8 @@ public sealed record StyleChange
 
     public bool? Strike { get; init; }
 
+    public Raise? Raise { get; init; }
+
     /// <summary>-1 is automatic.</summary>
     public int? Color { get; init; }
 
@@ -300,7 +320,18 @@ public sealed record StyleChange
 
     public bool? Locked { get; init; }
 
+    public bool? HidesFormula { get; init; }
+
+    public bool? IsBox { get; init; }
+
     public bool? QuotePrefix { get; init; }
+
+    /// <summary>Something about the letters themselves changes; those of a part of a cell can be changed by themselves as well.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsOfLetters => FontName is not null || FontSize is not null || Bold is not null || Italic is not null || Underline is not null || Strike is not null || Raise is not null || Color is not null;
+
+    /// <summary>What of it is about the letters.</summary>
+    internal StyleChange Letters => new() { FontName = FontName, FontSize = FontSize, Bold = Bold, Italic = Italic, Underline = Underline, Strike = Strike, Raise = Raise, Color = Color };
 
     /// <summary>These changes, and where they say nothing, those of a rule that comes later.</summary>
     public StyleChange Before(StyleChange later) => this with
@@ -312,9 +343,9 @@ public sealed record StyleChange
     /// <summary>A whole format as a change of the plain one.</summary>
     public static StyleChange Of(CellStyle s) => new()
     {
-        Format = s.Format, FontName = s.FontName, FontSize = s.FontSize, Bold = s.Bold, Italic = s.Italic, Underline = s.Underline, Strike = s.Strike,
+        Format = s.Format, FontName = s.FontName, FontSize = s.FontSize, Bold = s.Bold, Italic = s.Italic, Underline = s.Underline, Strike = s.Strike, Raise = s.Raise,
         Color = s.Color?.Value ?? -1, Fill = s.Fill?.Value ?? -1, Left = s.Left, Right = s.Right, Top = s.Top, Bottom = s.Bottom,
-        HAlign = s.HAlign, VAlign = s.VAlign, Wrap = s.Wrap, Indent = s.Indent, Rotation = s.Rotation, Locked = s.Locked, QuotePrefix = s.QuotePrefix,
+        HAlign = s.HAlign, VAlign = s.VAlign, Wrap = s.Wrap, Indent = s.Indent, Rotation = s.Rotation, Locked = s.Locked, HidesFormula = s.HidesFormula, IsBox = s.IsBox, QuotePrefix = s.QuotePrefix,
     };
 }
 
@@ -322,7 +353,7 @@ public sealed record StyleChange
 /// The formats of the workbook. The numbers in the cells are places in the file's own list, which is only ever added to;
 /// a changed format is made from the XML of the old one, so parts this program does not know stay.
 /// </summary>
-public sealed class StyleTable
+public sealed partial class StyleTable
 {
     private static readonly XNamespace N = Sheet.Ns;
 
@@ -330,10 +361,15 @@ public sealed class StyleTable
     private readonly Dictionary<(int, StyleChange), int> _made = [];
     private readonly Dictionary<int, string> _formats = [];
 
-    public StyleTable(XElement? xml = null, XElement? theme = null)
+    /// <param name="xml">"styleSheet"; null for a new workbook.</param>
+    /// <param name="theme">The theme with its colours.</param>
+    /// <param name="bags">The part that says what the extensions of formats mean ("featurePropertyBag").</param>
+    public StyleTable(XElement? xml = null, XElement? theme = null, XElement? bags = null)
     {
+        Boxes = new BoxMarks(bags);
         Xml = xml is null ? Default() : new XElement(xml);
         Colors = new Palette(theme, Xml);
+        MajorFont = (string?)theme?.Descendants().FirstOrDefault(e => e.Name.LocalName == "majorFont")?.Elements().FirstOrDefault(e => e.Name.LocalName == "latin")?.Attribute("typeface") is { Length: > 0 } major ? major : null;
         foreach (var f in Part("numFmts")?.Elements() ?? [])
         {
             if (int.TryParse((string?)f.Attribute("numFmtId"), out var id))
@@ -347,6 +383,11 @@ public sealed class StyleTable
             {
                 Insert(name);
             }
+        }
+        if (!Part("cellStyleXfs")!.Elements().Any())
+        {
+            // The ordinary style is the first one: without it the next one to be made would take its place.
+            Part("cellStyleXfs")!.Add(new XElement(N + "xf", new XAttribute("numFmtId", 0), new XAttribute("fontId", 0), new XAttribute("fillId", 0), new XAttribute("borderId", 0)));
         }
         if (!Part("cellXfs")!.Elements().Any())
         {
@@ -431,8 +472,10 @@ public sealed class StyleTable
             Italic = On(font, "i"),
             Strike = On(font, "strike"),
             Underline = ReadUnderline(font),
+            Raise = ReadRaise(font),
             Color = IsAutomatic(font?.Element(N + "color")) ? null : Colors.Read(font?.Element(N + "color")),
             Fill = ReadFill(fill),
+            Patterned = fill is not null && (fill.Name.LocalName == "gradientFill" || (string?)fill.Attribute("patternType") is not (null or "none" or "solid")),
             Left = ReadEdge(border?.Element(N + "left") ?? border?.Element(N + "start")),
             Right = ReadEdge(border?.Element(N + "right") ?? border?.Element(N + "end")),
             Top = ReadEdge(border?.Element(N + "top")),
@@ -450,9 +493,13 @@ public sealed class StyleTable
             Indent = Int(a, "indent"),
             Rotation = rotation is > 90 and <= 180 ? 90 - rotation : rotation,
             Locked = Sheet.Flag(xf.Element(N + "protection"), "locked", true),
+            HidesFormula = Sheet.Flag(xf.Element(N + "protection"), "hidden", false),
+            IsBox = Boxes.IsBox(xf),
             QuotePrefix = Sheet.Flag(xf, "quotePrefix", false),
         };
     }
+
+    private static Raise ReadRaise(XElement? font) => (string?)font?.Element(N + "vertAlign")?.Attribute("val") switch { "superscript" => Raise.Super, "subscript" => Raise.Sub, _ => Raise.None };
 
     private static Underline ReadUnderline(XElement? font) =>
         font?.Element(N + "u") is not { } u ? Underline.None : (string?)u.Attribute("val") switch { "none" => Underline.None, "double" or "doubleAccounting" => Underline.Double, _ => Underline.Single };
@@ -533,36 +580,9 @@ public sealed class StyleTable
             xf.SetAttributeValue("numFmtId", FormatNumber(code));
             Applied("applyNumberFormat");
         }
-        if (change.FontName is not null || change.FontSize is not null || change.Bold is not null || change.Italic is not null || change.Underline is not null || change.Strike is not null || change.Color is not null)
+        if (change.IsOfLetters)
         {
-            var font = new XElement(Entry("fonts", Int(xf, "fontId")) ?? new XElement(N + "font"));
-            Toggle(font, "b", change.Bold);
-            Toggle(font, "i", change.Italic);
-            Toggle(font, "strike", change.Strike);
-            if (change.Underline is { } u)
-            {
-                Toggle(font, "u", u != Underline.None);
-                if (u == Underline.Double)
-                {
-                    font.Element(N + "u")!.SetAttributeValue("val", "double");
-                }
-            }
-            if (change.Color is { } color)
-            {
-                Child(font, "color", color < 0 ? new XElement(N + "color", new XAttribute("theme", 1)) : ColorXml("color", new Rgb(color)));
-            }
-            if (change.FontSize is { } size)
-            {
-                Child(font, "sz", new XElement(N + "sz", new XAttribute("val", size)));
-            }
-            if (change.FontName is { } name)
-            {
-                Child(font, "name", new XElement(N + "name", new XAttribute("val", name)));
-                // "scheme" would bring the theme's font back.
-                font.Element(N + "scheme")?.Remove();
-                font.Element(N + "family")?.Remove();
-            }
-            xf.SetAttributeValue("fontId", Place("fonts", font));
+            xf.SetAttributeValue("fontId", Place("fonts", ChangedFont(Entry("fonts", Int(xf, "fontId")) ?? new XElement(N + "font"), change)));
             Applied("applyFont");
         }
         if (change.Fill is { } fill)
@@ -625,7 +645,7 @@ public sealed class StyleTable
             }
             Applied("applyAlignment");
         }
-        if (change.Locked is { } locked)
+        if (change.Locked is not null || change.HidesFormula is not null)
         {
             var p = xf.Element(N + "protection");
             if (p is null)
@@ -640,20 +660,137 @@ public sealed class StyleTable
                     xf.AddFirst(p);
                 }
             }
-            p.SetAttributeValue("locked", locked ? 1 : 0);
+            if (change.Locked is { } locked)
+            {
+                p.SetAttributeValue("locked", locked ? 1 : 0);
+            }
+            if (change.HidesFormula is { } hides)
+            {
+                p.SetAttributeValue("hidden", hides ? 1 : null);
+            }
             Applied("applyProtection");
         }
         if (change.QuotePrefix is { } quote)
         {
             xf.SetAttributeValue("quotePrefix", quote ? 1 : null);
         }
+        if (change.IsBox is { } box)
+        {
+            Boxes.Set(xf, box);
+        }
+        return _made[(id, change)] = Known(xf);
+    }
+
+    /// <summary>The number of a format; a new one is added to the list.</summary>
+    private int Known(XElement xf)
+    {
         var made = Place("cellXfs", xf);
         while (_styles.Count <= made)
         {
             _styles.Add(Read(Entry("cellXfs", _styles.Count)!));
         }
-        return _made[(id, change)] = made;
+        return made;
     }
+
+    // ---- Letters ----
+
+    /// <summary>A font with some parts of it changed.</summary>
+    internal static XElement ChangedFont(XElement old, StyleChange change)
+    {
+        var font = new XElement(old);
+        Toggle(font, "b", change.Bold);
+        Toggle(font, "i", change.Italic);
+        Toggle(font, "strike", change.Strike);
+        if (change.Underline is { } u)
+        {
+            Toggle(font, "u", u != Underline.None);
+            if (u == Underline.Double)
+            {
+                font.Element(N + "u")!.SetAttributeValue("val", "double");
+            }
+        }
+        if (change.Raise is { } raise)
+        {
+            Toggle(font, "vertAlign", raise != Raise.None);
+            font.Element(N + "vertAlign")?.SetAttributeValue("val", raise == Raise.Super ? "superscript" : "subscript");
+        }
+        if (change.Color is { } color)
+        {
+            Child(font, "color", color < 0 ? new XElement(N + "color", new XAttribute("theme", 1)) : ColorXml("color", new Rgb(color)));
+        }
+        if (change.FontSize is { } size)
+        {
+            Child(font, "sz", new XElement(N + "sz", new XAttribute("val", size)));
+        }
+        if (change.FontName is { } name)
+        {
+            Child(font, "name", new XElement(N + "name", new XAttribute("val", name)));
+            // "scheme" would bring the theme's font back.
+            font.Element(N + "scheme")?.Remove();
+            font.Element(N + "family")?.Remove();
+        }
+        return font;
+    }
+
+    /// <summary>The font of a format, as the file has it.</summary>
+    private XElement FontOf(int id) => Entry("fonts", Int(Entry("cellXfs", id >= 0 && id < _styles.Count ? id : 0), "fontId")) ?? new XElement(N + "font");
+
+    /// <summary>
+    /// The font of a run of letters inside a text ("rPr"), whole. What it leaves out is not that of its cell but that of an ordinary cell: Excel reads it like this.
+    /// </summary>
+    /// <param name="run">The run's own words; null when it says nothing.</param>
+    /// <param name="cell">The format of the cell for the first run, which says nothing when it looks like its cell; null for the others.</param>
+    internal XElement RunFont(XElement? run, int? cell)
+    {
+        if (run is null || !run.HasElements)
+        {
+            return new XElement(FontOf(cell ?? 0));
+        }
+        var font = new XElement(N + "font", run.Elements().Where(e => ChildOrder.Contains(Named(e))).OrderBy(e => Array.IndexOf(ChildOrder, Named(e))).Select(e => new XElement(N + Named(e), e.Attributes())));
+        var plain = FontOf(0);
+        foreach (var name in new[] { "sz", "color", "name" }.Where(n => font.Element(N + n) is null))
+        {
+            if (plain.Element(N + name) is { } usual)
+            {
+                Child(font, name, new XElement(usual));
+            }
+            if (name == "name" && plain.Element(N + "scheme") is { } scheme && font.Element(N + "scheme") is null)
+            {
+                Child(font, "scheme", new XElement(scheme));
+            }
+        }
+        return font;
+
+        static string Named(XElement e) => e.Name.LocalName == "rFont" ? "name" : e.Name.LocalName;
+    }
+
+    /// <summary>The same as the words of a run.</summary>
+    internal static XElement RunXml(XElement font) => new(N + "rPr", font.Elements().Select(e => new XElement(e.Name.LocalName == "name" ? N + "rFont" : e.Name, e.Attributes())));
+
+    /// <summary>The look of letters written in a font, in a cell with a format.</summary>
+    internal CellStyle LookOf(XElement font, CellStyle cell) => cell with
+    {
+        FontName = (string?)font.Element(N + "name")?.Attribute("val") ?? "Calibri",
+        FontSize = double.TryParse((string?)font.Element(N + "sz")?.Attribute("val"), NumberStyles.Float, CultureInfo.InvariantCulture, out var size) ? Math.Clamp(size, 1, 409) : 11,
+        Bold = On(font, "b"), Italic = On(font, "i"), Strike = On(font, "strike"), Underline = ReadUnderline(font), Raise = ReadRaise(font),
+        Color = IsAutomatic(font.Element(N + "color")) ? null : Colors.Read(font.Element(N + "color")),
+    };
+
+    /// <summary>A format with another font.</summary>
+    internal int WithFont(int id, XElement font)
+    {
+        if (XNode.DeepEquals(font, FontOf(id)))
+        {
+            return id;
+        }
+        var xf = new XElement(Entry("cellXfs", id >= 0 && id < _styles.Count ? id : 0)!);
+        xf.SetAttributeValue("fontId", Place("fonts", new XElement(font)));
+        xf.SetAttributeValue("applyFont", 1);
+        return Known(xf);
+    }
+
+    /// <summary>Which formats show a box.</summary>
+    internal BoxMarks Boxes { get; }
 
     // ---- The styles of tables ----
 
@@ -801,6 +938,47 @@ public sealed class StyleTable
         return Place("dxfs", dxf);
     }
 
+    /// <summary>
+    /// The number of the look a filter by colour names. Whatever the colour is one of, it stands as that of a plain background, in "fgColor": Excel
+    /// writes it like this, also for the colour of letters.
+    /// </summary>
+    internal int AddFilterLook(ColorChoice choice)
+    {
+        XElement Named(string name, string attribute, object value) => new(N + name, new XAttribute(attribute, value));
+        var fill = choice.Color is { } c ? new XElement(N + "patternFill", new XAttribute("patternType", "solid"), ColorXml("fgColor", c), ColorXml("bgColor", Rgb.White))
+            : choice.OfText ? new XElement(N + "patternFill", new XAttribute("patternType", "solid"), Named("fgColor", "auto", 1), Named("bgColor", "indexed", 65))
+            : new XElement(N + "patternFill", new XAttribute("patternType", "none"), Named("fgColor", "indexed", 64), Named("bgColor", "indexed", 65));
+        if (Part("dxfs") is null)
+        {
+            Insert("dxfs");
+        }
+        return Place("dxfs", new XElement(N + "dxf", new XElement(N + "fill", fill)));
+    }
+
+    /// <summary>The colour a filter goes by; null when it is a pattern or cannot be read.</summary>
+    internal ColorChoice? FilterLook(int index, bool ofText)
+    {
+        if (LookXml(index) is not { } dxf)
+        {
+            return null;
+        }
+        // Other programs may say it in the way of a rule.
+        if (ofText && dxf.Element(N + "font")?.Element(N + "color") is { } ink)
+        {
+            return IsAutomatic(ink) ? new ColorChoice(null, true) : Colors.Read(ink) is { } c ? new ColorChoice(c, true) : null;
+        }
+        if (dxf.Element(N + "fill")?.Elements().FirstOrDefault() is not { } fill || fill.Name.LocalName != "patternFill" || (string?)fill.Attribute("patternType") is not (null or "none" or "solid"))
+        {
+            return null;
+        }
+        var color = fill.Element(N + "fgColor") is { } fg && (string?)fg.Attribute("indexed") != "64" ? fg : fill.Element(N + "bgColor");
+        if ((string?)fill.Attribute("patternType") == "none" || color is null || ofText && IsAutomatic(color))
+        {
+            return new ColorChoice(null, ofText);
+        }
+        return Colors.Read(color) is { } known ? new ColorChoice(known, ofText) : null;
+    }
+
     private static XElement EdgeXml(string name, Edge e)
     {
         var element = new XElement(N + name);
@@ -854,7 +1032,6 @@ public sealed class StyleTable
     /// <summary>The place of an element in its list; added at the end when it is not there yet.</summary>
     private int Place(string part, XElement element)
     {
-        var list = Part(part)!;
         var entries = EntriesOf(part)!;
         if (entries.Places is null)
         {
@@ -868,12 +1045,20 @@ public sealed class StyleTable
         {
             return place;
         }
+        return Append(part, element);
+    }
+
+    /// <summary>Puts something at the end of a list of the file, whether it is there already or not.</summary>
+    private int Append(string part, XElement element)
+    {
+        var list = Part(part)!;
+        var entries = EntriesOf(part)!;
         list.Add(element);
         // The list has a copy when the element was already somewhere else.
         element = (XElement)list.LastNode!;
-        place = entries.All.Count;
+        var place = entries.All.Count;
         entries.All.Add(element);
-        entries.Places[element] = place;
+        entries.Places?.TryAdd(element, place);
         list.SetAttributeValue("count", place + 1);
         Changed = true;
         return place;

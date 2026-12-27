@@ -58,8 +58,13 @@ public sealed partial class VbaRunner
     private bool _isResting, _hasKept;
     private long _touches;
 
-    /// <summary>A window that is unloaded while its own procedures are still at work, and has one for its end.</summary>
-    private VbaInstance? _ending;
+    /// <summary>Windows that have come to the front, and which one was there before: they are told when the windows have a turn, not at once.</summary>
+    private readonly List<(LiveForm Form, LiveForm? Behind)> _fronts = [];
+
+    /// <summary>Controls a macro has put something into: their cells get it when the windows have a turn.</summary>
+    private readonly List<LiveControl> _unstored = [];
+
+    private long _followed, _bindings;
 
     internal List<LiveForm> Loaded => _loaded;
 
@@ -156,6 +161,10 @@ public sealed partial class VbaRunner
             {
                 if (wait.Form.IsOpen && wait.Depth == _frames.Count)
                 {
+                    if (TakesTurn())
+                    {
+                        continue;
+                    }
                     return Listens();
                 }
                 _waits.Pop();
@@ -167,10 +176,59 @@ public sealed partial class VbaRunner
             }
             if (_open.Count > 0)
             {
+                if (TakesTurn())
+                {
+                    continue;
+                }
                 return Listens();
             }
             _isDone = true;
             return false;
+        }
+    }
+
+    /// <summary>What has waited for the windows to have a turn: with "DoEvents", and before it is up to the user. False when there is nothing.</summary>
+    private bool TakesTurn()
+    {
+        if (_fronts.Count == 0 && _unstored.Count == 0 && !IsBehindCells())
+        {
+            return false;
+        }
+        Perform(Turn());
+        return true;
+    }
+
+    private IEnumerable<Told> Turn()
+    {
+        foreach (var c in _unstored.ToList())
+        {
+            _unstored.Remove(c);
+            if (!c.Form.IsGone)
+            {
+                Store(c);
+            }
+        }
+        foreach (var t in Following())
+        {
+            yield return t;
+        }
+        // What comes to the front meanwhile, because one of these has closed itself, is told with the next turn: first the macro goes on that has waited for it.
+        foreach (var one in _fronts.ToList())
+        {
+            if (!_fronts.Remove(one))
+            {
+                // Told meanwhile: a procedure of one of the windows has given them a turn itself ("DoEvents").
+                continue;
+            }
+            var (f, behind) = one;
+            foreach (var t in behind is { IsGone: false } && f.IsOpen ? Tell(behind.Window, "Deactivate") : [])
+            {
+                yield return t;
+            }
+            foreach (var t in f.IsOpen && _open[^1] == f ? Tell(f.Window, "Activate") : [])
+            {
+                yield return t;
+            }
         }
     }
 
@@ -203,6 +261,8 @@ public sealed partial class VbaRunner
         _open.Clear();
         _acts.Clear();
         _waits.Clear();
+        _fronts.Clear();
+        _unstored.Clear();
         IsListening = IsPausing = false;
     }
 
@@ -285,7 +345,11 @@ public sealed partial class VbaRunner
             {
                 Listed(c);
             }
-            Followed(c);
+            if (c.Look.ControlSource.Length > 0)
+            {
+                c.BoundAs = ++_bindings;
+                Follow(c);
+            }
             if (c.Kind == VbaControlKind.ComboBox && c.Text.Length > 0)
             {
                 c.Row = Matching(c, c.ShownColumn, c.Text);
@@ -317,31 +381,22 @@ public sealed partial class VbaRunner
         {
             _waits.Push(new Wait(f, _frames.Count));
         }
-        Perform(Opening(f, behind));
+        _fronts.Add((f, behind));
+        Perform(Opening(f));
     }
 
-    private IEnumerable<Told> Opening(LiveForm f, LiveForm? behind)
+    /// <summary>The keyboard comes to the first one, unless the macro has put it somewhere before. Only then the window hears "Activate".</summary>
+    private IEnumerable<Told> Opening(LiveForm f)
     {
-        foreach (var t in behind is null ? [] : Tell(behind.Window, "Deactivate"))
-        {
-            yield return t;
-        }
-        foreach (var t in Tell(f.Window, "Activate"))
-        {
-            yield return t;
-        }
-        if (!f.IsOpen || f.HasBeenOpen)
+        if (f.Focus is { TakesKeys: true })
         {
             yield break;
         }
-        // The keyboard comes to where the macro has put it before, or to the first one.
-        f.HasBeenOpen = true;
-        var first = f.Focus is { TakesKeys: true } chosen ? chosen : f.Next(null);
         foreach (var c in f.All.Append(f.Window))
         {
             c.Active = null;
         }
-        foreach (var t in first is null ? [] : Moving(f.Window, first, new Outcome()))
+        foreach (var t in f.Next(null) is { } first ? Moving(f.Window, first, new Outcome()) : [])
         {
             yield return t;
         }
@@ -358,7 +413,7 @@ public sealed partial class VbaRunner
         _open.Remove(f);
         if (wasFront && _open.Count > 0)
         {
-            Perform(Tell(_open[^1].Window, "Activate"));
+            _fronts.Add((_open[^1], null));
         }
     }
 
@@ -392,16 +447,22 @@ public sealed partial class VbaRunner
         }
         if (f.Focus is { IsTouched: true } last)
         {
-            // It cannot be kept back any more; "Exit" is not told.
+            // It cannot be kept back any more.
             foreach (var t in Updating(last, new Outcome()))
             {
                 yield return t;
             }
         }
+        foreach (var t in f.Window.Active is { } left ? Tell(left, "Exit", No()) : [])
+        {
+            yield return t;
+        }
         var thing = Of(f);
         Hide(f);
         f.IsGone = true;
         _loaded.Remove(f);
+        // What a macro has put into it last does not get into the cells any more.
+        _unstored.RemoveAll(c => c.Form == f);
         for (var i = 0; i < _shared.Length; i++)
         {
             if (_program.Shared[i].IsStanding && _shared[i].Value == thing)
@@ -410,27 +471,13 @@ public sealed partial class VbaRunner
                 _shared[i].Value = VbaObject.Nothing;
             }
         }
+        if (thing.Of.Terminate >= 0 && !thing.HasEnded)
+        {
+            // Now, whoever still holds it, and before the next statement: also behind "Unload Me" in its own procedure.
+            thing.HasEnded = true;
+            yield return new Told(thing.Of.Terminate, thing, []);
+        }
         Dropped(thing);
-        if (thing.Of.Terminate >= 0 && _frames.Exists(x => x.Me == thing))
-        {
-            _ending = thing;
-        }
-    }
-
-    /// <summary>
-    /// "Unload Me", and more statements behind it, in a window that has a procedure for its end: whether that one comes before them or after them could only be found out by running macros in
-    /// Excel. As long as nothing but the end of the procedure follows, it makes no difference.
-    /// </summary>
-    private void CheckEnding(VbaCode next)
-    {
-        if (!_frames.Exists(f => f.Me == _ending))
-        {
-            _ending = null;
-        }
-        else if (next.Op is not (VbaOp.Return or VbaOp.Jump))
-        {
-            throw Unsupported("Unload Me, UserForm_Terminate");
-        }
     }
 
     // ---- The keyboard goes from one to the other ----
@@ -567,6 +614,8 @@ public sealed partial class VbaRunner
     /// <summary>What was changed counts from now on, unless the macro does not want it to.</summary>
     private IEnumerable<Told> Updating(LiveControl c, Outcome o)
     {
+        // The cell has it before anybody is asked.
+        Store(c);
         var cancel = No();
         foreach (var t in Tell(c, "BeforeUpdate", cancel))
         {
@@ -579,7 +628,6 @@ public sealed partial class VbaRunner
         }
         c.IsTouched = false;
         c.Before = c.Text;
-        Store(c);
         foreach (var t in Tell(c, "AfterUpdate"))
         {
             yield return t;
@@ -592,16 +640,6 @@ public sealed partial class VbaRunner
         if (!c.TakesKeys)
         {
             throw new VbaError(2110);
-        }
-        if (!c.Form.IsOpen)
-        {
-            // It is there when the window opens.
-            for (var x = c; x.On is { } on; x = on)
-            {
-                on.Active = x;
-            }
-            c.Touch();
-            return;
         }
         Perform(Going(c));
     }
@@ -687,33 +725,94 @@ public sealed partial class VbaRunner
     internal void Bind(LiveControl c, string source)
     {
         (c.Look.ControlSource, c.Bound) = (source.Trim(), null);
-        if (source.Trim().Length > 0)
+        _unstored.Remove(c);
+        if (c.Look.ControlSource.Length == 0)
         {
-            Named(source);
+            return;
         }
-        Followed(c);
+        Named(source);
+        c.BoundAs = ++_bindings;
+        if (Follow(c))
+        {
+            Perform(Changed(c));
+        }
     }
 
-    /// <summary>A control that shows a cell shows what is in it now.</summary>
+    /// <summary>Something was put into cells since the controls that show some have looked at them last.</summary>
+    private bool IsBehindCells()
+    {
+        if (_followed == _touches || _loaded.Count == 0)
+        {
+            return false;
+        }
+        _followed = _touches;
+        return _loaded.Exists(f => f.All.Any(c => c.Look.ControlSource.Length > 0));
+    }
+
+    /// <summary>The controls show what is in their cells now, and say so: the one that was given its cell last comes first.</summary>
+    private IEnumerable<Told> Following()
+    {
+        foreach (var c in _loaded.SelectMany(f => f.All).Where(c => c.Look.ControlSource.Length > 0).OrderByDescending(c => c.BoundAs).ToList())
+        {
+            var isOther = false;
+            try
+            {
+                isOther = !c.Form.IsGone && Follow(c);
+            }
+            catch (VbaError)
+            {
+                // Its cells are gone; it goes on showing what it has.
+            }
+            foreach (var t in isOther ? Changed(c) : [])
+            {
+                yield return t;
+            }
+        }
+    }
+
+    private IEnumerable<Told> Changed(LiveControl c)
+    {
+        foreach (var t in Tell(c, "Change"))
+        {
+            yield return t;
+        }
+        var isChoice = c.Kind switch
+        {
+            VbaControlKind.ComboBox or VbaControlKind.ListBox => c.Row >= 0, VbaControlKind.CheckBox or VbaControlKind.ToggleButton => c.IsOn is not null, VbaControlKind.OptionButton => c.IsOn == true, _ => false,
+        };
+        foreach (var t in isChoice ? Tell(c, "Click") : [])
+        {
+            yield return t;
+        }
+    }
+
+    /// <summary>A control that shows a cell shows what is in it now; asked for by somebody who wants to know what it shows.</summary>
     internal LiveControl Followed(LiveControl c)
+    {
+        if (!Hears(c, "Change") && !Hears(c, "Click"))
+        {
+            Follow(c);
+        }
+        return c;
+    }
+
+    /// <summary>True when it shows something else now.</summary>
+    private bool Follow(LiveControl c)
     {
         if (c.Look.ControlSource.Length == 0 || c.IsTouched)
         {
-            return c;
+            return false;
         }
         var cell = Named(c.Look.ControlSource);
         var value = Value(cell.With(Area.Of(cell.Area.Row1, cell.Area.Col1)));
         var now = LiveControl.Words(value);
         if (c.Bound == now)
         {
-            return c;
-        }
-        if (c.Bound is not null && (Hears(c, "Change") || Hears(c, "Click")))
-        {
-            // When exactly Excel would tell that, nobody knows here.
-            throw Unsupported("ControlSource, " + c.Name + "_Change");
+            return false;
         }
         c.Bound = now;
+        _unstored.Remove(c);
+        var before = (c.Text, c.Row, c.Number, c.IsOn);
         switch (c.Kind)
         {
             case VbaControlKind.TextBox:
@@ -733,7 +832,16 @@ public sealed partial class VbaRunner
                 break;
         }
         c.Touch();
-        return c;
+        return before != (c.Text, c.Row, c.Number, c.IsOn);
+    }
+
+    /// <summary>What a macro puts into a control gets into its cell with the next turn of the windows.</summary>
+    private void StoreLater(LiveControl c)
+    {
+        if (c.Look.ControlSource.Length > 0 && !_unstored.Contains(c))
+        {
+            _unstored.Add(c);
+        }
     }
 
     /// <summary>What is in a control goes into its cell.</summary>
@@ -876,7 +984,7 @@ public sealed partial class VbaRunner
         c.Touch();
         if (!isTouched)
         {
-            Store(c);
+            StoreLater(c);
         }
         foreach (var t in Tell(c, "Change"))
         {
@@ -917,7 +1025,7 @@ public sealed partial class VbaRunner
         c.Touch();
         if (!isUser)
         {
-            Store(c);
+            StoreLater(c);
         }
         foreach (var t in Tell(c, "Change"))
         {
@@ -1227,11 +1335,18 @@ public sealed partial class VbaRunner
         {
             x.IsOn = false;
             x.Touch();
-            Store(x);
+            if (isUser)
+            {
+                Store(x);
+            }
+            else
+            {
+                StoreLater(x);
+            }
         }
         if (!isUser)
         {
-            Store(c);
+            StoreLater(c);
         }
         foreach (var t in others.SelectMany(x => Tell(x, "Change")).Concat(Tell(c, "Change")))
         {
@@ -1269,7 +1384,7 @@ public sealed partial class VbaRunner
         }
         else
         {
-            Store(c);
+            StoreLater(c);
         }
         foreach (var t in Tell(c, "Change"))
         {

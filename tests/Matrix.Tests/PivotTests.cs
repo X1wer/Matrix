@@ -92,6 +92,21 @@ public class PivotTests
         Assert.Equal(words.Contains("containsDate"), items.Attribute("minDate") is not null);
     }
 
+    /// <summary>A result that has no room (#SPILL!) is an error Excel does not know among the data of a pivot table: the whole file would be a damaged one (seen with it).</summary>
+    [Fact]
+    public void NewerErrorsAreOrdinaryOnesInItsData()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "Mi|Mennyi/a|1/b|2/c|3/d|4");
+        c["A2"] = "=SORSZÁMLISTA(2)";
+        c["A4"] = "=1+\"x\"";
+        c.Ed.AddPivot(c.Ed.PivotSourceOf(new ListPlace(c.S, Calc.Range("A1:B5"), true)), new PivotPlan { Rows = [new PivotBy(0)], Values = [new PivotAsk(1)] }, "Kimutatás");
+        var file = XlsxWriter.Write(c.Book);
+        PreservationTests.AssertValid(file);
+        var errors = OoxmlPackage.Read(file).Xml("xl/pivotCache/pivotCacheDefinition1.xml")!.Descendants().Where(e => e.Name.LocalName == "e").Select(e => (string?)e.Attribute("v"));
+        Assert.Equal(["#VALUE!"], errors);
+        c.Ed.RefreshPivot(c.Book.Sheets.SelectMany(s => s.Pivots.All).Single());
+    }
+
     [Fact]
     public void ExcelsOwnTablesAreUnderstood()
     {

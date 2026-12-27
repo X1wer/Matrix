@@ -15,6 +15,34 @@ public sealed class EditRefusedException(string key, params object[] args) : Exc
     public string Key { get; } = key;
 
     public object[] Args { get; } = args;
+
+    /// <summary>A protection was in the way, or a password was not the right one: Excel says the same.</summary>
+    internal bool IsOfProtection => Key is "refused.protected" or "refused.protectedPassword" or "refused.structure" or "refused.isProtected" or "refused.passwordNeeded" or "refused.passwordWrong" or "refused.passwordKind" or "refused.passwordLong";
+}
+
+/// <summary>The kinds of files a workbook is read from; what is in the file counts, not what it is called.</summary>
+public enum BookSource
+{
+    /// <summary>An ordinary workbook (.xlsx and the like), or none at all.</summary>
+    Excel,
+
+    /// <summary>From before 2007 (.xls).</summary>
+    Old,
+
+    /// <summary>A binary workbook (.xlsb).</summary>
+    Binary,
+
+    /// <summary>LibreOffice's kind (.ods).</summary>
+    OpenDocument,
+
+    /// <summary>The XML workbook of Excel 2003, which other programs write as well.</summary>
+    Xml,
+
+    /// <summary>A web page with a table.</summary>
+    Web,
+
+    /// <summary>Plain text, divided by semicolons, commas or tabs.</summary>
+    Text,
 }
 
 /// <summary>
@@ -36,6 +64,7 @@ public sealed class Workbook
             Settle();
             Changed?.Invoke();
         };
+        History.MayStep = (step, forward) => _hasPassword || LocksInWay(step, forward).Count == 0;
     }
 
     /// <summary>A new, empty workbook with one sheet.</summary>
@@ -49,7 +78,55 @@ public sealed class Workbook
     /// <summary>After every edit, undo and redo, with the results already worked out.</summary>
     public event Action? Changed;
 
-    public List<Sheet> Sheets { get; } = [];
+    public List<Sheet> Sheets
+    {
+        get
+        {
+            Seen();
+            return field;
+        }
+    } = [];
+
+    // ---- In the hands of another thread ----
+
+    /// <summary>
+    /// The thread that is changing the workbook while the window goes on; 0 when none is. As long as it does, everybody else has to keep
+    /// away from it: they would see half of a change, or a list that is being written.
+    /// </summary>
+    private int _holder;
+
+    /// <summary>For tests: called when somebody looks at a workbook that another thread is changing. Only builds for testing keep watch.</summary>
+    public static Action? Trespassed { get; set; }
+
+    /// <summary>From now on it belongs to this thread alone, until <see cref="LetGo"/>.</summary>
+    public void Hold()
+    {
+        if (Interlocked.CompareExchange(ref _holder, Environment.CurrentManagedThreadId, 0) != 0)
+        {
+            throw new InvalidOperationException("The workbook is being changed already.");
+        }
+    }
+
+    public void LetGo() => Volatile.Write(ref _holder, 0);
+
+    /// <summary>A thread is changing it at the moment.</summary>
+    public bool IsHeld => Volatile.Read(ref _holder) != 0;
+
+    /// <summary>Tells when somebody comes too near (<see cref="Trespassed"/>).</summary>
+    [System.Diagnostics.Conditional("DEBUG")]
+    internal void Seen()
+    {
+        if (_holder != 0 && _holder != Environment.CurrentManagedThreadId)
+        {
+            Trespassed?.Invoke();
+        }
+    }
+
+    /// <summary>From about so many cells on, an edit can take long enough to be noticed.</summary>
+    public const int Many = 50_000;
+
+    /// <summary>It has so many cells that an edit may take a while.</summary>
+    public bool IsLarge => Sheets.Sum(s => (long)s.Cells.Count) > Many;
 
     /// <summary>The sheet the file was left on.</summary>
     public Sheet? ActiveSheet => int.TryParse((string?)Xml?.Element(Xml.Name.Namespace + "bookViews")?.Elements().FirstOrDefault()?.Attribute("activeTab") ?? "0", out var i) ? Sheets.ElementAtOrDefault(i) : null;
@@ -58,7 +135,14 @@ public sealed class Workbook
 
     public History History { get; } = new();
 
-    public Calculator Calculator { get; }
+    public Calculator Calculator
+    {
+        get
+        {
+            Seen();
+            return field;
+        }
+    }
 
     /// <summary>Notes which cells are written while steps are recorded or played.</summary>
     internal Macros.FreshCells? Fresh { get; set; }
@@ -71,12 +155,36 @@ public sealed class Workbook
     /// <summary>The clock (tests set their own).</summary>
     public Func<DateTime> Now { get; set; } = () => DateTime.Now;
 
-    public IReadOnlyList<DefinedName> Names { get; internal set; } = [];
+    public IReadOnlyList<DefinedName> Names
+    {
+        get
+        {
+            Seen();
+            return field;
+        }
+        internal set;
+    } = [];
 
-    public IReadOnlyList<TableInfo> Tables { get; internal set; } = [];
+    public IReadOnlyList<TableInfo> Tables
+    {
+        get
+        {
+            Seen();
+            return field;
+        }
+        internal set;
+    } = [];
 
     /// <summary>The file as it was read, with every part this program does not interpret.</summary>
-    public OoxmlPackage? Package { get; internal set; }
+    public OoxmlPackage? Package
+    {
+        get
+        {
+            Seen();
+            return field;
+        }
+        internal set;
+    }
 
     /// <summary>The recorded steps kept in the file.</summary>
     public IReadOnlyList<Macros.StoredRecording> Recordings => _recordings.In(Package);
@@ -116,11 +224,14 @@ public sealed class Workbook
     /// <summary>Things the file holds that are kept, but not shown or not calculated.</summary>
     public IReadOnlyList<string> Notices { get; internal set; } = [];
 
-    /// <summary>It was read from a file of a kind that is never written (from before 2007, or a binary one): it can only be saved as a new one.</summary>
-    public bool IsOld { get; internal set; }
+    /// <summary>What kind of file it was read from.</summary>
+    public BookSource Source { get; internal set; }
+
+    /// <summary>It was read from a file of a kind that is never written (from before 2007, a binary one, or one of another program): it can only be saved as a new one.</summary>
+    public bool IsOld => Source is not (BookSource.Excel or BookSource.Text);
 
     /// <summary>That file was a binary workbook (.xlsb).</summary>
-    public bool IsBinary { get; internal set; }
+    public bool IsBinary => Source == BookSource.Binary;
 
     /// <summary>What such a file has and this workbook has not, as the ends of the keys of its texts ("Old_…").</summary>
     public IReadOnlyList<string> Lost { get; internal set; } = [];
@@ -288,6 +399,7 @@ public sealed class Workbook
 
         public void Do(int row, RowProps old, RowProps now)
         {
+            using var pause = StopSign.Hold();
             Set(row, old, now);
             _all.Add((row, old, now));
         }
@@ -335,6 +447,7 @@ public sealed class Workbook
         /// <summary>Makes a change and keeps it.</summary>
         public void Do(int row, int col, Cell? old, Cell? now)
         {
+            using var pause = StopSign.Hold();
             Put(row, col, old, now);
             _all.Add((row, col, old, now));
         }
@@ -561,6 +674,92 @@ public sealed class Workbook
     {
         var old = Xml;
         History.Do(() => Xml = xml, () => Xml = old);
+    }
+
+    /// <summary>The names of the styles of cells. What they look like is only ever added to; which of it has a name can be undone.</summary>
+    internal void SetCellStyles(XElement list)
+    {
+        var old = Styles.CellStylesXml ?? new XElement(Sheet.Ns + "cellStyles", new XAttribute("count", 1), new XElement(Sheet.Ns + "cellStyle", new XAttribute("name", "Normal"), new XAttribute("xfId", 0), new XAttribute("builtinId", 0)));
+        // Each time a copy: the list of the file is a part of a larger XML.
+        History.Do(() => Styles.SetCellStyles(new XElement(list)), () => Styles.SetCellStyles(new XElement(old)));
+    }
+
+    // ---- Protection ----
+
+    /// <summary>"workbookProtection"; null when there is none.</summary>
+    internal XElement? Lock => Xml?.Element(Sheet.Ns + "workbookProtection");
+
+    /// <summary>Sheets cannot be added, taken out, renamed, moved, hidden or shown.</summary>
+    public bool IsStructureLocked => Sheet.Flag(Lock, "lockStructure", false);
+
+    public bool HasStructurePassword => PasswordSum.IsIn(Lock, "workbook");
+
+    /// <summary>The protection that was taken off last, with the right password.</summary>
+    internal XElement? LastLock { get; set; }
+
+    private bool _hasPassword;
+
+    /// <summary>Puts the protection of a sheet on, or takes it off.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="now">The protection; null for none.</param>
+    /// <param name="open">Macros are let through by it.</param>
+    internal void SetLock(Sheet sheet, XElement? now, bool open = false)
+    {
+        var (old, xml) = (sheet.Xml, Sheet.With(sheet.Xml, "sheetProtection", now));
+        var was = (sheet.IsOpenToMacros, sheet.Element("sheetProtection"));
+        History.Do(new LockChange(sheet, was.Item2, now, "", forward =>
+        {
+            sheet.Xml = forward ? xml : old;
+            sheet.Changed = true;
+            sheet.IsOpenToMacros = forward ? open : was.IsOpenToMacros;
+            Calculator.LockChanged(sheet);
+        }));
+    }
+
+    internal void SetLock(XElement book, XElement? now)
+    {
+        var old = Xml;
+        History.Do(new LockChange(this, Lock, now, "workbook", forward => Xml = forward ? book : old));
+    }
+
+    /// <summary>
+    /// The protections that would be gone, or have another password, after a step was undone or done again. Undoing would otherwise be a way around the password.
+    /// </summary>
+    internal List<LockChange> LocksInWay(Step step, bool forward)
+    {
+        var all = step.Changes.OfType<LockChange>().ToList();
+        var ways = new List<LockChange>();
+        foreach (var one in all.GroupBy(c => c.What, ReferenceEqualityComparer.Instance))
+        {
+            // Where the step begins and where it ends is what counts: a macro may have opened a sheet and shut it again.
+            var (left, right) = (forward ? one.First() : one.Last(), forward ? one.Last() : one.First());
+            if (PasswordSum.IsIn(left.From(forward), left.Prefix) && !PasswordSum.IsSame(left.From(forward), right.To(forward), left.Prefix))
+            {
+                ways.Add(left);
+            }
+        }
+        return ways;
+    }
+
+    /// <summary>Whether the next step back (or forth) needs a password first.</summary>
+    public bool NeedsPassword(bool forward) => History.Next(forward) is { } step && LocksInWay(step, forward).Count > 0;
+
+    /// <summary>Goes a step back (or forth) that needs a password; null when it is not the right one.</summary>
+    public Step? StepWith(bool forward, string password)
+    {
+        if (History.Next(forward) is not { } step || LocksInWay(step, forward).Any(c => PasswordSum.Check(c.From(forward), c.Prefix, password) != PasswordAnswer.Right))
+        {
+            return null;
+        }
+        _hasPassword = true;
+        try
+        {
+            return forward ? History.Redo() : History.Undo();
+        }
+        finally
+        {
+            _hasPassword = false;
+        }
     }
 
     /// <summary>Gives a new sheet its place among the file's parts before it is saved, because something of it has to be there already.</summary>

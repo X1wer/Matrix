@@ -195,6 +195,9 @@ public sealed class LiveControl
     /// <summary>For cells it is bound to: what stood in them when it was looked last.</summary>
     internal string? Bound { get; set; }
 
+    /// <summary>When it was given its cell, counted: the last one hears first of a change.</summary>
+    internal long BoundAs { get; set; }
+
     /// <summary>When the cells its list is made of were read last.</summary>
     internal long RowsRead { get; set; } = -1;
 
@@ -285,8 +288,6 @@ public sealed class LiveForm
 
     /// <summary>It is being asked whether it may be closed.</summary>
     internal bool IsLeaving { get; set; }
-
-    internal bool HasBeenOpen { get; set; }
 
     /// <summary>Its size and place with the frame, in points, as the macros count. Where it really stands is up to this program.</summary>
     internal double Left { get; set; }

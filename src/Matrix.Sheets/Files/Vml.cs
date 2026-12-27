@@ -25,9 +25,30 @@ internal static class Vml
     /// <summary>The highest group number a drawing uses.</summary>
     public static int Group(string vml) => Regex.Matches(vml, @"<o:idmap\b[^>]*\bdata\s*=\s*[""']([\d,\s]+)[""']").SelectMany(m => m.Groups[1].Value.Split(',')).Select(s => int.TryParse(s.Trim(), out var n) ? n : 0).DefaultIfEmpty(0).Max();
 
-    private static Regex Shapes => new(@"<v:shape\b.*?</v:shape>", RegexOptions.Singleline);
+    /// <summary>Where the shapes are: from "&lt;v:shape" to the next "&lt;/v:shape&gt;". Looked for by hand, because a pattern goes to the end of the file and back for each one that is not closed.</summary>
+    private static IEnumerable<(int Begin, int End)> Places(string vml)
+    {
+        const string begin = "<v:shape", end = "</v:shape>";
+        for (var at = 0; (at = vml.IndexOf(begin, at, StringComparison.Ordinal)) >= 0;)
+        {
+            var next = at + begin.Length;
+            if (next < vml.Length && (char.IsLetterOrDigit(vml[next]) || vml[next] == '_'))
+            {
+                // "shapetype" is something else.
+                at = next;
+                continue;
+            }
+            if (vml.IndexOf(end, next, StringComparison.Ordinal) is not (>= 0 and var close))
+            {
+                yield break;
+            }
+            yield return (at, at = close + end.Length);
+        }
+    }
 
-    public static bool HasShapes(string vml) => Shapes.IsMatch(vml);
+    public static IEnumerable<string> Shapes(string vml) => Places(vml).Select(p => vml[p.Begin..p.End]);
+
+    public static bool HasShapes(string vml) => Places(vml).Any();
 
     private static CellPos? PlaceOf(string shape) =>
         shape.Contains("ObjectType=\"Note\"", StringComparison.Ordinal) && Regex.Match(shape, @"<x:Row>\s*(\d{1,7})\s*</x:Row>") is { Success: true } row && Regex.Match(shape, @"<x:Column>\s*(\d{1,7})\s*</x:Column>") is { Success: true } col
@@ -37,7 +58,7 @@ internal static class Vml
     public static Dictionary<CellPos, string> NoteShapes(string vml)
     {
         var all = new Dictionary<CellPos, string>();
-        foreach (var shape in Shapes.Matches(vml).Select(m => m.Value))
+        foreach (var shape in Shapes(vml))
         {
             if (PlaceOf(shape) is { } at)
             {
@@ -48,7 +69,19 @@ internal static class Vml
         return all;
     }
 
-    public static string WithoutNotes(string vml, Func<CellPos, bool> which) => Shapes.Replace(vml, m => PlaceOf(m.Value) is { } p && which(p) ? "" : m.Value);
+    public static string WithoutNotes(string vml, Func<CellPos, bool> which) => Changed(vml, shape => PlaceOf(shape) is { } p && which(p) ? "" : shape);
+
+    private static string Changed(string vml, Func<string, string> change)
+    {
+        var all = new StringBuilder(vml.Length);
+        var at = 0;
+        foreach (var (begin, end) in Places(vml))
+        {
+            all.Append(vml, at, begin - at).Append(change(vml[begin..end]));
+            at = end;
+        }
+        return all.Append(vml, at, vml.Length - at).ToString();
+    }
 
     /// <summary>Puts the boxes of notes in, each a copy of another one or a new, hidden one beside its cell with room for the text.</summary>
     public static string WithNotes(string vml, IReadOnlyList<(CellPos At, string Text, string? Like)> notes)
@@ -86,7 +119,7 @@ internal static class Vml
     }
 
     /// <summary>The boxes of notes go where their cells have gone.</summary>
-    public static string MoveNotes(string vml, Func<CellPos, CellPos> to) => Shapes.Replace(vml, m => PlaceOf(m.Value) is { } old && to(old) is var now && now != old ? Moved(m.Value, old, now) : m.Value);
+    public static string MoveNotes(string vml, Func<CellPos, CellPos> to) => Changed(vml, shape => PlaceOf(shape) is { } old && to(old) is var now && now != old ? Moved(shape, old, now) : shape);
 
     private static string Moved(string shape, CellPos old, CellPos now)
     {

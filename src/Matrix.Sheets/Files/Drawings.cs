@@ -26,7 +26,7 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
     /// <summary>What it shows, in words, for those who cannot see it.</summary>
     public string Description { get; init; } = "";
 
-    /// <summary>The part of the file that describes a chart; null when it is of a newer kind with a description of its own.</summary>
+    /// <summary>The part of the file that describes a chart, in the older or in the newer way.</summary>
     public string? ChartPart { get; init; }
 
     /// <summary>The name of the slicer or the timeline whose window it is.</summary>
@@ -44,6 +44,9 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
     /// <summary>What stands on a shape that is for a macro.</summary>
     public string MacroText { get; init; } = "";
 
+    /// <summary>Where it leads when it is a link, as the file has it; a place in the workbook begins with "#". Nothing is opened by itself.</summary>
+    public string? Link { get; init; }
+
     /// <summary>It is seen on paper, too.</summary>
     public bool Prints { get; init; } = true;
 
@@ -59,6 +62,8 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
             return found;
         }
         var index = -1;
+        // The same picture may lie there a thousand times: it is taken out of the file once.
+        var images = new Dictionary<string, byte[]?>();
         var hasMacros = Vba.VbaProject.PartOf(sheet.Book) is not null;
         foreach (var anchor in Anchors(root).Take(2000))
         {
@@ -88,11 +93,14 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
             if (kind == DrawingKind.Picture && content.Descendants().FirstOrDefault(e => e.Name.LocalName == "blip")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "embed")?.Value is { } id
                 && package.Rel(rel.Target, id) is { External: false } picture)
             {
-                image = package.Bytes(picture.Target);
+                if (!images.TryGetValue(picture.Target, out image))
+                {
+                    images[picture.Target] = image = package.Bytes(picture.Target);
+                }
             }
-            // The newer kinds (a funnel, a map…) are named by another element and another kind of link.
+            // The newer kinds (a waterfall, a map…) have another kind of link.
             var chart = kind == DrawingKind.Chart && content.Descendants().FirstOrDefault(e => e.Name.LocalName == "chart")?.Attributes().FirstOrDefault(a => a.Name.LocalName == "id")?.Value is { } link
-                && package.Rel(rel.Target, link) is { External: false, Kind: "chart" } plain ? plain.Target : null;
+                && package.Rel(rel.Target, link) is { External: false, Kind: "chart" or "chartEx" } plain ? plain.Target : null;
             string? slicer = null;
             if (kind == DrawingKind.Other && (string?)content.Descendants().FirstOrDefault(e => e.Name.LocalName is "slicer" or "timeslicer")?.Attribute("name") is { } window && sheet.Book.Slicers.Named(sheet, window) is not null)
             {
@@ -106,15 +114,16 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
                 ? new SheetButton(recording, string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim()) : null;
             var words = macro is not null && content.Name.LocalName == "sp" ? string.Join(" ", content.Descendants().Where(e => e.Name.LocalName == "t").Take(100).Select(e => e.Value)).Trim() : "";
             var prints = (string?)anchor.Elements().FirstOrDefault(e => e.Name.LocalName == "clientData")?.Attribute("fPrintsWithSheet") is not ("0" or "false");
+            var led = Child(about, "hlinkClick") is not { } click ? null : click.Attributes().FirstOrDefault(a => a.Name.LocalName == "id")?.Value is { Length: > 0 } linkId && package.Rel(rel.Target, linkId) is { } there ? (there.External || there.IsPlace ? there.Target : null) : null;
             // What something still newer is made of hangs together with other parts.
-            var simple = !isOld && (kind is DrawingKind.Picture or DrawingKind.Chart or DrawingKind.Slicer || kind == DrawingKind.Shape && content.Name.LocalName is "sp" or "cxnSp" or "grpSp");
+            var simple = !isOld && about is not null && (kind is DrawingKind.Picture or DrawingKind.Chart or DrawingKind.Slicer || kind == DrawingKind.Shape && content.Name.LocalName is "sp" or "cxnSp" or "grpSp");
             if (anchor.Name.LocalName == "absoluteAnchor")
             {
-                found.Add(new Drawing(name, kind, image, default, Pair(anchor, "pos", "x", "y"), null, default, Pair(anchor, "ext", "cx", "cy")) { IsAbsolute = true, Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+                found.Add(new Drawing(name, kind, image, default, Pair(anchor, "pos", "x", "y"), null, default, Pair(anchor, "ext", "cx", "cy")) { IsAbsolute = true, Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints, Link = led });
             }
             else if (from is { } start)
             {
-                found.Add(new Drawing(name, kind, image, start, fromOffset, anchor.Name.LocalName == "twoCellAnchor" ? to : null, toOffset, Pair(anchor, "ext", "cx", "cy")) { Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints });
+                found.Add(new Drawing(name, kind, image, start, fromOffset, anchor.Name.LocalName == "twoCellAnchor" ? to : null, toOffset, Pair(anchor, "ext", "cx", "cy")) { Index = index, Description = description, ChartPart = chart, Slicer = slicer, CanChange = simple, Button = button, Macro = button is null ? macro : null, MacroText = words, Prints = prints, Link = led });
             }
         }
         return found;
@@ -134,6 +143,8 @@ public sealed record Drawing(string Name, DrawingKind Kind, byte[]? Image, CellP
 
     /// <summary>The places on the sheet, each with one thing on it.</summary>
     internal static IEnumerable<XElement> Anchors(XElement root) => Unwrap(root.Elements()).Where(e => e.Name.LocalName is "twoCellAnchor" or "oneCellAnchor" or "absoluteAnchor");
+
+    internal static XElement? Child(XElement? e, string name) => e?.Elements().FirstOrDefault(x => x.Name.LocalName == name);
 
     internal static XElement? Content(XElement anchor) => Unwrap(anchor.Elements()).FirstOrDefault(e => e.Name.LocalName is "pic" or "graphicFrame" or "sp" or "cxnSp" or "grpSp" or "contentPart");
 

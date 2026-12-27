@@ -132,7 +132,7 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
     }
 
     /// <summary>What the chosen kind is good for.</summary>
-    public string Use => Form is { } f ? Loc.Get("ChartUse_" + f.Form.Key) : Loc.Get("Chart_Mixed");
+    public string Use => Form is { } f ? Loc.Get("ChartUse_" + f.Form.Key) : Loc.Get(Current is null ? "Chart_Mixed" : "Chart_Other");
 
     // ---- The cells ----
 
@@ -163,10 +163,25 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
 
     public ObservableCollection<LineChoice> Lines { get; } = [];
 
-    /// <summary>A pie shows one series only: it is chosen from a list, not ticked.</summary>
-    public bool IsSingle => Current?.Kind == ChartKind.Pie && Lines.Count > 1;
+    /// <summary>A pie shows one series only: it is chosen from a list, not ticked. So do the newer kinds.</summary>
+    public bool IsSingle => Current is { IsOfOne: true } && Lines.Count > 1;
 
-    public bool HasTicks => Lines.Count > 1 && !IsSingle;
+    /// <summary>Of bubbles the columns belong together: which is for what is told in words.</summary>
+    public string? Bubbles
+    {
+        get
+        {
+            if (Current?.Kind != ChartKind.Bubble || Source?.For(Current) is not { } s || s.Lines.Count == 0)
+            {
+                return null;
+            }
+            string NameOf(int line) => s.TitleOf(line) is { } name ? name : Loc.F(s.InRows ? "Chart_RowNamed" : "Chart_ColNamed", s.PlaceOf(line));
+            var (first, size) = s.SeriesFor(ChartKind.Bubble)[0];
+            return Loc.F("Chart_Bubbles", s is { LabelsAreNumbers: true } ? NameOf(s.Labels[0]) : Loc.Get("Chart_BubblesInOrder"), NameOf(first), size is { } z ? NameOf(z) : Loc.Get("Chart_BubblesAlike"));
+        }
+    }
+
+    public bool HasTicks => Lines.Count > 1 && !IsSingle && Bubbles is null;
 
     public bool CanSwap => Source is not null;
 
@@ -205,6 +220,9 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
         }
     }
 
+    /// <summary>Enough of the numbers for a small picture: how often something comes shows with many of them only.</summary>
+    protected static ChartSource SmallFor(ChartSource s, ChartForm form, int points = 8) => form.Kind == ChartKind.Histogram ? s.Small(1, 400) : s.Small(form.IsNewer ? 1 : 4, points);
+
     /// <summary>The list of series as it is now. Where it has the same lines, the choices stay the same objects, so the keyboard stays where it is.</summary>
     protected void ReadLines()
     {
@@ -221,7 +239,7 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
             }
         }
         var drawn = Source?.Lines.ToHashSet() ?? [];
-        var single = Current?.Kind == ChartKind.Pie;
+        var single = Current is { IsOfOne: true };
         foreach (var l in Lines)
         {
             var on = single ? Source!.Lines[0] == l.Line : drawn.Contains(l.Line);
@@ -331,7 +349,7 @@ public sealed class NewChartPanel : ChartDataPanel
         ReadLines();
         foreach (var f in Forms)
         {
-            f.Sample = Source is { } s ? new ChartInfo(Editor.SketchChart(s.Sheet, f.Form, s.Small(4, 8), "", bare: true), s.Sheet) : null;
+            f.Sample = Source is { } s ? new ChartInfo(Editor.SketchChart(s.Sheet, f.Form, SmallFor(s, f.Form), "", bare: true), s.Sheet) : null;
         }
         RaiseAll();
     }
@@ -378,7 +396,7 @@ public sealed class NewChartPanel : ChartDataPanel
     // ---- 3. What it is called ----
 
     /// <summary>What it would be called by itself: the text above the list, or the name of the only series.</summary>
-    private string Suggested => Source is not { } s ? "" : s.Caption.Length > 0 ? s.Caption : s.Lines.Count == 1 || _form.Kind == ChartKind.Pie ? s.TitleOf(s.Lines[0]) ?? "" : "";
+    private string Suggested => Source is not { } s ? "" : s.Caption.Length > 0 ? s.Caption : s.Lines.Count == 1 || _form.IsOfOne ? s.TitleOf(s.Lines[0]) ?? "" : "";
 
     public string TitleText
     {
@@ -398,7 +416,7 @@ public sealed class NewChartPanel : ChartDataPanel
         {
             return;
         }
-        s = _form.Kind == ChartKind.Pie ? s.Only([s.Lines[0]]) : s;
+        s = _form.IsOfOne ? s.Only([s.Lines[0]]) : s;
         // A name nobody has written stays that of the series, and follows it.
         var title = _title is null && s.Caption.Length == 0 && s.Lines.Count == 1 ? null : TitleText.Trim();
         _picking = false;
@@ -413,7 +431,7 @@ public sealed record PaintChoice(int Series, int? Point, string Text, Brush? Now
 }
 
 /// <summary>An axis of the chart: its words, and where its numbers begin and end.</summary>
-public sealed class AxisItem(string id, string heading, bool hasLimits) : ObservableObject
+public sealed class AxisItem(string id, string heading, bool hasLimits, bool hasTitle = true) : ObservableObject
 {
     private string _title = "";
     private string _min = "";
@@ -424,6 +442,8 @@ public sealed class AxisItem(string id, string heading, bool hasLimits) : Observ
     public string Heading { get; } = heading;
 
     public bool HasLimits { get; } = hasLimits;
+
+    public bool HasTitle { get; } = hasTitle;
 
     public string TitleText { get => _title; set => Set(ref _title, value); }
 
@@ -450,7 +470,7 @@ public sealed class AxisItem(string id, string heading, bool hasLimits) : Observ
 /// The chosen chart: its kind, words, colours, axes and cells. There is no button to be pressed at the end: every change
 /// is seen at once, and can be undone.
 /// </summary>
-public sealed class ChartPanel : ChartDataPanel
+public sealed partial class ChartPanel : ChartDataPanel
 {
     private const int MostPaints = 60;
 
@@ -481,6 +501,10 @@ public sealed class ChartPanel : ChartDataPanel
         _changed = Read;
         _typing.Tick += (_, _) =>
         {
+            if (Book.Shell.IsBusy)
+            {
+                return;
+            }
             _typing.Stop();
             CommitTitle();
         };
@@ -543,6 +567,7 @@ public sealed class ChartPanel : ChartDataPanel
         {
             (_of, _paint, _tried, _titled) = (of, (0, null), -1, -1);
             Axes.Clear();
+            ForgetSeries();
             _title = _keptTitle;
             Problem = null;
         }
@@ -578,6 +603,7 @@ public sealed class ChartPanel : ChartDataPanel
             _keptTitle = _title.Trim() == title.Trim() ? _title : title;
             ReadAxes(info);
             ReadPaints(info);
+            ReadSeries(info);
         }
         ReadLines();
         RaiseAll();
@@ -587,6 +613,11 @@ public sealed class ChartPanel : ChartDataPanel
     /// <summary>The small pictures show this chart in the other kinds. They are made when there is nothing else to do.</summary>
     private void ReadSamples()
     {
+        if (Book.Shell.IsAway)
+        {
+            Book.Shell.WhenBack(ReadSamples);
+            return;
+        }
         if (_info is not { Chart: { } info } || _of is not { } o || _sampled is { } s && s.Info == info && ReferenceEquals(s.Data, info.Data))
         {
             return;
@@ -595,7 +626,7 @@ public sealed class ChartPanel : ChartDataPanel
         var isLarge = info.Data.Series.Sum(x => x.Values.Count) > 1500;
         foreach (var f in Forms)
         {
-            var chart = isLarge && Source is { } source ? Editor.SketchChart(o.Sheet, f.Form, source.Small(4, 40), "", bare: true) : Editor.SketchChart(o.Sheet, _info.Drawing, f.Form, bare: true);
+            var chart = isLarge && Source is { } source ? Editor.SketchChart(o.Sheet, f.Form, SmallFor(source, f.Form, 40), "", bare: true) : Editor.SketchChart(o.Sheet, _info.Drawing, f.Form, bare: true);
             f.Sample = chart is null ? null : new ChartInfo(chart, o.Sheet);
         }
     }
@@ -713,6 +744,7 @@ public sealed class ChartPanel : ChartDataPanel
         _typing.Stop();
         CommitTitle();
         CommitAxes();
+        CommitSeries();
     }
 
     public override void FieldLeft() => Commit();
@@ -734,7 +766,7 @@ public sealed class ChartPanel : ChartDataPanel
     /// <summary>Numbers beside the marks; in round charts the parts of the whole.</summary>
     public bool Values
     {
-        get => Chart is { } c && c.Groups.Any(g => g.Series.Any(s => s.Labels is { } l && (l.Value || l.Percent || l.Category)));
+        get => Chart is { } c && c.Groups.Any(g => g.Series.Any(s => s.Labels is { } l && (l.Value || l.Percent || l.Category || l.Size)));
         set
         {
             if (value != Values)
@@ -779,14 +811,22 @@ public sealed class ChartPanel : ChartDataPanel
             return brush;
         }
         // Of a pie only the first series is drawn.
-        if (data.Series is [var first, ..] && chart.Varies(first.Group))
+        if (data.Series is [{ Group.Kind: ChartKind.Waterfall } falls, ..])
+        {
+            // All that go up, all that go down, and the sums; numbered from −1 downwards.
+            Paints = [.. Enumerable.Range(0, falls.Values.Count).Where(i => falls.Values[i] is not null).Select(i => (Kind: Chart.ChangeAt(falls, i), Point: i)).GroupBy(p => p.Kind).OrderBy(g => g.Key)
+                .Select(g => new PaintChoice(falls.Series.Index, -1 - (int)g.Key, data.NameOf(g.Key), BrushOf(ColorOf(g.First().Point, g.Key))))];
+
+            Rgb? ColorOf(int point, ChartChange kind) => (falls.Series.Points.TryGetValue(point, out var own) ? own.Look.Fill : default).Or(falls.Series.Look.Fill).Or(chart.Automatic((int)kind)).Value;
+        }
+        else if (data.Series is [var first, ..] && chart.Varies(first.Group))
         {
             Paints = [.. Enumerable.Range(0, Math.Min(MostPaints, first.Values.Count)).Where(i => first.Values[i] is not null)
                 .Select(i => new PaintChoice(first.Series.Index, i, info.NameOfPoint(0, i) is { Length: > 0 } name ? name : Loc.F("Chart_Point", i + 1), BrushOf(chart.ColorOf(first.Group, first.Series, i))))];
         }
         else
         {
-            Paints = [.. data.Series.Take(MostPaints).Select(s => new PaintChoice(s.Series.Index, null, s.Name, BrushOf(chart.ColorOf(s.Group, s.Series))))];
+            Paints = [.. data.Series.Where(s => !s.Group.IsShare).Take(MostPaints).Select(s => new PaintChoice(s.Series.Index, null, s.Name, BrushOf(chart.ColorOf(s.Group, s.Series))))];
         }
     }
 
@@ -822,9 +862,11 @@ public sealed class ChartPanel : ChartDataPanel
     private void ReadAxes(ChartInfo info)
     {
         var chart = info.Chart;
-        var seen = chart.Axes.Where(a => !a.IsHidden && chart.Groups.Any(g => g.AxisIds.Contains(a.Id))).ToList();
+        // Around a radar chart there are names, and no words along an axis.
+        var web = chart.Groups[0].Kind == ChartKind.Radar;
+        var seen = chart.Axes.Where(a => !a.IsHidden && chart.Groups.Any(g => g.AxisIds.Contains(a.Id)) && !(web && a.Kind != AxisKind.Value)).ToList();
         var flat = chart.Groups[0].Kind == ChartKind.Bar;
-        var scatter = chart.Groups[0].Kind == ChartKind.Scatter;
+        var scatter = chart.Groups[0].Kind is ChartKind.Scatter or ChartKind.Bubble;
         bool Across(ChartAxis a) => scatter ? chart.Groups.Any(g => g.AxisIds.Count > 0 && g.AxisIds[0] == a.Id) : a.Kind == AxisKind.Value == flat;
         var (across, upright) = (0, 0);
         var items = seen.Select(a => (Axis: a, Heading: Loc.Get(Across(a) ? across++ == 0 ? "Chart_AxisAcross" : "Chart_AxisAcross2" : upright++ == 0 ? "Chart_AxisUp" : "Chart_AxisUp2"))).ToList();
@@ -833,7 +875,7 @@ public sealed class ChartPanel : ChartDataPanel
             Axes.Clear();
             foreach (var (a, heading) in items)
             {
-                Axes.Add(new AxisItem(a.Id, heading, a.Kind == AxisKind.Value));
+                Axes.Add(new AxisItem(a.Id, heading, a.Kind == AxisKind.Value, !web));
             }
         }
         string Written(double? v) => v?.ToString("G12", Book.Book.Culture) ?? "";
@@ -995,6 +1037,7 @@ public sealed class ChartPanel : ChartDataPanel
     public override void LanguageChanged()
     {
         Axes.Clear();
+        ForgetSeries();
         Read();
         base.LanguageChanged();
     }

@@ -44,7 +44,9 @@ internal static class ChartTip
             }
             else
             {
-                dc.DrawEllipse(null, pen, new Point(hit.At.X, hit.At.Y), 8, 8);
+                var radius = Math.Max(8, hit.Radius);
+                mark = new Rect(hit.At.X - radius - 2, hit.At.Y - radius - 2, (2 * radius) + 4, (2 * radius) + 4);
+                dc.DrawEllipse(null, pen, new Point(hit.At.X, hit.At.Y), radius, radius);
             }
         }
         dc.Pop();
@@ -74,6 +76,10 @@ internal static class ChartTip
             lines.Add(Line(words.Series, 16, FontWeights.Normal));
         }
         lines.Add(Line(words.Percent.Length > 0 ? $"{words.Value} ({words.Percent})" : words.Value, 22, FontWeights.Bold));
+        if (words.Size.Length > 0)
+        {
+            lines.Add(Line(Loc.F("Chart_BubbleSize", words.Size), 16, FontWeights.Normal));
+        }
         double w = lines.Max(l => l.Width) + (2 * side), h = lines.Sum(l => l.Height) + (2 * ends);
         // Beside the mark and a little higher than its end; over or under it where there is no room at either side.
         var isBeside = mark.Right + Away + w <= room.Right || mark.Left - Away - w >= room.Left;

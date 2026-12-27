@@ -678,6 +678,10 @@ public sealed class QueryPanel : OfTablePanel
 
     private void Count()
     {
+        if (Book.Shell.IsAway)
+        {
+            return;
+        }
         _timer.Stop();
         if (Table is not { } t)
         {
@@ -687,8 +691,8 @@ public sealed class QueryPanel : OfTablePanel
         try
         {
             var query = Query;
-            var all = Editor.Ask(t, query with { Conditions = [] }).Count;
-            Result = Loc.F("Query_Result", query.Conditions.Count == 0 ? all : Editor.Ask(t, query).Count, all);
+            var (all, found) = Book.FindOut(() => Editor.Ask(t, query with { Conditions = [] }).Count is var every && query.Conditions.Count == 0 ? (every, every) : (every, Editor.Ask(t, query).Count), ShellViewModel.TypingPatience);
+            Result = Loc.F("Query_Result", found, all);
         }
         catch (EditRefusedException)
         {

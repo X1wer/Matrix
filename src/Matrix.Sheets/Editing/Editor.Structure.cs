@@ -38,7 +38,7 @@ public sealed partial class Editor
     /// The rows a filter hides are not meant by what is done to the rows around them: whoever clears or deletes what is to be
     /// seen must not lose what is not. When nothing of an area is to be seen, it is meant as it is.
     /// </summary>
-    private static IReadOnlyList<Area> WithoutFiltered(Sheet sheet, IReadOnlyList<Area> areas)
+    internal static IReadOnlyList<Area> WithoutFiltered(Sheet sheet, IReadOnlyList<Area> areas)
     {
         var filters = sheet.Filters.Where(f => f.Filter.Elements().Any(e => e.Name.LocalName == "filterColumn")).Select(f => (First: f.Area.Row1 + 1, Last: f.Area.Row2)).OrderBy(f => f.First).ToList();
         if (filters.Count == 0)
@@ -172,6 +172,7 @@ public sealed partial class Editor
         {
             foreach (var (row, col, cell) in s.Cells.In(Area.Whole))
             {
+                WorkGuard.Tick();
                 if (cell.Formula is { Tree: null, Kind: not FormulaKind.DataTable } f && f.FileText(row, col) is var text
                     && (s == sheet && (text.Length == 0 || Cellish().IsMatch(text)) || text.Contains(name, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -189,10 +190,7 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.notWorksheet");
         }
-        if (sheet.IsProtected)
-        {
-            throw new EditRefusedException("refused.protected");
-        }
+        CheckLines(edit);
         if (edit.Count == 0)
         {
             return;
@@ -247,6 +245,7 @@ public sealed partial class Editor
             {
                 foreach (var (r, c, cell) in s.Cells.In(Area.Whole))
                 {
+                    WorkGuard.Tick();
                     if (cell.Formula is not { } f)
                     {
                         continue;
@@ -537,7 +536,7 @@ public sealed partial class Editor
 
     private void CheckStructure()
     {
-        if (Sheet.Flag(Book.Xml?.Element(Sheet.Ns + "workbookProtection"), "lockStructure", false))
+        if (Book.IsStructureLocked)
         {
             throw new EditRefusedException("refused.structure");
         }
@@ -699,7 +698,7 @@ public sealed partial class Editor
         Do(hidden ? "undo.hideSheet" : "undo.showSheet", sheet, Area.Of(0, 0), () => Book.SetState(sheet, hidden ? SheetState.Hidden : SheetState.Visible));
     }
 
-    /// <summary>Copies cells, formats, sizes, tables, conditional formats, validations, notes, links, pictures and shapes; charts stay behind.</summary>
+    /// <summary>Copies cells, formats, sizes, tables, conditional formats, validations, notes, links, pictures, charts and shapes; slicers stay behind.</summary>
     /// <returns>The copy, and whether something could not be copied.</returns>
     public (Sheet Copy, bool Incomplete) DuplicateSheet(Sheet sheet)
     {
@@ -725,7 +724,7 @@ public sealed partial class Editor
             e.Attributes().Where(a => a.Name.LocalName is "uid" or "codeName" || a.Name.Namespace == Sheet.RelNs).Remove();
         }
         xml.Descendants().Where(e => e.Name.LocalName is "sheetView").Attributes("tabSelected").Remove();
-        // Slicers stay behind like charts; an entry of one without its part would make the file damaged for Excel.
+        // Slicers stay behind; an entry of one without its part would make the file damaged for Excel.
         xml.Elements().Where(e => e.Name.LocalName == "extLst").Elements().Where(e => e.Elements().Any(x => x.Name.LocalName is "slicerList" or "timelineRefs")).Remove();
         xml.Elements().Where(e => e.Name.LocalName == "extLst" && !e.HasElements).Remove();
         copy.Xml = xml;
@@ -737,6 +736,7 @@ public sealed partial class Editor
         }
         foreach (var (r, c, cell) in sheet.Cells.In(Area.Whole))
         {
+            WorkGuard.Tick();
             copy.Cells.Set(r, c, cell.Formula is { } f ? new Cell(cell.Constant, f.With(f.Tree, f.ArrayArea, true), cell.Style, cell.Extra) : cell);
         }
         incomplete |= Book.Tables.Any(t => t.Sheet == sheet && t.IsQuery);
@@ -750,6 +750,7 @@ public sealed partial class Editor
             // A link to a place on the sheet itself leads to the same place on the copy.
             PutLinks(copy, [.. sheet.Links.All.Select(l => l.Place is { } p && FindPlace(p, sheet) is { } at && at.Sheet == sheet && A1.TryRange(p[(p.LastIndexOf('!') + 1)..].Replace("$", ""), out _) ? l with { Place = PlaceText(copy, at.Area) } : l)]);
             incomplete |= !CopyDrawings(sheet, copy);
+            ResettleSparks(sheet, copy);
             var own = Book.Names.Where(n => n.Scope == sheet).ToList();
             if (own.Count > 0)
             {
@@ -769,6 +770,7 @@ public sealed partial class Editor
     public void SetTabColor(Sheet sheet, Rgb? color)
     {
         using var note = Note(sheet, [], () => new TabColorStep(color));
+        CheckStructure();
         Do("undo.tabColor", sheet, Area.Of(0, 0), () =>
         {
             var n = sheet.Xml.Name.Namespace;

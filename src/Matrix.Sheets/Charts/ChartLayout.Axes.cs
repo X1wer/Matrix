@@ -14,7 +14,11 @@ public sealed partial class ChartLayout
     /// <param name="Order">Which one it is in its group.</param>
     /// <param name="From">Where a mark begins; null: at the foot of the axis.</param>
     /// <param name="To">Where it ends; null: there is no mark.</param>
-    private sealed record Row(SeriesData Data, int Number, int Order, double?[] From, double?[] To);
+    private sealed record Row(SeriesData Data, int Number, int Order, double?[] From, double?[] To)
+    {
+        /// <summary>Its trend lines, counted in the numbers of the axes.</summary>
+        public IReadOnlyList<TrendFit> Fits { get; set; } = [];
+    }
 
     /// <summary>A pair of axes with everything that is drawn between them.</summary>
     private sealed class Rails(ChartAxis along, ChartAxis value)
@@ -36,6 +40,18 @@ public sealed partial class ChartLayout
         public ValueScale? Across { get; set; }
 
         public ValueScale Scale { get; set; } = new(0, 1, 1);
+
+        /// <summary>The trend lines have been worked out; they are the same in any size.</summary>
+        public bool IsFitted { get; set; }
+
+        /// <summary>How many places the trend lines need before the first and behind the last value.</summary>
+        public (int Before, int Behind) More { get; set; }
+
+        /// <summary>What has to be taken from the x of a trend line to get its place on an axis of names (counted from 1) or dates.</summary>
+        public double Shift => Slots is { IsDates: true } dates ? dates.First : 1;
+
+        /// <summary>Where an x of a trend line stands along the axis, from 0 to 1.</summary>
+        public double AtTrend(double x) => Across is { } a ? a.At(x) : Slots!.At(x - Shift + (Slots.IsDates ? 0 : More.Before));
 
         /// <summary>Where a point stands along the axis, from 0 to 1.</summary>
         public double? At(Row row, int i) => Across is { } x ? row.Data.X[i] is { } v ? x.At(v) : null
@@ -99,7 +115,7 @@ public sealed partial class ChartLayout
         List<Ruler> rulers = [];
         for (var pass = 0; pass < 5; pass++)
         {
-            Divide(rails, plot, flat);
+            Divide(rails, plot, room.W, flat);
             rulers = RulersOf(rails, plot, room, flat, axisTitles);
             Dictionary<Side, double> used = new() { [Side.Left] = 0, [Side.Top] = 0, [Side.Right] = 0, [Side.Bottom] = 0 };
             foreach (var u in rulers)
@@ -129,15 +145,19 @@ public sealed partial class ChartLayout
         }
         var labels = new List<Action>();
         // Areas lie at the back and lines in front, so that nothing is hidden by something larger.
-        foreach (var kind in (ChartKind[])[ChartKind.Area, ChartKind.Column, ChartKind.Bar, ChartKind.Line, ChartKind.Scatter])
+        foreach (var kind in (ChartKind[])[ChartKind.Area, ChartKind.Column, ChartKind.Bar, ChartKind.Histogram, ChartKind.Waterfall, ChartKind.Bubble, ChartKind.Line, ChartKind.Scatter])
         {
             foreach (var r in rails)
             {
                 foreach (var (group, rows) in r.Groups.Where(g => g.Group.Kind == kind))
                 {
-                    if (kind is ChartKind.Column or ChartKind.Bar)
+                    if (kind is ChartKind.Column or ChartKind.Bar or ChartKind.Histogram or ChartKind.Waterfall)
                     {
                         Bars(r, group, rows, flat, labels);
+                    }
+                    else if (kind == ChartKind.Bubble)
+                    {
+                        Bubbles(r, group, rows, labels);
                     }
                     else
                     {
@@ -145,6 +165,10 @@ public sealed partial class ChartLayout
                     }
                 }
             }
+        }
+        foreach (var r in rails)
+        {
+            Trends(r, flat, labels);
         }
         foreach (var u in rulers)
         {
@@ -181,6 +205,11 @@ public sealed partial class ChartLayout
     {
         var count = series.Count == 0 ? 0 : series.Max(s => s.Values.Count);
         var rows = series.Select((s, i) => new Row(s, number + i, i, new double?[count], new double?[count])).ToList();
+        if (g.Kind == ChartKind.Waterfall)
+        {
+            rows.ForEach(Fall);
+            return rows;
+        }
         for (var i = 0; i < count; i++)
         {
             double up = 0, down = 0;
@@ -192,6 +221,8 @@ public sealed partial class ChartLayout
                 if (g.Stacking == Stacking.None)
                 {
                     // An area has no gaps: it falls to its foot where there is nothing.
+                    // How often something comes is counted from nothing, however close to each other the numbers are.
+                    row.From[i] = g.Kind == ChartKind.Histogram ? 0 : null;
                     row.To[i] = v ?? (isEmpty && _chart.Missing != Missing.Span && i < row.Data.Values.Count && (_chart.Missing == Missing.Zero || g.Kind == ChartKind.Area) ? 0 : null);
                     continue;
                 }
@@ -220,15 +251,44 @@ public sealed partial class ChartLayout
         return rows;
     }
 
+    /// <summary>In a waterfall each bar begins where the one before it ended; a sum begins at zero, and what follows it goes on from there.</summary>
+    private static void Fall(Row row)
+    {
+        var level = 0.0;
+        for (var i = 0; i < row.Data.Values.Count; i++)
+        {
+            if (row.Data.Values[i] is { } v)
+            {
+                var from = Chart.ChangeAt(row.Data, i) == ChartChange.Total ? 0 : level;
+                (row.From[i], row.To[i]) = (from, level = from + v);
+            }
+        }
+    }
+
     // ---- Dividing the axes ----
 
-    private void Divide(List<Rails> rails, Frame plot, bool flat)
+    /// <param name="rails">Everything that is drawn, axis by axis.</param>
+    /// <param name="plot">The room between the axes.</param>
+    /// <param name="wide">The width the plot shares with the labels beside it.</param>
+    /// <param name="flat">The values go up.</param>
+    private void Divide(List<Rails> rails, Frame plot, double wide, bool flat)
     {
+        foreach (var r in rails.Where(r => !r.IsFitted))
+        {
+            // An axis that is only a formality takes its places from the one that is shown (see below).
+            FitTrends(r, r.Along.IsHidden ? rails.Find(x => !x.Along.IsHidden) : null, flat ? plot.W : plot.H, flat);
+        }
+        // Names stand over the same names of the other axis, so all of them have the same places.
+        if (rails.Exists(r => r.More != default))
+        {
+            var more = (rails.Max(r => r.More.Before), rails.Max(r => r.More.Behind));
+            rails.ForEach(r => r.More = more);
+        }
         foreach (var r in rails)
         {
             var (low, high) = (double.MaxValue, double.MinValue);
             var log = r.Value.LogBase is not null;
-            foreach (var v in r.Rows.SelectMany(row => row.To.Concat(row.From)))
+            foreach (var v in r.Rows.SelectMany(row => row.To.Concat(row.From)).Concat(r.Rows.SelectMany(row => row.Fits.SelectMany(f => f.Curve().Select(p => (double?)p.Y)))))
             {
                 if (v is { } x && (!log || x > 0))
                 {
@@ -236,17 +296,25 @@ public sealed partial class ChartLayout
                     high = Math.Max(high, x);
                 }
             }
-            r.Scale = Fit(r, r.Value, low, high, r.IsFull, flat ? plot.H : plot.W, vertical: flat);
             var length = flat ? plot.W : plot.H;
-            if (r.Rows.FirstOrDefault()?.Data.Group.Kind == ChartKind.Scatter)
+            if (r.Rows.FirstOrDefault()?.Data.Group.Kind is ChartKind.Scatter or ChartKind.Bubble)
             {
-                var xs = r.Rows.SelectMany(row => row.Data.X.Where((x, i) => x is not null && row.Data.Values[i] is not null)).Select(x => x!.Value).DefaultIfEmpty(double.NaN).ToList();
-                r.Across = Fit(r, r.Along, xs.Min(), xs.Max(), false, length, vertical: !flat);
+                var xs = r.Rows.SelectMany(row => row.Data.X.Where((x, i) => x is not null && row.Data.Values[i] is not null)).Select(x => x!.Value).Concat(r.Rows.SelectMany(row => row.Fits.SelectMany(f => (double[])[f.Range.From, f.Range.To]))).DefaultIfEmpty(double.NaN).ToList();
+                var (left, right) = (xs.Min(), xs.Max());
+                if (r.Rows.Any(row => row.Data.Group.Kind == ChartKind.Bubble))
+                {
+                    // Bubbles stay inside as a whole.
+                    var bubbles = BubblesOf(r, plot);
+                    (left, right) = Around(left, right, length, bubbles.Select(b => (b.X, b.Radius)));
+                    (low, high) = Around(low, high, plot.H, bubbles.Select(b => (b.Y, b.Radius)));
+                }
+                r.Across = Fit(r, r.Along, left, right, false, length, flat ? wide : null);
             }
             else
             {
                 r.Slots = SlotsOf(r, length, flat);
             }
+            r.Scale = Fit(r, r.Value, low, high, r.IsFull, flat ? plot.H : plot.W, flat ? null : wide);
         }
         // An axis of names that is not shown is only a formality of the file: its series stand over the names that are.
         if (rails.Find(r => !r.Along.IsHidden)?.Slots is { } shown)
@@ -258,8 +326,67 @@ public sealed partial class ChartLayout
         }
     }
 
+    /// <summary>The trend lines of all series on these axes, and the places they need beyond the values.</summary>
+    private void FitTrends(Rails r, Rails? shown, double length, bool flat)
+    {
+        r.IsFitted = true;
+        if (!r.Rows.Any(row => row.Data.Series.Trends.Count > 0))
+        {
+            return;
+        }
+        var isNumbers = r.Rows.First().Data.Group.Kind is ChartKind.Scatter or ChartKind.Bubble;
+        // Where the dates are does not depend on the size of the picture.
+        r.Slots = isNumbers ? null : SlotsOf(r, length, flat);
+        if (r.Slots is { } own && shown is { Across: null } && SlotsOf(shown, length, flat) is var theirs && own.Count <= theirs.Count)
+        {
+            r.Slots = theirs;
+        }
+        double before = 0, behind = 0;
+        foreach (var row in r.Rows.Where(row => row.Data.Group.CanHaveTrend))
+        {
+            List<(double, double?)> points = [.. Enumerable.Range(0, Math.Min(row.Data.Values.Count, 100_000)).Where(i => !isNumbers || row.Data.X[i] is not null)
+                .Select(i => (isNumbers ? row.Data.X[i]!.Value : r.Slots!.Places[i] + r.Shift, row.Data.Values[i]))];
+            row.Fits = [.. row.Data.Series.Trends.Select(t => TrendFit.Of(isNumbers ? t : t with { Forward = Math.Min(t.Forward, 1000), Backward = Math.Min(t.Backward, 1000) }, points)).OfType<TrendFit>()];
+            foreach (var f in row.Fits.Where(f => f.Trend.Kind != TrendKind.Average))
+            {
+                (before, behind) = (Math.Max(before, f.Trend.Backward), Math.Max(behind, f.Trend.Forward));
+            }
+        }
+        if (!isNumbers)
+        {
+            // Half of a place is there anyway where the marks stand between the lines.
+            var free = r.Slots!.Between ? 0.5 : 0;
+            r.More = ((int)Math.Ceiling(Math.Max(0, before - free)), (int)Math.Ceiling(Math.Max(0, behind - free)));
+        }
+    }
+
+    /// <summary>The ends an axis needs for bubbles to be seen as a whole.</summary>
+    private static (double Low, double High) Around(double low, double high, double length, IEnumerable<(double At, double Radius)> bubbles)
+    {
+        var all = bubbles.ToList();
+        if (!(high > low) || all.Count == 0)
+        {
+            return (low, high);
+        }
+        var (from, to) = (low, high);
+        for (var pass = 0; pass < 6; pass++)
+        {
+            // The more room beyond the ends, the smaller a unit becomes.
+            var unit = Math.Min((to - from) / Math.Max(length, 1), (high - low) / Math.Max(length, 1) * 3);
+            (from, to) = (Math.Min(low, all.Min(b => b.At - (b.Radius * unit))), Math.Max(high, all.Max(b => b.At + (b.Radius * unit))));
+        }
+        return double.IsFinite(from) && double.IsFinite(to) ? (from, to) : (low, high);
+    }
+
     /// <summary>As many lines as can be labelled readably.</summary>
-    private ValueScale Fit(Rails r, ChartAxis axis, double low, double high, bool full, double length, bool vertical)
+    /// <param name="r">What is drawn on the axis.</param>
+    /// <param name="axis">What the file says of it.</param>
+    /// <param name="low">The lowest value.</param>
+    /// <param name="high">The highest value.</param>
+    /// <param name="full">The values are parts of a whole.</param>
+    /// <param name="length">The length of the axis.</param>
+    /// <param name="wide">On an axis that lies: the width it shares with what stands beside it.</param>
+    private ValueScale Fit(Rails r, ChartAxis axis, double low, double high, bool full, double length, double? wide)
     {
         var (look, _) = Font(axis.Font);
         // Without labels only the lines need room.
@@ -272,8 +399,10 @@ public sealed partial class ChartLayout
                 return scale;
             }
             var ticks = scale.Ticks.ToList();
-            var need = isBare ? 6 * _zoom : vertical ? HeightOf(look) * 1.7 : ticks.Max(t => WidthOf(NumberText(r, axis, t), look)) + (14 * _zoom);
-            if (need * (ticks.Count - 1) <= length)
+            var need = isBare ? 6 * _zoom : wide is null ? HeightOf(look) * 1.7 : ticks.Max(t => WidthOf(NumberText(r, axis, t), look)) + (14 * _zoom);
+            // Excel leaves so much room on an axis that lies, however short its labels are (measured on 2026-12-26: 39 points at 10 points of size, 43.5 at 14).
+            var least = wide is null || axis.LogBase is not null ? 0 : Units(28.5) + (1.075 * look.Size);
+            if (need * (ticks.Count - 1) <= length && least * (ticks.Count - 1) <= wide.GetValueOrDefault())
             {
                 return scale;
             }
@@ -290,7 +419,7 @@ public sealed partial class ChartLayout
     private SlotScale SlotsOf(Rails r, double length, bool flat)
     {
         var count = r.Rows.Select(row => row.To.Length).DefaultIfEmpty(0).Max();
-        var between = r.Value.Between || r.Groups.Any(g => g.Group.Kind is ChartKind.Column or ChartKind.Bar);
+        var between = r.Value.Between || r.Groups.Any(g => g.Group.Kind is ChartKind.Column or ChartKind.Bar or ChartKind.Histogram or ChartKind.Waterfall);
         var first = r.Rows.FirstOrDefault()?.Data;
         var items = first is null ? ChartItems.None : SharedCategories(first);
         var axis = r.Along;
@@ -300,7 +429,7 @@ public sealed partial class ChartLayout
             string Written(double d) => _data.Text(d, axis is { FormatLinked: false, Format: { } own } ? own : items.Format);
             List<double> dates = [.. items.Values.Take(count).Select(v => v.Number)];
             var need = flat ? Math.Max(WidthOf(Written(dates.Min()), look), WidthOf(Written(dates.Max()), look)) + (12 * _zoom) : HeightOf(look) * 1.3;
-            return SlotScale.Dates(dates, axis, between, (int)(length / need) + (between ? 0 : 1), _data.Book.Date1904, Written);
+            return SlotScale.Dates(dates, axis, between, (int)(length / need) + (between ? 0 : 1), _data.Book.Date1904, Written, r.More.Behind, r.More.Before);
         }
         List<string> texts = [.. Enumerable.Range(0, count).Select(i => first is null ? "" : CategoryOf(first, i, axis))];
         List<IReadOnlyList<(int, int, string)>> groups = [];
@@ -329,7 +458,7 @@ public sealed partial class ChartLayout
             }
             groups = [];
         }
-        return SlotScale.Names(count, texts, between, axis.Reversed, groups);
+        return SlotScale.Names(count, texts, between, axis.Reversed, groups, r.More.Before, r.More.Behind);
     }
 
     // ---- The axes at the sides ----
@@ -359,7 +488,8 @@ public sealed partial class ChartLayout
 
         void Add(Rails r, ChartAxis axis, bool vertical, double cross, double low, double high)
         {
-            if (axis.IsHidden)
+            // The newer charts have one axis of names for both axes of numbers.
+            if (axis.IsHidden || rulers.Exists(u => u.Axis == axis))
             {
                 return;
             }
@@ -450,7 +580,7 @@ public sealed partial class ChartLayout
             {
                 lines = wrapped;
             }
-            else if (first is not null && SharedCategories(first) is { Count: > 0 } items && items.Values.All(v => v.IsNumber) || first is not null && SharedCategories(first).Count == 0)
+            else if (first is not null && SharedCategories(first) is { Count: > 0 } items && items.Values.All(v => v.IsNumber) || first is not null && SharedCategories(first).Count == 0 || first is { Steps.Count: > 0, Group.Bins.Sorted: false })
             {
                 // Numbers can be left out without anything being lost: the others tell what is between them.
                 while (every < slots.Labels.Count && Widest() > (slot * every) - (6 * _zoom))

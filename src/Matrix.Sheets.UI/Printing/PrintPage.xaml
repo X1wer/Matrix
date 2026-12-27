@@ -11,6 +11,13 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/Matrix.Sheets.UI;component/Panels/PanelTemplates.xaml" />
       </ResourceDictionary.MergedDictionaries>
+      <!-- Written at a pause in the typing, so that the page beside it shows it. -->
+      <DataTemplate x:Key="EndField">
+        <StackPanel Margin="0,4,0,0">
+          <TextBlock Style="{StaticResource Subtle}" Text="{Binding Label}" Margin="2,2,0,2" />
+          <TextBox Style="{StaticResource PanelField}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=700}" AcceptsReturn="False" MaxLength="300" GotKeyboardFocus="OnField" GotFocus="OnField" AutomationProperties.Name="{Binding Label}" />
+        </StackPanel>
+      </DataTemplate>
     </ResourceDictionary>
   </UserControl.Resources>
   <ScrollViewer x:Name="All" Focusable="False" VerticalScrollBarVisibility="Disabled">
@@ -23,12 +30,27 @@
           <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE749;" Size="{DynamicResource MxBigIconSize}" /><TextBlock Text="{l:T Print_Go}" FontSize="22" Margin="14,0,0,0" VerticalAlignment="Center" /></StackPanel>
         </Button>
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Print_GoHint}" Margin="2,6,0,0" />
+        <Button x:Name="PdfButton" Style="{StaticResource PanelButton}" Command="{Binding PdfCommand}" MinHeight="58" Margin="0,12,0,0">
+          <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xEA90;" /><TextBlock Text="{l:T Pdf_Go}" FontSize="20" Margin="14,0,0,0" VerticalAlignment="Center" /></StackPanel>
+        </Button>
         <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding HasMissing, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Print_Missing}" TextWrapping="Wrap" FontSize="17" /></Border>
 
-        <StackPanel Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
-          <TextBlock Style="{StaticResource Label}" Text="{l:T Print_What}" FontWeight="Bold" />
-          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding OnlySelection, Converter={StaticResource EqualsConv}, ConverterParameter=False, Mode=OneWay}" Content="{Binding WholeText}" />
-          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding OnlySelection}" Content="{Binding SelectionText}" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Print_What}" FontWeight="Bold" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding What, Converter={StaticResource EqualsConv}, ConverterParameter=Sheet}" Content="{Binding WholeText}" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding What, Converter={StaticResource EqualsConv}, ConverterParameter=Selection}" Content="{Binding SelectionText}" Visibility="{Binding CanSelect, Converter={StaticResource VisibleWhen}}" />
+        <StackPanel Visibility="{Binding HasSheets, Converter={StaticResource VisibleWhen}}">
+          <RadioButton x:Name="WholeBook" Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding What, Converter={StaticResource EqualsConv}, ConverterParameter=Book}" Content="{Binding BookText}" />
+          <StackPanel Margin="36,2,0,4" Visibility="{Binding IsBook, Converter={StaticResource VisibleWhen}}">
+            <ItemsControl ItemsSource="{Binding Sheets}" Focusable="False">
+              <ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource Check}" IsChecked="{Binding IsChosen}" Content="{Binding Name}" /></DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Background="{DynamicResource MxCardBrush}" CornerRadius="8" Padding="12,4,12,8" Margin="0,8,0,0">
+              <StackPanel>
+                <CheckBox Style="{StaticResource Check}" IsChecked="{Binding ForAll}" Content="{l:T Print_ForAll}" />
+                <TextBlock Style="{StaticResource Subtle}" Text="{l:T Print_ForAllHint}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
         </StackPanel>
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Paper}" FontWeight="Bold" />
@@ -43,6 +65,18 @@
           <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Normal}" Content="{l:T Fit_Normal}" />
           <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Width}" Content="{l:T Fit_Width}" />
           <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Page}" Content="{l:T Fit_Page}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Pages}" Content="{l:T Fit_Pages}" />
+          <StackPanel Margin="36,4,0,4" Visibility="{Binding IsPages, Converter={StaticResource VisibleWhen}}">
+            <WrapPanel>
+              <TextBox Style="{StaticResource PanelField}" Width="80" Text="{Binding WideText, UpdateSourceTrigger=LostFocus}" x:Name="WideBox" AutomationProperties.Name="{l:T Fit_Wide}" />
+              <TextBlock Text="{l:T Fit_Wide}" FontSize="17" VerticalAlignment="Center" Margin="8,0,16,0" />
+            </WrapPanel>
+            <WrapPanel Margin="0,6,0,0">
+              <TextBox Style="{StaticResource PanelField}" Width="80" Text="{Binding TallText, UpdateSourceTrigger=LostFocus}" x:Name="TallBox" AutomationProperties.Name="{l:T Fit_Tall}" />
+              <TextBlock Text="{l:T Fit_Tall}" FontSize="17" VerticalAlignment="Center" Margin="8,0,0,0" />
+            </WrapPanel>
+            <TextBlock Style="{StaticResource Subtle}" Text="{l:T Fit_PagesHint}" Margin="0,4,0,0" />
+          </StackPanel>
           <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="Fit" IsChecked="{Binding Fit, Converter={StaticResource EqualsConv}, ConverterParameter=Custom}" Content="{l:T Fit_Custom}" />
           <DockPanel Margin="36,4,0,0" Visibility="{Binding IsCustom, Converter={StaticResource VisibleWhen}}">
             <TextBlock DockPanel.Dock="Right" Text="%" FontSize="19" VerticalAlignment="Center" Margin="8,0,0,0" />
@@ -58,9 +92,46 @@
         <CheckBox Style="{StaticResource Check}" IsChecked="{Binding SheetTitle}" Content="{l:T Print_SheetTitle}" />
         <StackPanel Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}">
           <CheckBox Style="{StaticResource Check}" IsChecked="{Binding RepeatTop}" Content="{Binding RepeatText}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding RepeatLeft}" Content="{Binding RepeatLeftText}" />
           <CheckBox Style="{StaticResource Check}" IsChecked="{Binding GridLines}" Content="{l:T Print_GridLines}" />
           <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Headings}" Content="{l:T Print_Headings}" />
           <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Center}" Content="{l:T Print_Center}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Plain}" Content="{l:T Print_Plain}" />
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding HasNotes, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Print_Notes}" FontWeight="Bold" />
+          <ComboBox x:Name="NotesBox" Style="{StaticResource PanelChoice}" ItemsSource="{Binding NoteChoices}" SelectedItem="{Binding Notes}" AutomationProperties.Name="{l:T Print_Notes}" />
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding HasBreaks, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Print_BreaksTitle}" FontWeight="Bold" />
+          <TextBlock Style="{StaticResource Subtle}" Text="{Binding BreaksText}" Margin="2,0,0,0" />
+          <Button Style="{StaticResource PanelButton}" Command="{Binding ClearBreaksCommand}" Content="{l:T Break_Clear}" />
+        </StackPanel>
+
+        <ToggleButton x:Name="EndsButton" Style="{StaticResource OpenButton}" IsChecked="{Binding IsEndsOpen}" Margin="0,20,0,0"><TextBlock Text="{l:T Ends_Own}" FontSize="17" TextWrapping="Wrap" /></ToggleButton>
+        <StackPanel x:Name="EndsArea" Visibility="{Binding IsEndsOpen, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Subtle}" Text="{Binding EndsHint}" Margin="2,8,0,0" />
+          <ItemsControl x:Name="Pieces" ItemsSource="{Binding EndsPieces}" Focusable="False" Margin="0,4,0,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate><Button Style="{StaticResource SecondaryButton}" Click="OnPiece" MinHeight="44" Margin="0,6,8,0"><TextBlock Text="{Binding Text}" FontSize="17" /></Button></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding HasEndsWrong, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding EndsWrong}" TextWrapping="Wrap" FontSize="17" s:Live.Setting="Assertive" /></Border>
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Ends_Header}" FontWeight="Bold" />
+          <ItemsControl ItemsSource="{Binding HeaderEnds}" ItemTemplate="{DynamicResource EndField}" Focusable="False" />
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Ends_Footer}" FontWeight="Bold" />
+          <ItemsControl ItemsSource="{Binding FooterEnds}" ItemTemplate="{DynamicResource EndField}" Focusable="False" />
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Ends_Size}" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding EndsSizes}" SelectedItem="{Binding EndsSize}" AutomationProperties.Name="{l:T Ends_Size}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding EndsBold}" Content="{l:T Ends_Bold}" />
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding FirstBare}" Content="{l:T Ends_FirstBare}" />
+          <StackPanel Visibility="{Binding HasOtherEnds, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource Subtle}" Text="{l:T Ends_Others}" Margin="2,10,0,0" />
+            <Button Style="{StaticResource PanelButton}" Command="{Binding SameEndsCommand}" Content="{l:T Ends_Same}" />
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
@@ -73,7 +144,7 @@
           <TextBlock Text="{Binding ScaleShown}" FontSize="17" VerticalAlignment="Center" Margin="18,0,0,0" Visibility="{Binding IsWorksheet, Converter={StaticResource VisibleWhen}}" />
         </WrapPanel>
         <Grid>
-          <TextBlock Style="{StaticResource Body}" Text="{l:T Print_Empty}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <TextBlock Style="{StaticResource Body}" Text="{Binding EmptyText}" FontSize="20" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
           <Border HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="1"><pr:PagePreview Page="{Binding Preview}" /></Border>
         </Grid>
       </DockPanel>

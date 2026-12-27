@@ -468,7 +468,7 @@ public static partial class FunctionTable
                 case "contents" or "tartalom": return Filled(e.At(sheet, row, col));
                 case "type" or "típus": return e.At(sheet, row, col).Kind switch { ValueKind.Empty => "b", ValueKind.Text => "l", _ => "v" };
                 case "protect" or "védett": return e.Book.Styles[sheet.StyleAt(row, col)].Locked ? 1.0 : 0.0;
-                case "width" or "széles": return Math.Round(sheet.ColumnAt(col)?.Width ?? sheet.DefaultColWidth);
+                case "width" or "széles": return Math.Max(0, Math.Round((((sheet.ColumnAt(col)?.Width ?? sheet.DefaultColWidth) * 7) - 5) / 7));
                 default: return ErrorCode.Value;
             }
         }, isVolatile: true);

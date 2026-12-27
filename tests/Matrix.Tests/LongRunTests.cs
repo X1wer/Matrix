@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Diagnostics;
 using System.Globalization;
+using System.Xml.Linq;
+using Matrix.Common.Editing;
 using Matrix.Common.Forms;
 using Matrix.Common.Ooxml;
 using Matrix.Sheets.Charts;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Forms;
+using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Pivots;
+using Matrix.Sheets.Shapes;
 using Matrix.Sheets.Slicers;
 using Matrix.Sheets.Templates;
 using Matrix.Sheets.Vba.Run;
@@ -124,19 +128,31 @@ public class LongRunTests(ITestOutputHelper output)
 
     // ---- What a workbook says ----
 
+    private static string State(Workbook book) => Calc.State(book) + "\n" + string.Join(";", book.Sheets.SelectMany(s => s.Cells.In(Area.Whole).Where(x => x.Cell.Extra?.Rich is not null).Select(x => $"{s.Name}!{A1.Cell(x.Row, x.Col)} {x.Cell.Extra!.Rich}")))
+        + "\n" + book.Lock + "\n" + string.Join(";", book.Styles.CellStylesXml?.Elements().AsEnumerable() ?? []);
+
     /// <summary>What has to be the same after saving and opening: everything that is seen, and what the program keeps for itself. Not the numbers of parts and styles.</summary>
     private static List<string> Content(Workbook book)
     {
         var all = new List<string>();
+        var styles = new Editor(book);
+        all.Add($"structure {book.IsStructureLocked}");
+        all.AddRange(styles.CellStyles.Where(s => s.IsOwn).Select(s => $"named {s.Name} {s.Look}"));
         foreach (var s in book.Sheets)
         {
             var name = s.Name + ": ";
             all.Add($"{name}{s.State} {s.IsWorksheet} {s.FrozenRows}/{s.FrozenCols} {s.ShowGridLines} {s.FilterArea}");
             all.AddRange(s.Cells.In(Area.Whole).Where(x => !x.Cell.IsBlank || x.Cell.Style > 0).Select(x => $"{name}{A1.Cell(x.Row, x.Col)} ={x.Cell.Formula?.FileText(x.Row, x.Col)} {Shown(x.Cell.Value)} {book.Styles[x.Cell.Style]}"));
+            all.AddRange(s.Cells.In(Area.Whole).Where(x => x.Cell.Extra?.Rich is not null).Select(x => $"{name}{A1.Cell(x.Row, x.Col)} letters {string.Join(" ", RichText.Of(book.Styles, x.Cell)?.Parts(book.Styles[x.Cell.Style]).Select(p => $"{p.Start}+{p.Length} {p.Look}") ?? [])}"));
+            all.AddRange(s.Cells.In(Area.Whole).Where(x => x.Cell.Style > 0).Select(x => $"{name}{A1.Cell(x.Row, x.Col)} style {styles.StyleNameOf(x.Cell.Style)} box {s.BoxAt(x.Row, x.Col)}"));
+            all.Add($"{name}{s.IsProtected} {s.Lock.May}");
             all.AddRange(s.Merges.Select(m => name + "merged " + A1.Range(m)).Order());
+            all.Add($"{name}{PageSettings.Of(s)} breaks {string.Join(',', PageBreaks.Of(s).Rows)}|{string.Join(',', PageBreaks.Of(s).Cols)}");
             all.AddRange(s.Notes.All.Select(n => $"{name}note {n.At} {n.Text}").Order());
             all.AddRange(s.Links.All.Select(l => $"{name}link {A1.Range(l.Area)} {l.Target}").Order());
-            all.AddRange(Drawing.Of(s).Select(d => $"{name}drawing {d.Kind} {d.Name} {d.From} {d.To} {d.Macro} {(d.Kind == DrawingKind.Chart ? Chart.Of(s, d) is not null : null)}"));
+            all.AddRange(Drawing.Of(s).Select(d => $"{name}drawing {d.Kind} {d.Name} {d.From} {d.To} {d.Macro} {(d.Kind == DrawingKind.Chart ? Told(s, d) : null)}"));
+            all.AddRange(ShapePicture.Of(s, Drawing.Of(s)).OrderBy(p => p.Key).Select(p => $"{name}shape {p.Key} {string.Join(' ', p.Value.In(new ShapeBox(0, 0, 200, 100)).Select(x => $"{x.Part.Preset} {x.Box} {x.Turn} {x.FlipX}{x.FlipY} {x.Part.Fill} {x.Part.Line} {x.Part.Text?.Plain.ReplaceLineEndings("/")} {x.Part.FormIn(200, 100)!.Ways.Count}"))}"));
+            all.AddRange(s.Sparks.All.Select(x => $"{name}spark {x.At} {x.Source} {x.Group.Kind} {x.Group.High} {x.Group.Min}").Order());
             all.AddRange(s.Cells.Rows().Where(r => r.Data.Props.Height is not null || r.Data.Props.Hidden || r.Data.Props.Outline > 0).Select(r => $"{name}row {r.Row + 1} {r.Data.Props.Height} {r.Data.Props.Hidden} {r.Data.Props.Outline}"));
             all.AddRange(s.Columns.Where(c => c.Hidden || c.Outline > 0 || Math.Abs((c.Width ?? s.DefaultColWidth) - s.DefaultColWidth) > 0.001).SelectMany(c => Enumerable.Range(c.First, Math.Min(c.Last - c.First + 1, 60)).Select(i => $"{name}column {i} {c.Width ?? s.DefaultColWidth:0.###} {c.Hidden} {c.Outline}")));
             all.AddRange(s.Rules.All.Select(r => $"{name}rule {r.Kind} {string.Join(' ', r.Areas.Select(A1.Range))}"));
@@ -152,6 +168,19 @@ public class LongRunTests(ITestOutputHelper output)
         all.AddRange(book.Relations.Rules.Select(r => $"rule {r.Table.Name}.{r.Column} {r.Rule.IsRequired} {r.Rule.IsUnique}"));
         all.AddRange(book.Recordings.Select(r => $"recording {r.Id} {r.Name} {r.Digest}"));
         return all;
+    }
+
+    /// <summary>A chart in one line: its kinds, its numbers, its lines, and that it can be laid out.</summary>
+    private static string Told(Sheet s, Drawing d)
+    {
+        if (Chart.Of(s, d) is not { } chart)
+        {
+            return "?";
+        }
+        var data = ChartData.Of(chart, s);
+        var picture = ChartLayout.Of(chart, data, 500, 300, 1, (text, look) => (text.Length * look.Size * 0.5, look.Size * 1.25));
+        Assert.All(picture.Shapes.OfType<LineShape>().SelectMany(l => l.Points), p => Assert.True(double.IsFinite(p.X) && double.IsFinite(p.Y)));
+        return $"{string.Join('+', chart.Groups.Select(g => $"{g.Kind}{g.Stacking}{string.Join(',', g.Series.SelectMany(x => x.Trends).Select(t => t.Kind))}{g.Bins}"))} {data.Title.ReplaceLineEndings("/")} {string.Join('|', data.Series.Select(x => string.Join(';', x.Values.Take(8).Select(v => v?.ToString("G9", CultureInfo.InvariantCulture)))))} {picture.Hits.Count}";
     }
 
     /// <summary>The newer errors have no name in the file; as a value (not a result) they become #VALUE!, as in Excel's own files.</summary>
@@ -202,6 +231,15 @@ public class LongRunTests(ITestOutputHelper output)
             if (Book.Tables.Count > 0)
             {
                 act(Any(Book.Tables));
+            }
+        }
+
+        /// <summary>Something done to one of the charts, if there is any.</summary>
+        private void Charted(Sheet s, Action<Drawing, Chart> act)
+        {
+            if (Drawing.Of(s).Select(d => (Drawing: d, Chart: Chart.Of(s, d))).Where(d => d.Chart is not null).ToList() is { Count: > 0 } all && Any(all) is var one)
+            {
+                act(one.Drawing, one.Chart!);
             }
         }
 
@@ -256,7 +294,51 @@ public class LongRunTests(ITestOutputHelper output)
 
         private string NewName(string name) => name + random.Next(1000);
 
+        private IEnumerable<DefinedName> Names() => Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden);
+
+        /// <summary>Where numbers come from, and formulas step by step: at the end of the steps there has to stand what the cell shows, and nothing may have changed.</summary>
+        private void LooksInto(Sheet s)
+        {
+            var before = State(Book);
+            var all = s.Cells.In(s.UsedArea).Where(x => x.Cell.Formula is { Tree: not null }).Take(300).Select(x => (x.Row, x.Col)).ToList();
+            for (var i = 0; i < 5 && all.Count > 0; i++)
+            {
+                var (row, col) = Any(all);
+                Ed.SourcesOf(s, row, col, out _);
+                Ed.UsersOf(s, row, col, 20);
+                Ed.InputsOf(s, row, col, 20);
+                Ed.OriginOfError(s, row, col);
+                if (Ed.IsHiddenAt(s, row, col))
+                {
+                    Assert.Throws<EditRefusedException>(() => Ed.StepsOf(s, row, col));
+                    continue;
+                }
+                var steps = Ed.StepsOf(s, row, col).All();
+                // That there is no room for a result, or that it comes from itself, is no matter of the formula alone.
+                if (s.ValueAt(row, col) is not { IsError: true, Error: ErrorCode.Spill or ErrorCode.Circular } && s.Cells.Get(row, col)!.Formula is { CanCalculate: true, Volatile: false } && !steps.Steps.Any(x => x.Note == StepNote.Unknown))
+                {
+                    Assert.True(Shown(s.ValueAt(row, col)) == Shown(steps.Result), $"{s.Name}!{A1.Cell(row, col)} {steps.Formula}: {Shown(s.ValueAt(row, col))} step by step {Shown(steps.Result)}");
+                }
+            }
+            Ed.UsesOfNames();
+            Same([before], [State(Book)], "looking changes nothing");
+        }
+
         /// <summary>Does one thing; what it is comes back at once, so that it can be told when it fails.</summary>
+        private void Shaped(Sheet s, Action<Drawing> act)
+        {
+            if (Drawing.Of(s).Where(d => d is { Kind: DrawingKind.Shape, Button: null }).ToList() is { Count: > 0 } all)
+            {
+                act(Any(all));
+            }
+        }
+
+        private ShapeDress AnyLook() => new()
+        {
+            Fill = Rarely(2) ? random.Next(-1, 0x1000000) : null, Clear = Rarely(4) ? random.NextDouble() : null, Line = Rarely(3) ? random.Next(-1, 0x1000000) : null, Width = Rarely(3) ? random.Next(20) / 2.0 : null, Dash = Rarely(4) ? Any(["solid", "dash", "sysDot"]) : null, Begin = Rarely(4) ? Any(["none", "oval"]) : null,
+            End = Rarely(4) ? Any(["triangle", "arrow"]) : null, TextColor = Rarely(4) ? random.Next(0x1000000) : null, TextSize = Rarely(3) ? 6 + random.Next(30) : null, Font = Rarely(5) ? "Arial" : null, Bold = Rarely(3) ? Rarely(2) : null, Side = Rarely(4) ? Any(Enum.GetValues<TextSide>()) : null, Anchor = Rarely(4) ? VAlign.Bottom : null,
+        };
+
         public (string What, Action Act) Next()
         {
             var s = AnySheet();
@@ -264,8 +346,108 @@ public class LongRunTests(ITestOutputHelper output)
             var to = AnySheet();
             var at = $" at {s.Name}!{A1.Range(a)}";
             (string, Action) Do(string what, Action act) => (what + at, act);
-            return random.Next(76) switch
+            // Of a sheet that stays protected there would soon be nothing left to try.
+            var shut = Book.Sheets.Where(x => x.IsProtected).ToList();
+            return random.Next(150) switch
             {
+                143 or 144 => Do("fill by example", () => Book.History.Run("undo.fill", () =>
+                {
+                    // Names beside each other, and one example: what there is in the cells otherwise has no rule.
+                    var (row, col) = (Math.Min(b.Row1, A1.MaxRows - 6), Math.Min(b.Col1, A1.MaxCols - 2));
+                    for (var i = 0; i < 6; i++)
+                    {
+                        Ed.SetInput(s, row + i, col, Any(["Kovács János", "Nagy Éva", "Tóth Anna Mária", "Kis Pál"]));
+                    }
+                    Ed.SetInput(s, row, col, "Kovács János");
+                    Ed.SetInput(s, row, col + 1, "Kovács");
+                    Ed.FillByExample(s, new CellPos(row, col + 1));
+                })),
+                145 or 146 => Do("spelling", () => Book.History.Run("undo.spelling", () =>
+                {
+                    var walk = new SpellWalk(Ed, s, Rarely(2) ? [a] : null, t => t.Length > 2 ? [(random.Next(t.Length - 1), 1 + random.Next(2))] : [], _ => Rarely(3));
+                    for (var i = 0; i < 4 && walk.Next() is not null; i++)
+                    {
+                        switch (random.Next(4))
+                        {
+                            case 0: walk.Fix(Any(["jó", "", "5", "=A1", "2026.12.26"])); break;
+                            case 1: walk.FixAll(Any(["szó", "="])); break;
+                            case 2: walk.Skip(); break;
+                            default: walk.SkipAll(); break;
+                        }
+                    }
+                })),
+                131 or 132 => Do("shape", () => Ed.AddShape(s, Any([.. ShapeGeometry.Names.Where(ShapeKinds.CanMake), ShapeKinds.TextBox]), Place(b.Row1, b.Col1), Any(_texts), AnyLook(), Rarely(4), Rarely(4))),
+                133 or 134 or 135 => Do("dress a shape", () => Shaped(s, d => Ed.DressShape(s, d, AnyLook()))),
+                136 => Do("words of a shape", () => Shaped(s, d => Ed.SetShapeText(s, d, Any(_texts) + (Rarely(3) ? "\nmásodik sor" : "")))),
+                137 => Do("turn", () => Shaped(s, d => Ed.TurnDrawing(s, d, 15 * random.Next(24), Rarely(3), Rarely(3), Place(b.Row1, b.Col1)))),
+                138 => Do("order", () => Drawn(s, d => Ed.OrderDrawing(s, d, Any(Enum.GetValues<LayerMove>())))),
+                139 => Do("another shape", () => Shaped(s, d => Ed.SetShapeKind(s, d, Any([.. ShapeGeometry.Names.Where(ShapeKinds.CanMake)])))),
+                147 or 148 => Do($"move whole columns to {to.Name}!{A1.Col(b.Col1)}", () => Ed.Paste(Ed.Cut(s, new Area(0, a.Col1, A1.MaxRows - 1, a.Col1 + (a.Col2 - a.Col1) % 3)), to, new Area(0, b.Col1, A1.MaxRows - 1, b.Col1))),
+                149 => Do($"move whole rows to {to.Name}!{b.Row1 + 1}", () => Ed.Paste(Ed.Cut(s, new Area(a.Row1, 0, a.Row1 + (a.Row2 - a.Row1) % 3, A1.MaxCols - 1)), to, new Area(b.Row1, 0, b.Row1, A1.MaxCols - 1))),
+                140 or 141 => Do("paste a shape", () => Shaped(s, d => Ed.PasteShape(Ed.CopyShape(s, d, Rarely(3)), AnySheet(), Place(b.Row1, b.Col1)))),
+                102 or 103 or 104 => Do("letters", () =>
+                {
+                    var words = s.Cells.In(s.UsedArea).Where(x => x.Cell is { Formula: null, Constant.IsText: true }).Take(400).ToList();
+                    var (row, col, cell) = words.Count > 0 ? Any(words) : (a.Row1, a.Col1, new Cell("szöveg", null, 0));
+                    var length = Math.Max(1, cell.Constant.Text.Length);
+                    Ed.SetLetters(s, row, col, random.Next(length), 1 + random.Next(length), Any<StyleChange>([new() { Bold = Rarely(2) }, new() { Italic = true, Color = random.Next(0x1000000) }, new() { Raise = Any(Enum.GetValues<Raise>()) }, new() { FontSize = 8 + random.Next(20) }, new() { Underline = Underline.Single, Strike = Rarely(2) }]));
+                }),
+                105 or 106 => Do("typed into letters", () =>
+                {
+                    var words = s.Cells.In(s.UsedArea).Where(x => x.Cell.Extra?.Rich is not null).Take(400).ToList();
+                    var (row, col, cell) = words.Count > 0 ? Any(words) : (a.Row1, a.Col1, new Cell("szöveg", null, 0));
+                    var text = cell.Constant.Text;
+                    var (from, gone) = (random.Next(text.Length), random.Next(3));
+                    Ed.SetInput(s, row, col, text[..from] + Any(["", "új", " ", "x"]) + text[Math.Min(text.Length, from + gone)..]);
+                }),
+                107 or 108 or 109 => Do("named style", () => Ed.ApplyStyle(s, [a], Any(Ed.CellStyles))),
+                110 => Do("keep a style", () => Ed.KeepStyle(Rarely(2) && Ed.CellStyles.FirstOrDefault(x => x.IsOwn) is { } own ? own.Name : NewName("Stílus "), s, a.Row1, a.Col1, Rarely(2))),
+                111 when Rarely(2) => Do("delete a style", () => Ed.DeleteStyle(Ed.CellStyles.FirstOrDefault(x => x.IsOwn)?.Name ?? "Normál", s)),
+                112 or 113 => Do("boxes", () => Ed.SetBoxes(s, [a], !Rarely(4))),
+                114 or 115 => Do("tick", () => Ed.Tick(s, [a, b], Rarely(2))),
+                116 => Do("lock", () => Ed.SetStyle(s, [a], new StyleChange { Locked = Rarely(2), HidesFormula = Rarely(3) ? true : null })),
+                117 when shut.Count < 2 => Do("protect", () => Ed.Protect(s, (Permissions)random.Next((int)Permissions.All + 1))),
+                118 when Rarely(3) && !Book.IsStructureLocked => Do("protect the sheets", () => Ed.ProtectBook()),
+                118 or 119 when Book.IsStructureLocked => Do("open the sheets", () => Ed.UnprotectBook()),
+                >= 117 and <= 121 when shut.Count > 0 => Do("unprotect", () => Ed.Unprotect(Any(shut))),
+                87 or 88 => Do("chart form", () => Charted(s, (d, c) => Ed.SetChartForm(s, d, Any(ChartForm.Offered)))),
+                89 => Do("chart series", () => Charted(s, (d, c) => Ed.SetChartSeries(s, d, Any(c.Groups.SelectMany(g => g.Series).ToList()).Index, Any([ChartKind.Column, ChartKind.Line, ChartKind.Area]), Rarely(2)))),
+                90 or 91 => Do("trend", () => Charted(s, (d, c) => Ed.SetChartTrend(s, d, Any(c.Groups.SelectMany(g => g.Series).ToList()).Index, Rarely(5) ? null : new ChartTrend(Any(Enum.GetValues<TrendKind>())) { Order = 2 + random.Next(5), Period = 2 + random.Next(4), Forward = random.Next(3), Backward = random.Next(2), ShowsEquation = Rarely(2), ShowsFit = Rarely(2), Intercept = Rarely(4) ? 5 : null }))),
+                92 => Do("steps of a chart", () => Charted(s, (d, c) => Ed.SetChartBins(s, d, new ChartBins(Rarely(2) ? 10 * (1 + random.Next(300)) : null, Rarely(2) ? 1 + random.Next(9) : null, Rarely(3) ? 500 : null, Rarely(3) ? 9000 : null)))),
+                93 => Do("sums of a chart", () => Charted(s, (d, c) => Ed.SetChartTotals(s, d, Enumerable.Range(0, 4).Select(_ => random.Next(12)).ToHashSet()))),
+                94 or 95 when Rarely(2) => Do("paste chart", () => Charted(s, (d, c) => Ed.PasteChart(Ed.CopyChart(s, d, Rarely(2)), AnySheet(), Place(b.Row1, b.Col1)))),
+                94 when Rarely(2) => Do("any chart", () => Ed.AddChart(s, Any(ChartForm.Offered), Ed.ChartSourceFor(s, [Rarely(2) ? AnyList(s).Area : a]), Rarely(2) ? null : "Bármi", Place(a.Row1, a.Col1 + 3))),
+                95 or 96 => Do("words of a chart", () => Charted(s, (d, c) =>
+                {
+                    switch (random.Next(4))
+                    {
+                        case 0: Ed.SetChartTitle(s, d, Any(_texts)); break;
+                        case 1: Ed.SetChartLabels(s, d, Rarely(2)); break;
+                        case 2: Ed.SetChartLegend(s, d, Any([null, Side.Bottom, (Side?)Side.Right])); break;
+                        default: Ed.SetChartColor(s, d, Any(c.Groups.SelectMany(g => g.Series).ToList()).Index, Any([null, 0, -1, (int?)-2]), Rarely(3) ? null : new Rgb(random.Next(0x1000000))); break;
+                    }
+                })),
+                97 or 98 => Do("sparklines", () =>
+                {
+                    var source = Ed.SparkSourceFor(s, a);
+                    var byRow = Rarely(2);
+                    Ed.AddSparks(s, s, source, Ed.SparkPlaceFor(s, source, byRow), new SparkLook(Any(Enum.GetValues<SparkKind>())) { High = Rarely(2), Negative = Rarely(3), SameScale = Rarely(3) });
+                }),
+                99 => Do("look of sparklines", () => Ed.ChangeSparks(s, [s.Sparks.All.FirstOrDefault() is { } x ? Area.Of(x.At.Row, x.At.Col) : a], new SparkLook(Any(Enum.GetValues<SparkKind>())) { Low = Rarely(2), Ends = Rarely(2) })),
+                100 => Do("no sparklines", () => Ed.DeleteSparks(s, [a])),
+                79 => Do("sort in another way", () =>
+                {
+                    var list = AnyList(s).Area;
+                    var colors = Ed.FilterContentOf(s, list, new XElement("none"), Math.Min(1, list.Cols - 1)).Colors;
+                    Ed.Sort(s, list, [colors.Count > 0 && Rarely(2) ? new SortKey(Math.Min(1, list.Cols - 1), Rarely(2)) { On = Any([.. colors]) is { OfText: true } ? SortOn.Text : SortOn.Fill, Color = Any([.. colors]).Color } : new SortKey(random.Next(3), Rarely(2)) { Order = ["Ruha", "5", "Rezsi"], MatchCase = Rarely(2) }], true);
+                }),
+                80 => Do("sort columns", () => Ed.Sort(s, a, [new SortKey(random.Next(a.Rows), Rarely(2))], Rarely(3), true)),
+                81 or 82 when s.FilterArea is { } f => Do("filter in another way", () => Ed.SetFilter(s, f, null, random.Next(f.Cols), Any<FilterChoice>([
+                    new() { Top = new TopChoice(1 + random.Next(5), Rarely(2), Rarely(2)) }, new() { Period = Any([FilterChoice.AboveAverage, "thisYear", "Q1", "lastMonth"]) }, new() { Color = new ColorChoice(Rarely(2) ? null : new Rgb(random.Next(0x1000000)), Rarely(2)) },
+                    new() { Values = ["Rezsi"], Days = [new DayPart(2026, 1 + random.Next(12)), new DayPart(2025)], Blanks = Rarely(2) }, new() { Rules = [new FilterRule("notEqual", "Rezsi"), new FilterRule("lessThan", "5000")] }]))),
+                83 => Do("filter again", () => Ed.Refilter(s)),
+                84 or 85 => Do($"paste in another way to {to.Name}!{A1.Range(b)}", () => Ed.Paste(Ed.Copy(s, a), to, b, new PasteHow(Any(Enum.GetValues<PasteWhat>())) { Sum = Rarely(2) ? Any(Enum.GetValues<PasteSum>()) : PasteSum.None, SkipBlanks = Rarely(3), Turned = Rarely(4), Linked = Rarely(5) })),
+                86 => Do("fill in another way", () => Ed.Fill(s, a, Rarely(3) ? a with { Col2 = a.Col2 + 3 } : a with { Row2 = a.Row2 + 5 }, Any(Enum.GetValues<FillHow>()))),
                 0 => Do("insert rows", () => Ed.InsertRows(s, a.Row1, a.Rows)),
                 1 => Do("delete rows", () => Ed.DeleteRows(s, a.Row1, a.Rows)),
                 2 => Do("insert columns", () => Ed.InsertCols(s, a.Col1, 1)),
@@ -357,6 +539,37 @@ public class LongRunTests(ITestOutputHelper output)
                 70 => Do("slicer look", () => Sliced(w => Ed.SetSlicerLook(w, new SlicerLook { Caption = Any(_texts), Columns = random.Next(1, 4), IsFalling = Rarely(2), HidesEmpties = Rarely(2), Level = Any([TimeLevel.Days, TimeLevel.Quarters]) }))),
                 71 => Do("connect slicer", () => Sliced(w => Ed.ConnectSlicer(w, [.. Ed.SliceTables(w.Cache).Where(t => t.IsOn || Rarely(2)).Select(t => t.Table)]))),
                 72 when Rarely(4) => Do("delete slicer", () => Sliced(Ed.DeleteSlicer)),
+                73 => Do("page", () => Ed.SetPage(s, (PageSettings.Of(s) with
+                {
+                    Landscape = Rarely(2), FitWidth = Rarely(2), Wide = random.Next(1, 4), FitHeight = Rarely(3), Header = Any(["", "&C&P / &N", "&L&A&RKis && Nagy"]), OtherFirst = Rarely(3), FirstHeader = Any(["", "&LCím"]),
+                    TitleRows = Rarely(2) ? (a.Row1, a.Row2) : null, TitleCols = Rarely(2) ? (a.Col1, a.Col2) : null, Notes = Any([NotesOnPaper.None, NotesOnPaper.AtEnd]),
+                }).Print([.. new[] { a, b, a with { Row1 = a.Row1 + 9, Row2 = a.Row2 + 9 } }.Take(random.Next(4))]))),
+                74 or 75 => Do("page break", () => Ed.BreakPage(s, a, Rarely(2), !Rarely(3))),
+                76 when Rarely(4) => Do("no page breaks", () => Ed.ClearBreaks(s)),
+                122 => Do("name", () => Ed.SetName(null, NewName("Név_"), Any(["27%", "=" + A1.Range(a), "=SZUM(D2:D31)*2", "szöveg", "=D2+1", "=HA(A1>1;1;2)"]), s, a.TopLeft, Rarely(3) ? s : null, Rarely(2) ? "Mire való" : null)),
+                123 or 124 when Names().ToList() is { Count: > 0 } names => Do("change name", () =>
+                {
+                    var name = Any(names);
+                    Ed.SetName(name, Rarely(2) ? NewName("Más_") : name.Name, Rarely(2) ? null : Any(["5%", "=" + A1.Range(b), "=" + Any(names).Name + "+1"]), s, a.TopLeft, null, Rarely(3) ? "" : null);
+                }),
+                125 when Names().ToList() is { Count: > 6 } names => Do("delete name", () => Ed.DeleteName(Any(names), s)),
+                126 when Names().ToList() is { Count: > 0 } names => Do("use name", () => Ed.SetInput(s, a.Row1, a.Col1, "=" + Any(names).Name)),
+                127 or 128 => Do("goal", () =>
+                {
+                    var results = s.Cells.In(s.UsedArea).Where(x => x.Cell.Formula is not null).Take(200).Select(x => new CellPos(x.Row, x.Col)).ToList();
+                    var target = results.Count > 0 ? Any(results) : a.TopLeft;
+                    var inputs = Ed.InputsOf(s, target.Row, target.Col, 20);
+                    var (on, row, col) = inputs.Count > 0 ? Any(inputs) : (s, b.Row1, b.Col1);
+                    // Whatever is looked for, the search itself changes nothing.
+                    var before = State(Book);
+                    var search = Ed.SeekGoal(s, target, random.Next(-1000, 20000), on, new CellPos(row, col)).Run();
+                    Same([before], [State(Book)], "a search changes nothing");
+                    if (search.Value is not null)
+                    {
+                        Ed.SetGoal(search, true);
+                    }
+                }),
+                129 or 130 => Do("look into", () => LooksInto(s)),
                 60 or 61 => Do("formula", () => Ed.SetInput(s, a.Row1, a.Col1, Any(_formulas))),
                 _ => Do("type", () => Ed.SetInput(s, a.Row1, a.Col1, Any(_texts), true)),
             };
@@ -373,26 +586,40 @@ public class LongRunTests(ITestOutputHelper output)
         var macros = book.Package!.Bytes("xl/vbaProject.bin");
         var hand = new Hand(random, book);
         var steps = Range().Steps;
-        int done = 0, refused = 0, saved = 0;
+        int done = 0, refused = 0, saved = 0, off = 0;
         var log = new List<string>();
         string Told(string what) => $"seed {seed}, step {log.Count}: {what}, after\n  {string.Join("\n  ", log.TakeLast(12))}";
         for (var i = 0; i < steps; i++)
         {
-            var before = Calc.State(book);
+            var before = State(book);
             var package = book.Package;
             var position = book.History.Position;
             var (what, act) = hand.Next();
             log.Add(what);
+            // Every other step is called off somewhere on its way, as the user can. (Macros and recordings have an end of their own.)
+            var sign = i % 2 == 0 || what.Contains("macro", StringComparison.OrdinalIgnoreCase) || what.StartsWith("play", StringComparison.Ordinal) ? StopSign.None() : new StopSign { AskedAt = random.Next(1 << random.Next(1, 14)) + 1 };
             try
             {
-                act();
+                sign.Watch(() =>
+                {
+                    act();
+                    return true;
+                });
                 done++;
+            }
+            catch (CalledOffException)
+            {
+                off++;
+                log[^1] += $" – called off at {sign.Looks}";
+                Same(before.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("called off, but not as before"));
+                Assert.True(ReferenceEquals(package, book.Package) && position == book.History.Position, Told("called off, but something has changed in the file"));
+                continue;
             }
             catch (Exception e) when (e is EditRefusedException or CheckFailedException or PlayStoppedException or MacroStoppedException or VbaStoppedException)
             {
                 refused++;
                 log[^1] += " – refused: " + (e is EditRefusedException r ? r.Key : e.Message + " " + e.InnerException?.Message);
-                Same(before.Split(['\n', ';']), Calc.State(book).Split(['\n', ';']), Told("refused, but not as before"));
+                Same(before.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("refused, but not as before"));
                 Assert.True(ReferenceEquals(package, book.Package) && position == book.History.Position, Told("refused, but something has changed in the file"));
                 continue;
             }
@@ -402,14 +629,15 @@ public class LongRunTests(ITestOutputHelper output)
             }
             // Excel would not open such a file.
             var over = book.Tables.SelectMany(t => t.Sheet.Merges.Concat(t.Sheet.FilterArea is { } f ? [f] : []).Concat(book.Tables.Where(o => o != t && o.Sheet == t.Sheet).Select(o => o.Area))
+                    .Concat(t.Sheet.Spills.Keys.Select(k => (Row: (int)(k >> 14), Col: (int)(k & 16383))).Select(x => new Area(x.Row, x.Col, x.Row, x.Col)))
                 .Where(x => x.Overlaps(t.Area)).Select(x => $"{t.Sheet.Name}: {A1.Range(x)} – {t.Name} {A1.Range(t.Area)}")).ToList();
             Assert.True(over.Count == 0, Told("something lies over a table: " + string.Join("; ", over)));
-            var after = Calc.State(book);
+            var after = State(book);
             var made = book.Package;
             if (book.History.Position != position)
             {
                 book.History.Undo();
-                Same(before.Split(['\n', ';']), Calc.State(book).Split(['\n', ';']), Told("taken back, but not as before"));
+                Same(before.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("taken back, but not as before"));
                 Assert.True(ReferenceEquals(package, book.Package), Told("taken back, but the file is not"));
                 if (random.Next(5) == 0)
                 {
@@ -418,7 +646,7 @@ public class LongRunTests(ITestOutputHelper output)
                     continue;
                 }
                 book.History.Redo();
-                Same(after.Split(['\n', ';']), Calc.State(book).Split(['\n', ';']), Told("done again, but not the same"));
+                Same(after.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("done again, but not the same"));
                 Assert.True(ReferenceEquals(made, book.Package), Told("done again, but the file is not"));
             }
             else
@@ -428,7 +656,7 @@ public class LongRunTests(ITestOutputHelper output)
             if (i % 12 == 11 || i == steps - 1)
             {
                 book.Calculator.RecalculateAll();
-                Same(after.Split(['\n', ';']), Calc.State(book).Split(['\n', ';']), Told("worked out anew, but not the same"));
+                Same(after.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("worked out anew, but not the same"));
                 byte[] file;
                 Workbook again;
                 try
@@ -443,7 +671,7 @@ public class LongRunTests(ITestOutputHelper output)
                     Assert.Fail(Told("saving: " + e));
                     return;
                 }
-                Same(after.Split(['\n', ';']), Calc.State(book).Split(['\n', ';']), Told("saving has changed it"));
+                Same(after.Split(['\n', ';']), State(book).Split(['\n', ';']), Told("saving has changed it"));
                 Same(Content(book), Content(again), Told("opened again, but not the same"));
                 Assert.True((macros is null && again.Package!.Bytes("xl/vbaProject.bin") is null) || macros!.AsSpan().SequenceEqual(again.Package!.Bytes("xl/vbaProject.bin")), Told("the macros are not the same"));
                 if (!HasNewErrors(book))
@@ -459,8 +687,8 @@ public class LongRunTests(ITestOutputHelper output)
                 }
             }
         }
-        output.WriteLine($"seed {seed}: {done} done, {refused} refused, {saved} times saved and opened, {book.Sheets.Count} sheets, {book.Package!.PartNames.Count()} parts, {clock.Elapsed.TotalSeconds:0.0} s");
-        Assert.True(done > steps / 3, $"only {done} of {steps} could be done");
+        output.WriteLine($"seed {seed}: {done} done, {refused} refused, {off} called off, {saved} times saved and opened, {book.Sheets.Count} sheets, {book.Package!.PartNames.Count()} parts, {clock.Elapsed.TotalSeconds:0.0} s");
+        Assert.True(done > steps / 4, $"only {done} of {steps} could be done");
     }
 
     /// <summary>Opening and saving again and again adds nothing and loses nothing.</summary>

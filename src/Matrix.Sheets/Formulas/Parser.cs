@@ -938,7 +938,7 @@ public sealed class Parser
     private TableNode Table(string name)
     {
         // Now stands on '['.
-        _i++;
+        var begin = ++_i;
         Space();
         var items = TableItems.None;
         string? first = null, last = null;
@@ -960,7 +960,8 @@ public sealed class Parser
         }
         if (Now != '[')
         {
-            // The short form: Table[Price], Table[#All], [@Price]
+            // The short form: Table[Price], Table[#All], [@Price]. A space before the name belongs to it, as in Excel.
+            _i = items == TableItems.None && Now != '#' ? begin : _i;
             var text = Column(']');
             _i++;
             if (text.StartsWith('#') && Item(text) is var single and not TableItems.None)

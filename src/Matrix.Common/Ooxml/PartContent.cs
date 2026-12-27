@@ -25,6 +25,7 @@ internal abstract class PartContent
         for (int n; (n = s.Read(buffer)) > 0;)
         {
             stop.ThrowIfCancellationRequested();
+            Editing.StopSign.Look();
             target.Write(buffer, 0, n);
         }
     }

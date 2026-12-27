@@ -18,11 +18,34 @@ public sealed record DefinedName(string Name, Sheet? Scope, string Text, Node? T
 
     public static DefinedName From(string name, Sheet? scope, string text)
     {
-        Parser.TryParse(text, FormulaSyntax.InFile, 0, 0, out var tree);
+        // Several areas ("A1:B5,D10:E12") stand in a name without the brackets they have in a formula.
+        if (!Parser.TryParse(text, FormulaSyntax.InFile, 0, 0, out var tree) && text.Contains(',') && Parser.TryParse($"({text})", FormulaSyntax.InFile, 0, 0, out var inside) && inside is ParenNode { Arg: BinaryNode { Op: Op.Union } all })
+        {
+            tree = all;
+        }
         return new DefinedName(name, scope, text, tree);
     }
 
-    public DefinedName WithTree(Node tree) => ReferenceEquals(tree, Tree) ? this : this with { Tree = tree, Text = Printer.Print(tree, FormulaSyntax.InFile, 0, 0) };
+    public DefinedName WithTree(Node tree)
+    {
+        if (ReferenceEquals(tree, Tree))
+        {
+            return this;
+        }
+        tree = IsBuiltIn ? WithoutLost(tree) : tree;
+        return this with { Tree = tree, Text = Printer.Print(tree, FormulaSyntax.InFile, 0, 0) };
+    }
+
+    /// <summary>When one of several areas to be printed has been deleted, the others stay.</summary>
+    private static Node WithoutLost(Node tree)
+    {
+        if (tree is not BinaryNode { Op: Op.Union } both)
+        {
+            return tree;
+        }
+        Node left = WithoutLost(both.Left), right = WithoutLost(both.Right);
+        return left is ErrorNode ? right : right is ErrorNode ? left : new BinaryNode(Op.Union, left, right);
+    }
 }
 
 /// <summary>A table: rows under named columns ("Table1[Price]"). The part's XML is the truth; this is what formulas need of it.</summary>

@@ -1,0 +1,64 @@
+type locked		
+type open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+clear open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+clear mixed		
+bold locked	cells all	
+bold open	cells all	
+no formats open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+clear all open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+border open	cells all	
+style open	cells all	
+letters open	cells all	
+lock open		
+unlock locked		
+merge open		
+rule open	cells all	
+check open		
+width	columns all	
+fit width	columns all	
+hide column	columns all	
+height	rows all	
+hide row	rows all	
+insert row	insertRows all	
+insert column	insertColumns all	
+insert cells		
+delete locked row		
+delete open row	deleteRows all	
+delete locked column		
+delete open column	deleteColumns all	
+sort open	sort all	
+sort mixed		
+filter by		
+filter off	filter all	
+filter again	filter all	
+link open	links all	
+link locked		
+note open	objects all	
+note locked	objects all	
+delete note	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+add chart		
+move shape	objects all	
+delete shape	objects all	
+group rows		
+fold rows	rows all	
+paste locked to open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+paste looks	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+paste over locked		
+paste open to open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+cut open to open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+fill open	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+replace mixed	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+page	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+name	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+rename sheet	none cells columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects all	
+no repeats open		
+sparkline open		
+table row		cells all
+type in table	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+type below table	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+table filter		cells all
+free range	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+hidden formula	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+copy hidden formula	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+formulatext hidden	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all
+copy sheet	none columns rows insertColumns insertRows links deleteColumns deleteRows sort filter pivots objects	cells all

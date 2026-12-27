@@ -133,7 +133,61 @@ public sealed record ChartColorStep(string Name, int Series, int? Point, Rgb? Co
 {
     internal override void Play(Player p) => p.Editor.SetChartColor(p.Sheet(this), p.Object(this), Series, Point, Color);
 
-    internal override bool IsSound() => base.IsSound() && Series is >= 0 and <= 10_000 && Point is null or >= 0 and <= A1.MaxRows;
+    internal override bool IsSound() => base.IsSound() && Series is >= 0 and <= 10_000 && Point is null or >= -3 and <= A1.MaxRows;
+}
+
+/// <summary>One series as columns, a line or an area, at the usual axis or at one of its own.</summary>
+public sealed record ChartSeriesStep(string Name, int Series, ChartKind Kind, bool Second) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartSeries(p.Sheet(this), p.Object(this), Series, Kind, Second);
+
+    internal override bool IsSound() => base.IsSound() && Series is >= 0 and <= 10_000 && Enum.IsDefined(Kind);
+}
+
+/// <summary>What the user chooses of a trend line; its colours are those of the chart.</summary>
+public sealed record TrendLook(TrendKind Kind, int Order, int Period, double Forward, double Backward, double? Intercept, bool Equation, bool Fit)
+{
+    internal static TrendLook Of(ChartTrend t) => new(t.Kind, t.Order, t.Period, t.Forward, t.Backward, t.Intercept, t.ShowsEquation, t.ShowsFit);
+
+    internal ChartTrend Trend => new(Kind) { Order = Order, Period = Period, Forward = Forward, Backward = Backward, Intercept = Intercept, ShowsEquation = Equation, ShowsFit = Fit };
+
+    internal bool IsSound => Enum.IsDefined(Kind) && Order is >= 1 and <= 6 && Period is >= 2 and <= 255 && Forward is >= 0 and <= 1e6 && Backward is >= 0 and <= 1e6;
+}
+
+/// <param name="Look">Null when the line goes away.</param>
+public sealed record ChartTrendStep(string Name, int Series, TrendLook? Look) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartTrend(p.Sheet(this), p.Object(this), Series, Look?.Trend);
+
+    internal override bool IsSound() => base.IsSound() && Series is >= 0 and <= 10_000 && Look is not { IsSound: false };
+}
+
+public sealed record ChartBinsStep(string Name, double? Width, int? Count, double? Under, double? Over) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartBins(p.Sheet(this), p.Object(this), new ChartBins(Width, Count, Under, Over));
+}
+
+public sealed record ChartTotalsStep(string Name, IReadOnlyList<int> Points) : ObjectStep(Name)
+{
+    internal override void Play(Player p) => p.Editor.SetChartTotals(p.Sheet(this), p.Object(this), Points.ToHashSet());
+
+    internal override bool IsSound() => base.IsSound() && Points.Count <= 100_000 && Points.All(i => i is >= 0 and < A1.MaxRows);
+}
+
+/// <summary>A chart laid somewhere once more, or moved to another sheet.</summary>
+/// <param name="From">The sheet it is on.</param>
+/// <param name="Cut">It leaves its place.</param>
+/// <param name="Made">The name the new one got.</param>
+public sealed record PasteChartStep(string Name, string From, bool Cut, DrawingPlace Place, string Made) : ObjectStep(Name)
+{
+    internal override void Play(Player p)
+    {
+        var (source, sheet) = (p.Object(From, Name), p.Sheet(this));
+        var index = p.Editor.PasteChart(p.Editor.CopyChart(source.Sheet, source.Drawing, Cut), sheet, p.PlaceNow(this, Place, true));
+        p.MadeObject(sheet, Made, Drawing.Of(sheet).FirstOrDefault(d => d.Index == index)?.Name);
+    }
+
+    internal override bool IsSound() => base.IsSound() && From.Length is > 0 and <= 31 && Made.Length <= 255 && IsSound(Place);
 }
 
 public sealed record PlaceObjectStep(string Name, DrawingPlace Place, bool Sized) : ObjectStep(Name)

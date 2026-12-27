@@ -12,7 +12,9 @@ public delegate Val FunctionBody(Eval e, Val[] args);
 /// <summary>
 /// A function the program can calculate. <see cref="Signature"/> tells what each argument is: n a number, s a text,
 /// b true or false, v any single value, r a reference or array as it is, a the same but worked out as an array even in an
-/// ordinary formula. What follows a '|' repeats. "!" at the start: the function wants to see errors itself.
+/// ordinary formula; p a number and q true or false for the functions that were an add-in once: one cell at most, no truth value
+/// for a number, and #N/A when something is missing that has to be there (o: a number that may be missing all the same). What follows a '|' repeats. "!" at the start: the
+/// function wants to see errors itself.
 /// </summary>
 public sealed record FunctionInfo(string Name, string Hungarian, int Min, int Max, string Signature, FunctionCategory Category, FunctionBody? Body)
 {
@@ -78,6 +80,7 @@ public static partial class FunctionTable
         AddLookup();
         AddInformation();
         AddFinance();
+        AddBonds();
         AddArrays();
         AddDatabase();
     }

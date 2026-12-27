@@ -148,6 +148,17 @@ internal sealed class VbaArray
     /// <summary>How many arrays are inside of each other here, at the most.</summary>
     private int _depth = 1;
 
+    /// <summary>A list of values of any kind.</summary>
+    public static VbaArray Of(IReadOnlyList<object?> values, int from)
+    {
+        var list = new VbaArray(VbaType.Variant, [(from, from + values.Count - 1)]);
+        for (var i = 0; i < values.Count; i++)
+        {
+            list.Data[i] = values[i];
+        }
+        return list;
+    }
+
     public VbaKind Kind { get; }
 
     public VbaType Type => Kind.Type;

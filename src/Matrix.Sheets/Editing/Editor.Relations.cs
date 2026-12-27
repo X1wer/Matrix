@@ -50,7 +50,7 @@ public sealed partial class Editor
             CheckTable(child);
         }
         var cells = ColumnArea(child, childColumn);
-        CheckCells(child.Sheet, cells, false);
+        CheckOpen(child.Sheet);
         var check = Write(child.Sheet, new CheckDraft(CheckKind.List) { First = SourceText(parent, parentColumn), ProblemTitle = problemTitle, Problem = problem }, new CellPos(cells.Row1, cells.Col1), null);
         Do("undo.relation", child.Sheet, cells, () =>
         {
@@ -82,7 +82,7 @@ public sealed partial class Editor
         var source = SourceOf(live);
         if (source is not null)
         {
-            CheckCells(sheet, cells, false);
+            CheckOpen(sheet);
         }
         Do("undo.relationDelete", sheet, cells, () =>
         {
@@ -330,7 +330,7 @@ public sealed partial class Editor
         {
             if (child.Sheet.Cells.Get(r, child.Col) is { Formula: null } cell && KeyColumn.Is(KeyColumn.KeyOf(cell.Constant), old))
             {
-                if (child.Sheet.IsProtected && Refusal(child.Sheet, Area.Of(r, child.Col)) is not null)
+                if (IsGuarded(child.Sheet) && Refusal(child.Sheet, Area.Of(r, child.Col)) is not null)
                 {
                     return 0;
                 }

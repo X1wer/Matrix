@@ -159,8 +159,16 @@ public sealed partial class SheetGrid
         public override object? GetPattern(PatternInterface patternInterface) =>
             patternInterface is PatternInterface.Grid or PatternInterface.Table or PatternInterface.Selection && HasCells ? this : base.GetPattern(patternInterface);
 
+        /// <summary>The parts as they were given last.</summary>
+        private List<AutomationPeer> _given = [];
+
         protected override List<AutomationPeer> GetChildrenCore()
         {
+            if (grid._vm is { Shell.IsAway: true })
+            {
+                // The workbook must not be looked at while another thread is changing it.
+                return _given;
+            }
             var all = new List<AutomationPeer>();
             if (HasCells)
             {
@@ -211,7 +219,7 @@ public sealed partial class SheetGrid
             }
             // The box for typing, the offered functions: real elements on top.
             all.AddRange(base.GetChildrenCore() ?? []);
-            return all;
+            return _given = all;
         }
 
         private PartPeer Part(PartKey key)
@@ -335,7 +343,7 @@ public sealed partial class SheetGrid
 
     /// <summary>One cell, head, picture or button of the sheet.</summary>
     private sealed class PartPeer(GridPeer owner, PartKey key)
-        : AutomationPeer, IValueProvider, IGridItemProvider, ITableItemProvider, ISelectionItemProvider, IScrollItemProvider, IInvokeProvider, IExpandCollapseProvider
+        : AutomationPeer, IValueProvider, IGridItemProvider, ITableItemProvider, ISelectionItemProvider, IScrollItemProvider, IInvokeProvider, IExpandCollapseProvider, IToggleProvider
     {
         private readonly Sheet _sheet = owner.Grid.Sheet;
 
@@ -346,7 +354,8 @@ public sealed partial class SheetGrid
         private bool IsCell => key.Kind == PartKind.Cell;
 
         /// <summary>The sheet it belongs to is still the one that is shown; what is asked after that has no answer.</summary>
-        private bool IsThere => Grid._vm is not null && Grid.Sheet == _sheet;
+        /// <summary>It is still a part of what is shown, and may be asked: not while another thread is changing the workbook.</summary>
+        private bool IsThere => Grid._vm is { Shell.IsAway: false } && Grid.Sheet == _sheet;
 
         private PictureInfo? Picture => IsThere && key.Kind == PartKind.Picture ? Grid.PictureOf(key) : null;
 
@@ -494,6 +503,7 @@ public sealed partial class SheetGrid
             PatternInterface.SelectionItem => IsCell || key.Kind == PartKind.Picture ? this : null,
             PatternInterface.ScrollItem => IsCell || key.Kind == PartKind.Picture ? this : null,
             PatternInterface.Invoke => IsCell ? null : this,
+            PatternInterface.Toggle => IsCell && IsThere && _sheet.BoxAt(key.Row, key.Col) is not null ? this : null,
             PatternInterface.ExpandCollapse => IsCell && IsThere && (Matrix.Sheets.Editing.Editor.FilterAt(_sheet, key.Row, key.Col) is not null || _sheet.Checks.At(key.Row, key.Col) is { HasArrow: true } || Vm.PivotFoldAt(key.Row, key.Col) is not null) ? this : null,
             _ => null,
         };
@@ -523,6 +533,18 @@ public sealed partial class SheetGrid
                 Grid.Announce();
             }
             return true;
+        }
+
+        ToggleState IToggleProvider.ToggleState => IsThere && _sheet.BoxAt(key.Row, key.Col) == true ? ToggleState.On : ToggleState.Off;
+
+        /// <summary>Ticks the check box of the cell, or takes the tick away.</summary>
+        void IToggleProvider.Toggle()
+        {
+            if (!Choose(add: false) || _sheet.BoxAt(key.Row, key.Col) is not { } on)
+            {
+                throw new InvalidOperationException();
+            }
+            Vm.Tick([Area.Of(key.Row, key.Col)], !on);
         }
 
         string IValueProvider.Value => IsThere ? Vm.ShownIn(key.Row, key.Col) : "";
@@ -626,7 +648,7 @@ public sealed partial class SheetGrid
             });
         }
 
-        ExpandCollapseState IExpandCollapseProvider.ExpandCollapseState => Vm.PivotFoldAt(key.Row, key.Col) is { } group ? group.Folded ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded : IsActive && Grid._editor.IsOpened ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
+        ExpandCollapseState IExpandCollapseProvider.ExpandCollapseState => IsThere && Vm.PivotFoldAt(key.Row, key.Col) is { } group ? group.Folded ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded : IsActive && Grid._editor.IsOpened ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
 
         /// <summary>Folds a group of a pivot table; false when the cell is none.</summary>
         private bool FoldGroup(bool fold)

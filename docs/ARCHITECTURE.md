@@ -6,7 +6,7 @@ Everything that is not about spreadsheets is therefore kept apart. `tools/check_
 | Project | Knows | Holds |
 |---|---|---|
 | `Matrix.Common` | nothing else | texts in two languages, settings, safe file replacement, recovery store, undo history, the reader of the manual |
-| `Matrix.Sheets` | Common | workbook model, formulas, number formats, xlsx/csv reading and writing, reading of old xls and binary xlsb; no windows |
+| `Matrix.Sheets` | Common | workbook model, formulas, number formats, xlsx/csv reading and writing, reading of old xls, binary xlsb, ods, XML workbooks and web pages; no windows |
 | `Matrix.Shell` | Common | window, menu, settings page, dialogs, themes and styles, opening/saving/closing, recovery page |
 | `Matrix.Sheets.UI` | all above | the sheet surface, ribbon, side panels, printing |
 | `Matrix.App` | all above | the program file: puts the modules into the shell; the window test |
@@ -47,6 +47,35 @@ A sheet of a million rows is kept in about 700 MB, opened with a peak of about 1
   else goes through the comparison that knows all languages. `QuickTests` hold the two against each other.
 - **The recovery copy** is made on another thread from the immutable cells. The next change stops it (`History.Changing`), and it begins again
   later; after three times the change waits for it. What changes results outside of a step calls `History.BeforeChanging` first.
+
+## What takes long
+
+The window never stops for longer than about half a second. Everything that can take longer is done on another thread, and the window goes on meanwhile.
+
+- **`ShellViewModel.Aside`** changes a document on another thread and comes back when that is done, as if it had been done where it was called: for 0.4 s
+  (`Patience`; 1 s for what was typed, so that nobody loses a letter) the window just waits, then it goes on in a message loop of its own, with the notice (`Busy`), the seconds
+  and the button to call it off. Nothing that calls an edit had to become asynchronous for that.
+- **The document belongs to one thread.** `Workbook.Hold` gives it away, `ShellViewModel.IsAway` says so on the thread of the window. Whatever could look at it from there by itself (drawing, clocks,
+  screen readers, `CanExecute`) asks for that first and puts it off with `WhenBack`; the picture of the sheet stays as it was. Its buttons are not asked whether they can be pressed (`RelayCommand.Hold`); those of other
+  windows are, if their commands were made after `RelayCommand.MadeFor`.
+  Debug builds keep watch: `Workbook.Seen` is called by everything that reads (`Cells`, `Xml`, `Tables`, `Package`…), and **every part of the window test fails when somebody has looked
+  at a workbook another thread was changing**, and says who.
+- **`WorkbookViewModel.Work`** decides: in small workbooks edits are done where they always were. `Workbook.IsLarge`, much that is selected or about to be written, and an edit that took long
+  before (`_isSlow`, `Step.IsLong`) lead to the other thread. `Do` uses it for every edit, `Enter` for typing, `IDocument.Step` for undo and redo, `TableRecords.Around` for forms, `FindOut` for the questions of panels.
+- **Nothing goes aside while a question, a window of a macro or a macro is open** (`MayGoAside`): they go on by themselves, and would change the workbook in the middle of it. When a question of a panel is
+  called off, nothing else the panel was about to do is begun (`_isOff`).
+- **An edit given to `Do` must not touch the window**: what it has to show goes into `OnScreen`, which runs when the document is back; what it needs of the window (places, the clipboard) is looked up before.
+  `here: true` keeps an edit on the thread of the window: only for what has to do with the clipboard or a picture.
+- **Calling off (`StopSign`)**: whoever works for long calls `WorkGuard.Tick` (or `StopSign.Look`), which throws `CalledOffException` when the user wants to stop; `History.Run` takes back what the step
+  has done. A single change (`History.Do`) and the working out of formulas are never broken off in the middle (`StopSign.Hold`), because half of them could not be taken back. A cache that is
+  filled by going through cells is kept only when it is complete: the exception may come in the middle. When a step
+  is finished, `Shut` ends the possibility: the results that are worked out then would have to be worked out once more. What was asked before that is never lost, even if somebody in between
+  has swallowed the exception. Undoing itself cannot be called off.
+- **Saving and opening** only read: they can be called off until the new file is complete and checked. Then the sign is shut, and `SafeFile` replaces the old file in one step.
+- Recordings and macros are played piece by piece; in large workbooks the pieces are done on the other thread as well (`InPiecesAsync`, `aside`), and the user is heard between two of them.
+- `CallOffTests` call every kind of edit off at the places where it asks (at a sample of them where there are very many), and compare the workbook with what it was; the long random test does it with every other step.
+  `MATRIX_ASIDE=1` sends every edit of the window test to the other thread, `MATRIX_ASIDE=2` also lets the window go on during each of them, however short: the second is the hardest test there is
+  for anything new that reads a workbook.
 
 `dev.sh big` (outside this repository) or the environment variable `MATRIX_BIG=<folder>` runs the measurements in `BigFiles.cs` with a
 million rows; without it they are skipped.
@@ -111,6 +140,9 @@ million rows; without it they are skipped.
 - What a `DropButton` opens belongs to the part of the window its button is in (`KeyWalk.Holds`), though it is a window of its own.
 - `Ribbon.Adapt` leaves out the labels of the small buttons where that saves a row; hints and names for screen readers stay.
 - A field that gets the keyboard comes into sight with the words above it (`OnPanelScroll`).
+- What is pressed in a panel often takes itself away, or its list is made anew. Windows gives the keyboard to the window then, where no key does anything: `KeyKeeper` puts it back on the same thing, or on what stands nearest.
+- Enter in a field does what the panel is for (`DefaultCommand`); a field with a button of its own under it says so with `OnEnter.Command`.
+- While something is pulled with the mouse (`SheetGrid.IsPulling`), keys do nothing but Escape, which puts it back; the window asks the sheet first, whatever panel is open.
 - In the tightest windows the sums of the selection take the place of the zoom (`ArrangeBottom`), so that the name of the sheet in
   front can always be read.
 
@@ -215,6 +247,44 @@ Rules worth knowing:
   ordinary workbooks with nothing to undo. `IDocumentModule.Templates` offers them to the start page. Their tables have empty rows
   ready; the formulas give an empty text for those.
 
+## Filters, sorting, filling
+
+Everything here is measured with Excel 2024, not taken from a description: the macros `lists-*` in `Samples/macros-by-excel.zip` (some 3,000 lines) and the workbook
+`Samples/filters-by-excel.xlsx` (every kind of filter Excel makes, `FilterTests`). What differs on purpose is written down in `differs.txt` there, and below.
+
+- **A choice** (`FilterChoice`) is texts and days, up to two conditions, the largest or smallest so many (`TopChoice`), a period (`DayPeriod`) or a colour (`ColorChoice`). `Editor.SetFilter` writes
+  it as Excel does, `FilterChoiceOf` reads it back for the panel, `Conditions` makes a test of a row out of what the *file* says. So a filter made in Excel, by this program or by a macro goes the same way.
+- **What moves along is written beside it** (`SetLimits`): the smallest number shown, the average, the first day and the one after the last. Only filtering again (`Refilter`) works it out anew; the
+  rows of a file are never changed by opening it. Neither other columns nor hidden rows have a say in it.
+- **Colours** are those of the cell and of the colouring rules, not the stripes of a table; a pattern is neither a colour nor none. `Rgb.IsLike` allows for the last digits, in which tints and scales are
+  rounded differently in Excel. In the file the colour stands in "fgColor" of a look, the colour of *letters*, too (`StyleTable.AddFilterLook`).
+- **A day** is only what is shown as one (`PivotData.IsDateFormat`): the same number in another format is none for years, months and periods. Weeks begin with Sunday, as Excel has it.
+- "Equal" in a filter means the text that is shown, "not equal" and the others the value (`RuleTest`); for macros `VbaRunner.Filter` turns "equal" into chosen texts. The panel compares by value, on
+  purpose: who types 5 wants to find 5.00.
+- The area ends with the last row that is written (`Apply` never hides rows below it) and grows with its list (`Grown`).
+- **Sorting** (`SortedLines`): each key gives every line a value or a rank (its place in an order of words, or whether it has the colour). Empty cells are last in every order. Hidden rows and columns stay where
+  they are, whoever has hidden them. Formulas look at their own row afterwards; references to other rows stay with the cells they meant, where Excel lets them slip.
+- Texts are compared without hyphens and apostrophes first (`Eval.CompareText`), in formulas as well. The order of other signs is that of .NET, which differs from Excel in `(`, `#`, `_`.
+- **Filling** (`FillSeries`): the given cells are taken in runs of the same kind, each of which goes on by itself. "Working days", "months", "years" move the first of several days on and keep the others at their distance;
+  what cannot go on is repeated. English names of days and months go on in every language, on purpose.
+- Recordings only write down what is not usual (nullable properties of `SortBy`, `PasteStep`, `FillStep`): an old recording keeps its `Digest`, and the user is not asked again.
+- **Lists of the user's own** belong to the program (`SheetsSettings.FillLists`); `Editor.OwnLists` has them for filling. A recording takes the one list along that it went on in (`FillStep.Words`), so it does the same elsewhere.
+
+### Filling by example
+
+- `ExampleFill` looks for one rule that explains every example of a column. A rule is a row of pieces: words that are always the same (`SamePiece`), or a part of another cell of the row (`TakenPiece`: which cell, what of it, from
+  where to where, in which letters). A place is found by words, letters, digits, signs or a count, from the front or the back (`Cut`).
+- Each kind of piece has a price, and the cheapest rule that fits all examples wins; the prices are set so that the 30 examples Excel was asked about come out as there, or better (`ExampleFillTests`). It is told in words before anything is
+  written (`ExampleWords`).
+- When no rule fits all of them, the first row is taken for a heading. Rows without an answer stay empty and are counted. What an earlier filling has put there is no example as long as it is unchanged (`filled`): so a corrected row teaches it.
+
+### Spelling
+
+- `ISpelling` is asked for the wrong places of a text and for suggestions. `WindowsSpelling` asks the spelling service of Windows (`ISpellCheckerFactory`) and **only asks**: nothing is ever added to the dictionary of the user, and nothing is
+  installed. Which languages there are depends on the language features of Windows; without one the panel says where the user can add it. Words that are "always right" are kept in the settings of this program.
+- `SpellWalk` goes from one wrong word to the next in cells and shapes, a little at a time (`Piece`), so that the window stays alive. Each text is looked at when it is reached: changes made meanwhile do no harm. A corrected text stays a text.
+- Tests of the window use `TestSpelling`, a small dictionary of their own, and so do not depend on the languages of the computer.
+
 ## Notes, links and pictures
 
 - They are not modelled a second time. An edit changes a clone of the package (`OoxmlPackage.Clone`) and puts it in place of the
@@ -230,6 +300,55 @@ Rules worth knowing:
   size into cells and offsets and back; moving counts only the difference from the screen, so nothing slips by rounding.
 - Parts nothing leads to any more are removed (`Unlink` compares what can be reached before and after).
 
+## Protection
+
+- `SheetLock` is what a file says about the protection of a sheet: whether it is on, whether it has a password, and what it lets through (`Permissions`). In the file most
+  of them are told by what is forbidden, and what is left out does not mean the same for all of them (`SheetLock.Names`).
+- **Every edit asks `Editor.Locks`**, and nothing else decides: `CheckOpen` (nothing is let through), `CheckMay` (one of the permissions lets it through), `CheckLines` (rows and columns), `HasLocked`
+  (a locked cell among them). `LocksOf` is for what puts whole cells somewhere, pasting and filling: on a protected sheet a cell stays as locked as it was, and keeps its looks where those may not be changed.
+  What Excel lets through was asked of Excel, sixty things under fourteen permissions: `Samples/protection-by-excel.txt`, with the differences told in `SheetLockTests`.
+- `PasswordSum` makes and checks passwords: SHA-512 with salt and 100,000 rounds as Excel writes it, and the sums of 16 bits of old files, whose letters are those of the code page of Windows. A sum
+  this program cannot check (`PasswordAnswer.Unknown`) keeps the sheet shut. The password itself is written down nowhere: a recording gets a `SkippedStep`, the history has only the sums.
+- **Undo is no way around a password.** `History.MayStep` asks `Workbook.LocksInWay` whether a step would leave a protection with a password off, or with another one; where the step begins and where it ends is
+  what counts, so a macro that opens a sheet and shuts it again can be undone (`Editor.Again` gives the same password the same sum). The window then asks for the password (`UnlockPanel`, `Workbook.StepWith`).
+- The formula of a hidden cell is told by nobody: not in the formula bar, not by FORMULATEXT, a copy, a search or a macro.
+- It is no encryption, and the panel says so. `lockStructure` of the workbook goes the same way (`CheckStructure`). Ranges with a password of their own stay shut.
+- For macros of Excel `Protect … UserInterfaceOnly:=True` sets `Sheet.IsOpenToMacros`, which only counts while a macro runs (`Editor.IsFenced`) and is never saved. What a protection refuses is error 1004,
+  and a macro may catch it. Excel lets a macro put a new password in place of one it does not know; here it cannot.
+
+## Loans and bonds
+
+- `Finance` has the functions for loans, `Bonds` those for securities. Both were measured with Excel, some 44,000 formulas with odd ones among them; `Samples/finance-by-excel.txt` keeps 2,491 of them for
+  the tests. What Excel does and its description does not say is in the code where it is done: how days are counted at the ends of months, the long first period of ODDFPRICE, ACCRINT with FALSE.
+- Payments are worked out with `Growth` and `Log1`, which keep their digits for the smallest rates. Whatever looks for a rate goes through `Root` (`Falling` for yields): Newton first, then the
+  nearest place where the sign changes, closed in on by halves. They always end. Where Excel gives up with #NUM! there may be a result here; `finance.py` outside of this repository lists the differences.
+- The kinds of arguments of the old analysis functions are their own: `p` and `q` in a signature (no ranges, no booleans, a missing one is #N/A), `o` may be missing.
+
+## Where a number comes from, what it should be, names
+
+- `Calculator.Trials`: `UsersOf` asks the network of formulas who reads a cell; `WhatIf` works out what one cell would show if another held something else, and puts everything back to the last digit.
+- `FormulaTrace` finds the cells a formula reads (`Sources`), those that read it (`Users`), where an error begins (`OriginOfError`) and the typed numbers a result depends on (`Inputs`).
+- `FormulaSteps` works a formula out as on paper. Each part is given to the same `Eval` that works out the cell and is replaced by its result (`KnownNode`), so the last step is what the cell shows;
+  `ExcelFunctionTests` compares the two for every sample. `Printer.Print` tells where the part stands in the text.
+- `GoalSearch` makes one try per `Next`, so the window can stop it between any two (`Shell.InPiecesAsync`); it ends after 600 tries or a minute. Nothing is in the workbook until `Editor.SetGoal`.
+- `Editor.SetName` makes and changes names for anything. Renaming goes through `Rewriter.RenameNames` in every formula, rule, check, chart and pivot source; the names LET and LAMBDA give themselves are left
+  alone. A name must not be worked out from itself, and must be good for a Hungarian Excel as well (S, O and S1O1 are what R, C and R1C1 are elsewhere).
+- **Of a hidden formula nothing is told here either**: `Editor.StepsOf` refuses, `SourcesOf` is empty, `UsersOf`, `InputsOf` and `UsesOfNames` leave it out, also of their counts, and the panels say that hidden
+  formulas are left out. A new question about formulas belongs into `Editor.Goal.cs`, beside these, and never goes to `FormulaTrace` from the window.
+- `FollowPanel` is what the two panels share that go from cell to cell (`TracePanel`, `StepsPanel`): the way back, and the marks on the sheet (`ITraces`, drawn by `SheetGrid.Traces`). `TakesCellsPanel` is for
+  panels with places to be filled with cells; where the panel covers the sheet, the sheet comes to the front meanwhile. `CellWords` finds what the user calls a cell.
+
+## Letters, named styles, check boxes
+
+- A text whose letters look different has its runs in `CellExtra.Rich`, as the file has them, and `RichText` is the only one that reads and writes them. The rules are Excel's: the first run without a look of its
+  own looks like the cell, a later one like the ordinary font of the workbook, and the font of the cell is that of its first letter. `RichText.Typed` keeps the looks of the letters that are still there after typing.
+- What changes a cell with a format (`Restyled`) or a text (`WithLettersOf`) goes through `Editor.Letters`; a new edit that writes cells has to do so, too.
+- `RaisedText` (UI) lays out a line with letters above or below it, because `FormattedText` cannot; `TextMaker.LineHeight` gives rows the room Excel gives them.
+- A named style is an entry of `cellStyleXfs`, and a format tells which one it is made of (`xfId`). A style speaks of some groups only (number, font, fill…). Applying it (`StyleTable.Named`) takes those over
+  and leaves the rest; a format says `applyX` where it differs from its style, and only the others follow when the style changes. `BuiltInCellStyles` has Excel's own 47, as Excel 2024 writes them.
+- A check box is a format (`CellStyle.IsBox`) on a cell with TRUE or FALSE, as in Microsoft 365; the file says it in `featurePropertyBag.xml` (`BoxMarks`). Excel 2024 shows the words and keeps the part, which was tried;
+  how Microsoft 365 behaves could not be tried, only the form of the file is known.
+
 ## Charts
 
 - `Matrix.Sheets/Charts` knows nothing about windows, so all of it can be tested with worked-out numbers. The steps:
@@ -238,7 +357,18 @@ Rules worth knowing:
   places, and `Hits`, the places of the values → `ChartPainter` (UI) draws it. Screen, enlarged view and paper use the same.
 - `ChartScale` divides an axis by the rule in Microsoft's KB 214075, so the limits are those of Excel. The layout is our own: a manual
   layout in the file is not followed, letters are never smaller than 9 points, and labels that would cover each other are left
-  out. `ChartLayout` gets the measuring of texts as a function; tests give one with letters of a fixed size.
+  out. `ChartLayout` gets the measuring of texts as a function; tests give one with letters of a fixed size. An axis that lies has as many
+  lines as in Excel (`Fit`, measured); one that stands has fewer when the picture is low, because Excel lets its numbers touch.
+- There are two languages for charts in a workbook. The older one (`c:`) is read by `Chart.cs` and changed by `ChartEdit`; waterfalls and
+  histograms are written in the newer one (`cx:`, "chartex"), read by `Chart.Newer.cs` into the same model and changed by `NewerChartEdit`.
+  `IChartEdit` is what the two have in common, and `ChartForm.IsNewer` tells which one a kind needs; going from one to the other makes the chart
+  anew at the same place (`Editor.RemakeChart`). **Excel refuses the whole workbook when a newer chart has no parts for its style and
+  colours**, so `NewerChartEdit.Beside` writes small ones. The size of a step stands in an attribute (`binSize val=`), whatever the
+  validator of the Open XML SDK says.
+- `ChartSteps` counts the steps of a histogram, `TrendFit` works out trend lines (least squares by a QR decomposition), both by the rules
+  measured with Excel. A trend line takes part in the limits of its axis, and asks for places beyond the names when it goes on.
+- Columns, lines and areas can stand in one chart, and a second pair of axes on the right (`ChartEdit.Series.cs`). Other mixtures (bars with lines,
+  columns with points) are not drawn.
 - `ChartInfo` (UI) keeps the data until `Calculator.Version` changes, `ChartPainter` keeps the drawing until data, size or zoom
   changes; scrolling only moves it.
 - Colours are those of the file. On a dark sheet white becomes the sheet, pale grounds become dark, marks are made lighter up to a
@@ -257,8 +387,26 @@ Rules worth knowing:
   nothing is lost on the way and one undo takes all of it back (`ChartPanel.Choose`).
 - `Editor.Place.Drawing` tells which drawing a step was about: undoing chooses it again instead of going to the cell below it.
 - `ChartImage.Png` draws a chart on white, whatever the theme is, for files and the clipboard.
+- Copying (`Editor.ChartCopy.cs`): `CopyPart` copies a chart part with everything it leans on (`CopyContent`), and `Resettle` turns the references
+  to the old sheet into those to the new one when a whole sheet is copied. `ChartClip` is what the clipboard keeps; other programs get the picture.
 - Sparklines: `Sheet.Sparks` reads them from the extensions of the sheet, `SparkPicture.Of` gives the same shapes as a chart has, and
-  `PaneDrawer` draws them under the texts of the cells. They are only shown; the file keeps them.
+  `PaneDrawer` draws them under the texts of the cells. `SparkEdit` writes them, `Editor.Sparks.cs` makes, changes, deletes and copies them.
+- Tests: `ExcelChartTests` holds charts made by Excel (`Samples/charts-by-excel.zip`) against what Excel says of their axes, steps and trend
+  lines; `ChartDamageTests` breaks descriptions at random (`MATRIX_LONG=<seed>x<rounds>`): whatever comes, nothing may stop the drawing.
+
+## Shapes
+
+- `Matrix.Sheets/Shapes` knows nothing about windows. `ShapePicture.Of` reads the shapes of a sheet into `ShapePart`s (groups have children), `ShapeLooks` their filling, lines, shadow and words with what theme and style say, and
+  `ShapeGeometry` gives the outlines in a box of a certain size. `ShapePainter` (UI) draws them; screen, paper, PDF and the picture for the clipboard use the same.
+- **The outlines are our own** (`ShapePresets`, a small language of points and arcs; a text of the program, because a macro must not come near anything that opens files, which `VbaFenceTests` and `MacroFenceTests` hold), measured against the PDF files of Excel 2024: `ShapeExcelTests` holds 364 of them (every kind in two sizes, with other handles) to half a point. Ten rare ones are not
+  known; a box with a caption stands there, and the file keeps them. Ways of the file's own (`custGeom`) are worked out by its formulas.
+- Measured as well: words that do not fit are left out line by line, and those that stay are centred by themselves (the first line is always there); the box of a shape lies across when it is turned by 45 to 135 degrees; tints and passages between two colours are worked out in linear light, those of several colours are not; heads of arrows and dashes grow with the
+  line; words are not mirrored. `ExcelFilesTests.ShapesMadeHere` writes every kind and many looks for Excel to draw; its pages and ours were laid beside each other.
+- **A file may say anything.** Every number is bounded where it is read, the painter bounds sizes and the number of dashes, a drawing that crosses itself too often (`ShapeTangle`, estimated from pairs of strokes) gets a box with its name, and `ShapeDamageTests` breaks descriptions at random (`MATRIX_LONG=<seed>x<rounds>`). Nothing is fetched or opened: pictures come from
+  the package only, a link is followed after a question, a macro as any other.
+- Changing: `ShapeEdit` touches only what an edit is about (`ShapeDress`: null means as it was) and puts every element in its place in the order of the schema. `Editor.Shapes.cs` has the commands, each one step to undo and to record.
+- **A line is a `cxnSp`, everything else an `sp`** (`ShapeKinds.IsLine`). Excel refuses the whole workbook when the two are mixed up, or when it finds the preset `lineInv`; `flowChartConnector` is no line, whatever its name says.
+- A copy leaves links and macros behind. A shape that shows a cell (`textlink`) follows the cell when rows are put in; there is no sheet name in it when it is its own sheet.
 
 ## Pivot tables
 
@@ -461,8 +609,16 @@ For Windows the name of a font can be a place, `\\server\share\#Name`, and it wo
   window that says which macro is speaking and can always stop it.
 - What an error does in Excel it does here, by its number (`VbaErrors`), and values keep their kinds (Integer, Long, Currency, Date…), for
   macros count on both. Where the result could differ from that of Excel without anybody noticing, it is refused instead.
+- **Measured, not read somewhere.** `MacrosSayWhatTheySayInExcel` runs 270 modules with 50,000 expressions whose results Excel has given (`Samples/macros-by-excel.zip`, made by the tool `macros.sh`): every
+  operator with every pair of kinds, conversions, texts, days, `Format`, and what macros do with cells. `differs.txt` in it holds the lines where this program says something else on purpose. Surprises:
+  small numbers are written out (0,00001), `Null` beside a text that is no number is an error, a day in a text follows rules of its own (`VbaDayText`), `Format` is not the format of a cell
+  (`VbaFormat.Numbers`), `WorksheetFunction.Text` speaks English in every Excel, a text put into a cell is read in the American way, and the format of a cell decides whether `Value` is a Date or a
+  Currency (`VbaCellFormats`).
+- What a protection refuses (`EditRefusedException.IsOfProtection`) is error 1004 for a macro, for Excel says the same; other refusals of this program cannot be caught.
+- **Different on purpose:** the words of an error are Hungarian in a Hungarian workbook, `Chr` and `Asc` follow the language of the workbook and not that of Windows, a column that was never sized grows until a number
+  fits, so `Text` is no "####", and sums are worked out with 64 bits where Excel has 80 (0.1 + 0.2 - 0.3).
 - `Drawing.Macro` is the macro of a shape, a picture or an old button ("Developer" tab). Only files with a VBA project have such ones.
-- Tests: `VbaRunTests` (the language), `VbaClassTests` (types, classes, events, ends, `GoSub`), `VbaCellsTests` (cells and sheets), `VbaFenceTests` (what is refused, odd values for every
+- Tests: `ExcelMacroTests` (what Excel says), `VbaDayTextTests` (days in texts, against the function of Windows), `VbaRunTests` (the language), `VbaClassTests` (types, classes, events, ends, `GoSub`), `VbaCellsTests` (cells and sheets), `VbaFenceTests` (what is refused, odd values for every
   member, broken texts, limits), `VbaStrainTests` (endless work in one statement), `VbaFileTests` (files and buttons), part t of the window test. **A new way to get out belongs into
   `VbaFenceTests` first.**
 
@@ -491,9 +647,12 @@ For Windows the name of a font can be a place, `\\server\share\#Name`, and it wo
   is what came out, and `VbaWindowTests` expects the same. Surprises: somebody in a frame hears nothing when the keyboard leaves the frame, and is told late that its change counts; a box that is ticked
   counts at once, with `BeforeUpdate` and `AfterUpdate` behind `Click`; `True` becomes "-1" in a list; `Value` is written as in America in every language; numbers in a list that was
   given as an array are never found.
-- **Not known, therefore refused.** What could only be found out by running macros in Excel stops the macro instead of guessing: statements behind `Unload Me` in a window that has
-  `UserForm_Terminate`, `Change` of a control whose bound cell was changed, a window that is asked for something after its end. Taken for granted without a measurement: `Activate` comes before the first `Enter`, and
-  again when the window above is closed.
+- **Measured in Excel itself**, with macros that use windows of their own (tool `forms-run`, sample `windows-by-excel.txt`, `WindowsSpeakInTheOrderOfExcel`): the first `Enter` comes before `Activate`.
+  `Activate` waits until the windows have a turn (`TakesTurn`: `DoEvents`, or before it is up to the user), so a window that is shown without waiting hears it behind the next statements, and one that
+  comes to the front again behind the procedure that has opened the other. `Unload` tells `QueryClose`, what counts from now on, `Exit` and `Terminate` at once, also in the middle of `Unload Me`.
+  A control hears `Change` before the next statement when its cell was changed, the one bound last first (`Following`). What a macro puts into a control gets into its cell only with the
+  next turn (`StoreLater`), and before anybody is asked with `BeforeUpdate`.
+- **Refused:** a window that is asked for something after its end. Excel itself breaks down there.
 - **Different on purpose:** a word in a box is not completed again after letters were deleted; words and pictures with a macro can be reached with Tab, after everything else; Enter
   in a list with a macro for a double click means one, when there is no button for Enter; the window can be made larger and always stopped (F6 leads to its buttons, Esc stops while the
   macro is at work).
@@ -504,13 +663,39 @@ For Windows the name of a font can be a place, `\\server\share\#Name`, and it wo
 - Tests: `VbaWindowTests` (orders and values), `VbaWindowFenceTests` (ways out, odd values for every member, a user who does anything with procedures that do anything; `MATRIX_LONG=seeds x rounds`),
   `VbaWindowStrainTests` (endless work), part 4 of the window test. A new kind of control needs a place in all of them.
 
+## Printing and PDF
+
+- `PageSettings` (`Matrix.Sheets/Editing/Editor.Page.cs`) is everything the file says about printing a sheet, read and written in one place; `PageBreaks` are the breaks set
+  by hand. `HeaderCode` turns Excel's signs ("&C&P / &N") into pieces and into words for people ("[Page] / [Pages]"), and back. Several print areas, and rows and columns
+  repeated together, are a union without brackets: only `DefinedName.From` allows that. `PaperParts` reads what only paper needs from the old drawings: notes that are always shown,
+  and pictures of the header.
+- `Printing/SheetPages` divides one sheet into pages and draws them with `PaneDrawer`; `BookPages` puts sheets one after the other and counts through. The rules are measured
+  with Excel, not taken from a description: a break set by hand does not count in a direction that is fitted to a number of pages; the scale is a whole percent; "first" is
+  the first page of all that is printed, "even" goes by the place, not by the number; the header is written in the font of the workbook.
+- **Pages end where Excel ends them** (`PaperRatio`): on paper a column is as many digits wide as the file says, in digits of a 600 dpi printer (47 dots for Calibri 11), and
+  the usual row is the line of the font there and 8 dots; the other rows follow in the same proportion. With `TextMaker.Fine` above 1 the measures of `Metrics` are those of paper.
+  Tried with 27 fonts and sizes and 70 workbooks: cells lie at most about a point from where Excel puts them (a few fonts, such as Segoe UI, up to one row on a page).
+- `Matrix.Shell/Pdf` writes PDF files without a library. `PdfCanvas` walks through what WPF has drawn (`VisualTreeHelper.GetDrawing`), so the preview, the paper and the PDF are the
+  same drawing. Text goes in as text: `GlyphTypeface.ComputeSubset` gives the letters that are used, under their old numbers, and `ToUnicode` says what they mean. A font that
+  must not be taken along, or that is of the other kind (CFF), is drawn as shapes. Photographs go in as they are, without what the camera wrote into them. What the format has no
+  word for (`Picture`) goes in as a picture. A document is written page by page into a `NewFile`, which gets its name only when it is complete.
+- `IPrinting` sends the pages to a printer, each with the ticket of its own paper; in test mode they go into an XPS file the same way.
+- The window test (part `5`) lets Windows draw the PDF and lays it over the printed page. `MATRIX_PRINT=<folder>` with part `0` makes PDFs of all workbooks of a folder.
+
 ## Clipboard
 
 - `IClipboard` gives and takes text, HTML and a picture; tests use `TestClipboard` and never touch the real one. What would lie
   on the real one is made and read by static methods of `WindowsClipboard`, which can be tested without it.
 - `ClipboardHtml` is the envelope of Windows (byte offsets), `HtmlTable` reads and writes the table. The reader has a tokenizer of
   its own with limits; it knows texts, numbers and simple formats only. A text is never taken for a formula.
+- A chart or shape that was copied or cut is followed as long as it is there (`FollowShared`): it is pasted as it is by then. Once it is deleted, only a copy is left, which takes nothing away.
 - Order when pasting: what was copied here, then HTML with a table, then plain text, then a picture.
+
+- `PasteHow` is everything that can be said about pasting: what (`PasteWhat`), a sum with what is there (`PasteSum`), empty cells left out, turned over, as links. `LookFor` says which look a cell gets.
+  `PasteSums` makes a number of two numbers and a formula of anything with a formula, "=(B1*2)+5"; texts, TRUE and errors that were typed leave alone what is there. Measured like the lists.
+- A single cell pasted into many of a filtered list only gets into the rows that can be seen; `OverHidden` is for `PasteSpecial` of macros, which does it differently in Excel.
+- Cut cells can only be moved as a whole (`IsSpecial` is refused). Dragging the frame of the selection (`Zone.Frame`, `Drag.Move` in `SheetGrid.Input`) is a cut or a copy without the clipboard
+  (`WorkbookViewModel.MoveCellsAsync`); a press there without a movement counts as one on the cell.
 
 ## Some cells put in or taken out
 
@@ -576,6 +761,24 @@ copy there (`MainWindow.OnClosing`, `ShellViewModel.WindowClosed`).
 - Lengths and orders that the description of the format does not tell clearly were taken from what Excel writes. `BinarySample` (tests) writes such files record by record. With `MATRIX_EXCEL`
   set, `ExcelFilesTests.BinaryWorkbooksGoIntoNewOnes` converts those Excel has made; they are held against Excel's own conversion, element by element and by what Excel sees in them.
 
+## Files of other programs (web pages, XML, OpenDocument, texts called xls)
+
+- `ForeignFile.Open` is the way in for every file: **what is in it counts, not its name**. `SheetsModule.Load` only says whether the name is that of a text file; then only what is certainly something else
+  is taken for that. `Workbook.Source` keeps what it was; `IsOld` means that such a file is never written. When a file of the user is called .xlsx and is something else, `ConcernsAbout` asks before it is written over.
+- **Nothing is fetched and no other file is opened**, whatever a file names: XML goes through `OoxmlPackage.Reader` (no document type, no resolver), a page is only taken apart as text, a picture of a document has to lie in the file
+  (`OpenReading.Picture`). Links are taken over only when they lead to the web or to a mail address, and are only opened after a question. `ForeignTests.NothingIsFetchedFromAnywhere` has somebody listen at the address these files name.
+- `NewBook`, `NewSheet` and `NewLooks` put the parts of a new workbook together; the readers of OpenDocument and XML hand them cells, looks and settings, and `XlsxReader` opens the result, as with old workbooks. The limits are
+  here: cells in all and cells that are only said to be repeated (a row a million times in a few letters), letters of formulas, sheets, styles. `NewBook.Formula` is the only way for a formula: it lets nothing through that Excel could
+  not read, that leads to another workbook, or that has a function only the other program knows. `NewSheet.Fitting` keeps array formulas apart, and `Apart` merged cells; both go through the sheet from the top with `Lanes`, so that hundreds of thousands of areas cost no more than looking at each once. What is left out is counted, and its last result stays.
+- `SpreadsheetXml` reads the XML workbooks of Excel 2003, row by row. References are written by numbers there (`VbaFormulas.Plain`).
+- `OpenDocument` reads ods, and fods as a single file: once for the names of the sheets and what stands beside them, once for the rows. `OpenStyles` has the looks (one behind another) and turns number formats into codes, `OpenFormula` turns
+  OpenFormula into the way of Excel, `OpenSheet` reads a sheet. The colouring rules of LibreOffice (`calcext`) win over those that hang on the styles of cells, which say the same for others. LibreOffice cannot be
+  tried here; its files are written by hand in the tests, after its documentation.
+- `WebPage` reads pages through `HtmlTable.ReadFile` and archives (`Mime`), and hands them to `TextImport`, which asks and guesses the same as for a text file: a page is one whose columns are given. Tables that stand in cells of others
+  are taken out of them (`HtmlTable.LayOut`): such an outer table only makes the layout of the page. `Dressed` puts the look and the exact number of a cell over what was read of its text. The clipboard goes on using `HtmlTable.Read`.
+- `ForeignExcelTests` hold nine files Excel has saved in these formats against what it sees in them itself. With `MATRIX_EXCEL` set, `ExcelFilesTests.ForeignFilesGoIntoNewOnes` converts a folder of them. Longer runs with damaged files:
+  `MATRIX_LONG=<seed>x<rounds>` with `ForeignTests.Damaged…`.
+
 ## Files with a password
 
 - `ProtectedFile` (Common) is MS-OFFCRYPTO: reading "agile" (Office 2010 and later) and "standard" (Office 2007), writing what Office writes
@@ -600,7 +803,11 @@ compares what it sees. What Excel would have to repair, the validator of the Ope
 
 - an error other than `#N/A` among the numbers of a chart (`ChartCache`);
 - the filter of a sheet over a table (`Editor.ToggleFilter`, `ResizeTable`);
+- a plain number, date or TRUE in the row of totals of a table, where only words and formulas may stand (`Editor.KeepTotals` makes `=12` of it);
+- `#SPILL!` and the other newer errors in the data of a pivot table (`PivotData.Known`);
+- the name of a slicer called differently, or gone (`Editor.IsOfSlicer`);
 - numbers beside dates in one column of a pivot table's data, when both are described (`PivotWriter`; `PivotTests.MixedColumnsAreDescribedAsExcelDescribesThem` has Excel's own words);
+- a shape described as a line, or a line as a shape, and the preset `lineInv` (`ShapeKinds`);
 - a name or a sheet that looks like a reference of the other style (`C3PO`, `R2D2`): names like that are refused, sheets stand in apostrophes (`Printer.NeedsQuotes`);
 - formulas that can be read but break a rule of Excel: **`ExcelRules` holds them all**, found by asking Excel about every function with every kind of
   argument. `Typed.Read` asks it, so everything that is typed goes through it, macros too.
@@ -622,7 +829,7 @@ never be defined there.
 - `dotnet test Matrix.slnx`: formulas (with results computed independently), formats, editing, random edits against a
   simple model, damaged packages, preservation compared with the Open XML SDK validator.
 - Window test: `Matrix.exe --data-dir <empty folder> --ui-test [--part a]` drives the real window with generated
-  files (parts a to v, x to z and 1 to 4, side by side if wanted; d measures speed and runs alone; w needs a file of a million rows), writes `report.txt` and pictures into `<folder>\ui-test`. It never takes the focus
+  files (parts a to v, x to z, 1 to 9, +, @, = and !, side by side if wanted; d measures speed and runs alone; w needs a file of a million rows), writes `report.txt` and pictures into `<folder>\ui-test`. It never takes the focus
   (`MATRIX_NO_ACTIVATE=1`) and touches nothing outside that folder.
 - `tools/check_strings.py`, `tools/check_project.py`: texts and promises.
 - `tools/build-release.ps1` makes a release only of what is committed; `-Trial` makes a package to try out of the files as they are.

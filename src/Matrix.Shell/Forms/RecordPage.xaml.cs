@@ -157,13 +157,13 @@ public partial class RecordPage : UserControl, IPage
     private void OnLanguage(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         // The workbook follows the language as well, and has to be first.
-        Dispatcher.BeginInvoke(() =>
+        Dispatcher.BeginInvoke(() => _shell.WhenBack(() =>
         {
             if (IsLoaded)
             {
                 Session.Refresh(force: true);
             }
-        });
+        }));
     }
 
     // ---- Showing ----

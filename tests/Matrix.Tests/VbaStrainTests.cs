@@ -28,6 +28,13 @@ public class VbaStrainTests
     [InlineData("Set u = Range(\"A1:A1000000\")\nFor i = 3 To 101 Step 2\nSet u = Union(u, Range(Cells(1, i), Cells(1000000, i)))\nNext\nu.Borders.LineStyle = 1")]
     [InlineData("Set u = Range(\"A1:A1000000\")\nu.NumberFormat = \"@\"\nFor i = 3 To 101 Step 2\nSet u = Union(u, Range(Cells(1, i), Cells(1000000, i)))\nNext\nu.Formula = \"=1\"")]
     [InlineData("Range(\"A1:A1000000\") = 1\nSet u = Range(\"B1:B1000000\")\nFor i = 4 To 102 Step 2\nSet u = Union(u, Range(Cells(1, i), Cells(1000000, i)))\nNext\nRange(\"A1:A1000000\").Copy\nu.PasteSpecial xlPasteValues")]
+    // A sum with a million cells, lists of filters, sorting and filling, over and over.
+    [InlineData("Range(\"A1:A1000000\") = 1\nRange(\"A1:A1000000\").Copy\nDo\nRange(\"B1\").PasteSpecial xlPasteValues, xlPasteSpecialOperationAdd\nLoop")]
+    [InlineData("Range(\"A1:A1000000\") = 1\nRange(\"A1:A1000000\").Copy\nDo\nRange(\"B1\").Select\nActiveSheet.Paste Link:=True\nLoop")]
+    [InlineData("Range(\"A1:A1000000\") = 1\nDo\nRange(\"A1:A1000000\").AutoFilter 1, Array(\"1\", \"2\"), xlFilterValues\nLoop")]
+    [InlineData("Range(\"A1:A1000000\") = 1\nDo\nRange(\"A1:A1000000\").AutoFilter 1, 3, xlTop10Items\nLoop")]
+    [InlineData("Range(\"A1\") = #1/5/2024#\nDo\nRange(\"A1\").AutoFill Range(\"A1:A1000000\"), xlFillWeekdays\nLoop")]
+    [InlineData("Dim d(100001)\nFor i = 0 To 100000 Step 2\nd(i) = 2\nd(i + 1) = \"1/5/2024\"\nNext\nDo\nRange(\"A1:B3\").AutoFilter 1, , xlFilterValues, d\nLoop")]
     // Two ranges of very many pieces each.
     [InlineData("Set u = Range(\"A1\")\nSet v = Range(\"A1\")\nFor i = 1 To 60000\nSet u = Union(u, Cells(i * 2, 1 + i Mod 7))\nSet v = Union(v, Cells(i * 2, 2 + i Mod 5))\nNext\nFor i = 1 To 100\nSet w = Intersect(u, v)\nNext")]
     // Looking for a long text in a longer one that nearly has it everywhere.
@@ -38,6 +45,12 @@ public class VbaStrainTests
     [InlineData("t = String(16000000, \"x\")\nw = String(4000000, \"x\") & \"y\" & String(4000000, \"x\")\nn = Len(Replace(t, w, \"\"))\nIf n > 0 Then Do: Loop")]
     [InlineData("t = String(16000000, \"x\")\nw = String(4000000, \"x\") & \"y\" & String(4000000, \"x\")\nn = UBound(Split(t, w))\nIf n = 0 Then Do: Loop")]
     [InlineData("t = String(16000000, \"x\")\nw = String(4000000, \"x\") & \"y\" & String(4000000, \"x\")\nn = UBound(Filter(Array(t), w))\nIf n < 0 Then Do: Loop")]
+    // Passwords, one after the other.
+    [InlineData("Do\nActiveSheet.Protect \"a\"\nActiveSheet.Unprotect \"a\"\nLoop")]
+    [InlineData("ActiveSheet.Protect \"a\"\nOn Error Resume Next\nDo\nActiveSheet.Unprotect String(16000000, \"x\")\nActiveWorkbook.Protect Space(16000000)\nLoop")]
+    [InlineData("Range(\"A1\") = String(30000, \"x\")\nDo\nFor i = 1 To 30000 Step 2\nRange(\"A1\").Characters(i, 1).Font.Bold = True\nNext\nLoop")]
+    [InlineData("Range(\"A1:A100000\") = \"xy\"\nDo\nRange(\"A1:A100000\").Characters(1, 1).Font.Bold = True\nRange(\"A1:A100000\").Characters(1, 1).Font.Bold = False\nLoop")]
+    [InlineData("Do\nRange(\"A1:Z100000\").Style = \"Good\"\nn = Range(\"A1:Z100000\").Style.Name\nLoop")]
     // A set of letters as long as a book.
     [InlineData("s = \"[\" & String(8000000, \"b\") & \"]\"\nt = String(8000000, \"a\")\nx = t Like \"*\" & s")]
     // Many large texts in a row, none of them said to anybody.

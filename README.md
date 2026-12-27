@@ -9,22 +9,39 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 > (`Matrix-<verzió>-Windows-x64-portable.zip`, mellette az ellenőrző összeg a `SHA256SUMS` fájlban). Kibontás után a
 > `Matrix.exe` telepítés nélkül indul.
 >
-> **Állapot: 0.2.** Az Excel 2024-gyel kipróbálva: az ő fájljait itt megnyitva és elmentve, az itt készülteket ott megnyitva. Régebbi
+> **Állapot: 0.3.** Az Excel 2024-gyel kipróbálva: az ő fájljait itt megnyitva és elmentve, az itt készülteket ott megnyitva. Régebbi
 > Excellel nem próbáltuk, ezért fontos fájlnál tarts meg egy másolatot az eredetiből (a program magától is félretesz egyet, mielőtt
 > először felülír egy fájlt).
 
 ## Mit tud?
 
-- **Fájlok:** xlsx, xlsm, xltx, xltm megnyitása és mentése; csv, tsv, txt; a bináris xlsb és a régi xls (Excel 97–2003) megnyitása és mentése új xlsx-ként. Több ablak, több munkalap.
+- **Fájlok:** xlsx, xlsm, xltx, xltm megnyitása és mentése; csv, tsv, txt; a bináris xlsb, a régi xls (Excel 97–2003), a LibreOffice ods-fájlja, és a bankok „xls” néven adott weboldalai, XML- és szövegfájljai megnyitása és mentése új xlsx-ként. Több ablak, több munkalap.
 - **Jelszó egy fájlra:** az Excel jelszavas fájljait megnyitja, és ő is úgy menti őket, hogy az Excel ugyanazzal a jelszóval nyitja
   meg (AES-256). Jelszót a Menüben adhatsz, cserélhetsz és vehetsz le. A program saját másolatai is ezt a jelszót kapják.
 - **Cellák:** beírás a cellába vagy a képletsorba; betű, méret, szín, kitöltés, szegély, igazítás, törés, döntés,
   egyesítés; számformátumok (pénznem, dátum, százalék és a többi); sor- és oszlopméret, elrejtés.
+- **Kinézet cellán belül:** egy szövegben külön szó vagy betű is lehet félkövér, színes, áthúzott, felső vagy alsó indexben (m², H₂O).
+  Kész cellastílusok egy kattintással („Jó”, „Rossz”, „Címsor 1”), és sajátot is készíthetsz.
+- **Jelölőnégyzet a cellában:** kipipálható lista kattintással vagy a szóközzel; a képletek IGAZ és HAMIS értékként számolnak vele.
+- **Védelem a véletlen átírás ellen:** megmondod, mely cellákba lehessen írni és mit lehessen még csinálni, a többi zárva marad. Kérhetsz
+  hozzá jelszót; az Excel ugyanígy érti. Ez nem titkosítás, arra a fájl jelszava való. A munkalapok sorrendje és neve is lezárható.
 - **Képletek:** több mint 400 függvény magyar és angol néven is (SZUM és SUM), beírás közben felkínálja és elmagyarázza őket;
-  tömbképletek, elnevezett cellák, hivatkozás másik munkalapra.
+  tömbképletek, hivatkozás másik munkalapra; hitel, kötvény, kincstárjegy, értékcsökkenés is, az Excellel összemérve.
+- **Honnan jön ez a szám?** Nyilak és egy lista mutatja, miből számolódik egy cella és mi épül rá; a hibáknál azt is, hol keletkeznek és mit
+  jelentenek. A képlet lépésenként is végignézhető.
+- **Célérték:** megmondod, mennyi legyen az eredmény, és a program kikeresi, mennyinek kell lennie hozzá egy másik számnak.
+- **Nevek** celláknak, számoknak, képleteknek; átnevezéskor minden képlet követi.
 - **Kész táblázatok:** a kezdőlapon havi költségvetés, bevétel-kiadás napló, számlák és határidők, leltár és címlista vár.
   A képletek készen vannak bennük, csak ki kell tölteni.
-- **Listák:** rendezés, szűrő, keresés és csere, sorozatok kitöltése húzással, rögzített fejléc.
+- **Listák:** rendezés, szűrő, keresés és csere, sorozatok kitöltése húzással, rögzített fejléc. Szűrhetsz szín, időszak (e havi, tavalyi) és
+  nagyság szerint (a legnagyobb 10), a dátumokat évek és hónapok szerint is; rendezhetsz szín szerint, saját sorrendben, és oszlopokat is.
+- **Villámkitöltés:** a „Kovács János” mellé beírod, hogy „Kovács”, megnyomod a Ctrl+E-t, és a többi sor is megkapja a
+  vezetéknevet. Megmutatja, hogyan értette a mintát, és a kijavított sorból is tanul. A család vagy a boltok neveiből saját kitöltési
+  lista készíthető.
+- **Helyesírás-ellenőrzés (F7):** végigmegy a munkalap és az alakzatok szavain, nagy gombokkal. A Windows szótárát használja; ha ahhoz a
+  nyelvhez nincs, megmondja, hol lehet feltenni. Maga semmit nem tölt le.
+- **Másolás, áthelyezés:** a cellákat egérrel is arrébb húzhatod; beillesztéskor a szám hozzáadható az ott lévőkhöz, szorozhatja
+  őket, vagy hivatkozásként követheti az eredetit.
 - **Összesítés egy kattintással:** kattints a listádba, és nyomd meg az „Összesítés” gombot az Adatok fülön: látod az összeget,
   az átlagot és a darabot, és azt, hogy mennyi van kategóriánként, havonta vagy évente. Új munkalapra is teheted, képletekkel.
 - **Kimutatás:** kattints a listádba, és nyomd meg a „Kimutatás” gombot a Beszúrás fülön. Válaszd ki, mi szerint csoportosítson
@@ -82,17 +99,26 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 - **Hivatkozás:** a cella weboldalra, e-mail-címre vagy a munkafüzet másik helyére vezethet (Ctrl+K). Ctrl + kattintás nyitja
   meg. Külső cím előtt a program mindig megmutatja a teljes címet, és megkérdez; fájlt és programot soha nem indít el, bármi
   áll is a táblázatban.
-- **Képek:** fájlból vagy a vágólapról; egérrel arrébb húzhatók és a sarkuknál méretezhetők, vagy a „Képek és
-  diagramok” panelen gombokkal. Leírást is kaphatnak a képernyőolvasónak.
+- **Képek:** fájlból vagy a vágólapról; egérrel arrébb húzhatók és a sarkuknál méretezhetők, vagy a „Képek,
+  alakzatok” panelen gombokkal. Leírást is kaphatnak a képernyőolvasónak.
+- **Alakzatok, nyilak, szövegdobozok:** 40-féle, felirattal; a színük, a betűik, a vonaluk, a nyílhegyük átállítható, elforgathatók és
+  tükrözhetők, egymás elé és mögé tehetők. A nyíl végét egyszerűen odahúzod, ahová mutasson. Az Excelben készült alakzatok is
+  látszanak, színátmenettel, árnyékkal, csoportokkal együtt; papíron és PDF-ben ugyanúgy, mint a képernyőn.
 - **Diagram készítése:** kattints egy listába, és nyomd meg a „Diagram” gombot a Beszúrás fülön (vagy Alt+F1). Három lépés: mit
   mutasson, milyen legyen, mi a címe. A fajtákat kis képek mutatják a saját számaiddal. Később bármi átírható: a fajta, a
   cím, az adatok, a színek, a színmagyarázat, a tengelyek felirata és határai.
-- **Diagram képként:** PNG-képként menthető, vagy Ctrl+C-vel levélbe, dokumentumba másolható.
-- **Diagramok a fájlokban:** az oszlop-, sáv-, vonal-, terület-, kör-, gyűrű- és pontdiagramok látszanak a munkalapon és a
+- **Tizenhét diagramfajta:** a megszokottakon kívül vízesés (mi növelte és mi csökkentette a végösszeget), hisztogram (melyik
+  nagyságból hány van), buborék, sugár, és oszlopok vonallal, ha kell, saját számokkal a jobb oldalon.
+- **Trendvonal:** hatféle, a jövőbe is meghosszabbítható, az egyenlete és a pontossága is kiírható. Ugyanaz jön ki, mint az Excelben.
+- **Diagram másolása:** Ctrl+C, Ctrl+X és Ctrl+V a táblázatban diagramként viszi át, levélbe, dokumentumba képként; PNG-képként
+  menthető is. A munkalap másolatába a diagramok is átkerülnek, és a másolat számait mutatják.
+- **Diagramok a fájlokban:** az oszlop-, sáv-, vonal-, terület-, kör-, gyűrű-, pont-, buborék- és sugárdiagramok, a vízesés és a
+  hisztogram látszanak a munkalapon és a
   nyomtatásban, követik a cellákat, és ugyanígy átírhatók. A nagyítóval (vagy dupla kattintással) egy diagram az egész
   ablakot kitölti, nagy betűkkel; ha rámutatsz egy oszlopra, pontra vagy szeletre, megjelenik a pontos értéke. Sötét
   háttéren is olvashatók.
-- **Értékgörbék:** a cellákban lévő apró diagramok (vonal, oszlop, nyereség-veszteség) is látszanak, a nyomtatásban is.
+- **Kis diagram egy cellában (értékgörbe):** vonal, oszlop vagy nyereség-veszteség, egy gombnyomással minden sor mellé. A fájlban
+  lévők is látszanak és átírhatók, a nyomtatásban is ott vannak.
 - **Vágólap:** Wordből, levélből, weboldalról és másik táblázatkezelőből a táblázat a formázásával együtt kerül át, és oda is
   így. Idegen helyről csak szöveg, szám és egyszerű formázás jöhet: képlet, hivatkozás, program nem.
 - **Cellák beszúrása és törlése:** nemcsak egész sor vagy oszlop, hanem néhány cella is; a többi lejjebb, feljebb vagy oldalra
@@ -131,7 +157,10 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
   lapok. Nagyíthatók, és egér nélkül, képernyőolvasóval is kezelhetők; ami rajtuk történt, lépésenként vonható vissza. Ha
   egy makróban akár egy olyan utasítás van, amit nem ismer, vagy ami fájlhoz, programhoz, internethez nyúlna, a makró el sem
   indul, és megmondja, melyik sor miatt.
-- **Nyomtatás** előnézettel: papír, tájolás, margó, minden oszlop egy lapra, fejléc minden lapon, oldalszám.
+- **Nyomtatás** előnézettel: papír, tájolás, margó, minden oszlop egy lapra (vagy ahány lapra szeretnéd), fejléc minden lapon,
+  oldaltörés, saját fejléc és lábléc, jegyzetek a végén; egyetlen munkalap vagy az egész munkafüzet. Az oldalak ott
+  végződnek, ahol az Excelben.
+- **PDF** egy gombbal, más program nélkül: ugyanaz, mint a papíron, a szövege kereshető.
 - **Kényelem:** betűméret 70–250%, betűvastagság, a jelek mérete, világos, sötét és neon színek; minden művelet
   visszavonható. A nagy betűkhöz a gombok és a panelek is átrendeződnek, hogy a munkalapból maradjon látható.
 - **Egér nélkül is:** minden elérhető billentyűzettel. F6 visz körbe az ablak részein (munkalap, panel, gombok, címmező,
@@ -141,11 +170,12 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 - **Súgó a programban (F1):** kereshető kézikönyv, az elején tíz lépéssel az induláshoz. Ugyanez a weben:
   [docs/MANUAL.hu.md](docs/MANUAL.hu.md).
 - **Nagy fájlok:** a több százezer soros is megnyílik; egymillió sornál a megnyitás, a rendezés és a mentés fél percig vagy tovább
-  is tarthat.
+  is tarthat. Az ablak közben sem áll meg: nagy betűkkel kiírja, mit csinál, és a „Mégse” gombbal megszakítható, ilyenkor minden az
+  előző állapotába kerül vissza.
 
 ## Hogyan vigyáz a fájljaidra?
 
-- **Amit nem ismer, azt megőrzi.** Az Excel makrói (bájtra pontosan), alakzatok, különleges kimutatások és diagramok: ezeket még nem
+- **Amit nem ismer, azt megőrzi.** Az Excel makrói (bájtra pontosan), különleges kimutatások és diagramok: ezeket még nem
   szerkeszti, de mentéskor benne maradnak a fájlban, és megnyitáskor szól róluk.
 - **Más felvétele és makrója csak kérdés után indul el.** Előbb azt is megnézheted, mit csinál. A megnyitott munkafüzeten kívül
   egyik sem fér hozzá semmihez: fájlhoz, programhoz, internethez sem. A túl sokáig futó vagy túl sok memóriát kérő makró magától
@@ -160,10 +190,10 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
 
 ## Amit még nem tud
 
-- A ritkább diagramfajtákat (buborék, sugár, felület, árfolyam, tölcsér, térkép) nem készíti és nem írja át; a helyükön
-  felirat áll, a nyomtatásban is. Diagramot kivágni vagy diagramként másolni nem lehet, csak képként. Értékgörbét még nem
-  készít. A térbeli diagram síkban látszik; a trendvonal, a hibasáv és a diagram alatti adattábla nem látszik, de a
-  fájlban megmarad.
+- A ritkább diagramfajtákat (felület, árfolyam, tölcsér, térkép, fatérkép, dobozdiagram) nem készíti és nem írja át; a helyükön
+  felirat áll, a nyomtatásban is. A térbeli diagram síkban látszik; a hibasáv és a diagram alatti adattábla nem látszik, de a
+  fájlban megmarad. Másik munkafüzetbe a diagram képként kerül át. A buborékdiagram tengelyei kicsit máshol végződhetnek, mint az
+  Excelben: itt minden buborék egészben látszik.
 - Kimutatásban nem tud egyesített címkéket, egymás mellé tett szűrőket, és olyat sem, amelynek az adatai nem a
   fájlból valók; az ilyen kimutatást megmutatja és megőrzi, de nem frissíti. Számított mezőt, kézi csoportot, saját részösszeget újat nem
   készít: ami az Excelben készült, azt frissíti.
@@ -177,8 +207,18 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
   mutatja meg.
 - Felvételből kimarad a kép beszúrása, az adatlap beállítása és az, ami más programból vagy fájlból kerül a lapra; erről a program szól. A felvétel egy
   lépése törölhető és áthelyezhető, de a tartalma nem írható át: azt a lépést újra fel kell venni. A gombok nem kerülnek a papírra.
-- Az Excel-beszélgetésekhez nem tud hozzászólni. A jegyzetek nem kerülnek a papírra. Munkalap másolásakor a diagramok
-  kimaradnak a másolatból.
+- Védett lapon a külön jelszóval megnyitható cellák itt zárva maradnak, és a zárolt cellák kijelölése nem tiltható. Jelszavas védelem
+  bekapcsolása kimarad a felvételből. Ha egy saját cellastílust törölsz, a cellák kinézete megmarad (az Excel simára állítja őket).
+- A jelölőnégyzetet az Excel közül csak a Microsoft 365 mutatja, a régebbi az IGAZ vagy HAMIS szót; Microsoft 365-tel még nem volt próba.
+  A színátmenetes és mintás kitöltés egy színnel látszik, és nem készíthető; a munkafüzet színeit (téma) sem cseréli.
+- Az Excel-beszélgetésekhez nem tud hozzászólni. Munkalap másolásakor a szeletelők kimaradnak a másolatból.
+- Tíz ritka alakzat (körbe hajló és suhanó nyíl, két fogaskerék, tölcsér, néhány sarokdísz) helyén feliratos doboz áll. A mintás kitöltés egy
+  színnel látszik, a ragyogás, a tükröződés és a térhatás nem. A vonal nem követi az alakzatot, amelyhez az Excelben hozzákötötték; csoportot
+  nem készít és nem bont szét, a csoportban lévő feliratot nem írja át.
+- A helyesírás írás közben nem jelez és nem javít, és a jegyzeteket nem nézi. Magyar szótár csak akkor van, ha a Windowsban fel van téve.
+- A villámkitöltés egyetlen szabályt keres az egész oszlopra; amit több különböző szabály írna le, abban csak a hasonló sorokat tölti ki.
+- Nyomtatásban a ritkább diagramok helyén feliratos keret áll. A fejlécben lévő képet kinyomtatja, de újat nem tesz
+  oda. A PDF-ben nincs jelszó, és nincsenek benne a képernyőolvasóknak szóló jelölések (címsorok, táblázatok).
 - Táblázat sorai közé nem kerülhet részösszeg; ott az összesítés vagy az összesítő sor segít, vagy lehet belőle sima lista.
   Szűrt listában, amíg sorok vannak elrejtve, részösszeg sem készíthető, és ismétlődő sor sem törölhető.
 - Az adatlapon képletet nem lehet beírni, és nem nyomtatható. A beállításait csak ez a program ismeri: a fájlban maradnak, de az
@@ -188,6 +228,7 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
   nem utasítja vissza, hanem megmutatja. Kapcsolat készítése felvételből kimarad, a lekérdezés nem.
 - A lekérdezés eredménye nem követi a táblázat későbbi változásait: olyankor újat kell készíteni.
 - Szöveget jelnél oszt szét, megadott számú betű után nem.
+- Az Excelben ikon szerint beállított szűrőt megőrzi és alkalmazza, de újat így nem készít. A dátumok a szűrő listájában napokig nyílnak, órákig nem.
 - Szűrt lista mellett, ha sorok vannak elrejtve, cellákat csak a lista teljes szélességében lehet beszúrni vagy törölni.
 - A beviteli szabály csak a begépelt adatot ellenőrzi; a beillesztett, kitöltött vagy képlettel később megváltozó hibás érték a
   cellában marad, ezt a „Hibás adatok megjelölése” mutatja meg.
@@ -202,15 +243,20 @@ szerkeszti és menti, a Microsoft Office-ra nincs szüksége. Magyarul és angol
   makrólapok és a külső lekérdezések; a program felsorolja, mi maradt ki. Az xls-fájlt soha nem írja felül: új xlsx készül.
 - Bináris fájlból (xlsb) szinte minden átjön; kimaradnak az egyéni nézetek, a makrólapok, a kocka- és adatmodell-alapú kimutatások (a számaik
   megmaradnak). Ezt is felsorolja, és az xlsb-t sem írja felül.
+- OpenDocument-fájlból (ods) nem jönnek át a diagramok, alakzatok, gombok, kimutatások (a számaik igen), makrók, a lapvédelem jelszava, és azok a
+  képletek, amelyeket az Excel nem ismer (az eredményük igen). Ods-fájlt menteni nem tud. A minták az Excellel és kézzel készültek, valódi
+  LibreOffice-fájllal még nem volt próba.
+- Weboldalból (htm, mht, vagy a bank „xls”-e) csak a táblázat jön át, a képek és hivatkozások nem, a képleteknek az eredménye. Ha az Excel több munkalapot
+  mentett weboldalként (külön mappába), azt nem nyitja meg: más fájlokhoz nem nyúl. SYLK- és DIF-fájlt nem ismer.
 - Ezeket a függvényeket nem számolja újra, ott az Excel által tárolt eredmény látszik (az angol nevük; a magyar nevük ugyanezt jelenti):
-  - kötvények, kincstárjegyek, értékcsökkenés francia módra: `ACCRINT`, `ACCRINTM`, `AMORDEGRC`, `AMORLINC`, `COUPDAYBS`, `COUPDAYS`, `COUPDAYSNC`, `COUPNCD`, `COUPNUM`, `COUPPCD`, `DISC`, `DURATION`, `INTRATE`, `MDURATION`,
-  `ODDFPRICE`, `ODDFYIELD`, `ODDLPRICE`, `ODDLYIELD`, `PRICE`, `PRICEDISC`, `PRICEMAT`, `RECEIVED`, `TBILLEQ`, `TBILLPRICE`, `TBILLYIELD`, `YIELD`, `YIELDDISC`, `YIELDMAT`;
   - komplex számok: `COMPLEX` és az összes `IM…` kezdetű; Bessel: `BESSELI`, `BESSELJ`, `BESSELK`, `BESSELY`;
   - előrejelzés: `FORECAST.ETS` és a hozzá tartozó `.CONFINT`, `.SEASONALITY`, `.STAT`; összesítés képlettel: `GROUPBY`, `PIVOTBY`, `PERCENTOF`, `TRIMRANGE`;
   - kockák és külső adatok: a `CUBE…` kezdetűek, `RTD`, `WEBSERVICE`, `FILTERXML`, `FIELDVALUE`, `STOCKHISTORY`, `IMAGE`, `TRANSLATE`, `DETECTLANGUAGE`, `COPILOT`;
   - keleti nyelvek és más ritkaságok: `ASC`, `DBCS`, `PHONETIC`, `BAHTTEXT`, a `THAI…` és `ROUNDBAHT…` kezdetűek, `DATESTRING`, `NUMBERSTRING`, `USDOLLAR`, `INFO`.
 - Képletben a pontot is tizedesjelnek veszi, ha szövegből lesz szám: `"1.5"+0` itt 1,5, a magyar Excelben január 5-e. Néhány képtelenül nagy
   számnál (`SIN(1E+10)`, `MARADÉK(1E+17;7)`) az Excel hibát ad, a Mátrix eredményt.
+- Kamatláb és hozam keresésénél (`RÁTA`, `BMR`, `XBMR`, `HOZAM`) a Mátrix ott is talál megoldást, ahol az Excel feladja és hibát ír. A `SZELVÉNYIDŐ` tényleges
+  napokkal számolva (1-es alap) hónap végi lejáratnál 1–3 nappal eltérhet az Excelétől.
 - A betűk azok, amelyek a Windowsban vannak. Más gépen, más nyomtatóval a sorok törése eltérhet az Excelétől.
 
 ## Indítás

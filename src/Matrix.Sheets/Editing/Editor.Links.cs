@@ -87,7 +87,7 @@ public sealed partial class Editor
     /// <param name="shown">What an empty cell gets.</param>
     private void PutLink(Sheet sheet, CellPos at, string? address, string? place, string? text, string shown)
     {
-        CheckObjects(sheet);
+        CheckMay(sheet, Permissions.Links);
         at = Owner(sheet, at);
         using var note = Note(sheet, Area.Of(at.Row, at.Col), () => new LinkStep(address, place, text));
         CheckCells(sheet, Area.Of(at.Row, at.Col));
@@ -119,7 +119,7 @@ public sealed partial class Editor
     /// <summary>Takes the links off some cells; the texts stay, without the look of a link.</summary>
     public void DeleteLinks(Sheet sheet, IReadOnlyList<Area> areas)
     {
-        CheckObjects(sheet);
+        CheckMay(sheet, Permissions.Links);
         using var note = Note(sheet, areas, () => new DeleteLinksStep());
         var gone = sheet.Links.All.Where(l => areas.Any(a => a.Overlaps(l.Area))).ToList();
         if (gone.Count == 0)

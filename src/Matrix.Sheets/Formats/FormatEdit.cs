@@ -33,7 +33,7 @@ public static class FormatEdit
 
     public static readonly IReadOnlyList<string> DateCodes =
     [
-        BuiltInFormats.ShortDate, "yyyy\\-mm\\-dd", "yyyy\\.\\ mmmm\\ d\\.", "yyyy\\.\\ mmm\\ d\\.", "mmmm\\ d\\.", "yyyy\\.\\ mmmm", "dddd", "yyyy\\.\\ mmmm\\ d\\.,\\ dddd", "dd\\.mm\\.yyyy", "d/m/yyyy", "m/d/yyyy", BuiltInFormats.ShortDateTime,
+        BuiltInFormats.ShortDate, "yyyy\\-mm\\-dd", "yyyy\\.\\ mmmm\\ d\\.", "[$-40E]yyyy\\.\\ mmm\\ d\\.", "mmmm\\ d\\.", "yyyy\\.\\ mmmm", "dddd", "yyyy\\.\\ mmmm\\ d\\.,\\ dddd", "dd\\.mm\\.yyyy", "d/m/yyyy", "m/d/yyyy", BuiltInFormats.ShortDateTime,
     ];
 
     public static readonly IReadOnlyList<string> TimeCodes = ["h:mm", "h:mm:ss", "h:mm AM/PM", "[h]:mm", "[h]:mm:ss", "mm:ss.0"];

@@ -12,7 +12,7 @@ namespace Matrix.Sheets.UI.Panels;
 /// <summary>A column of a text file, and how it is understood.</summary>
 public sealed class ImportColumnItem(ImportPanel panel, int index, string name, ImportColumn kind) : ObservableObject
 {
-    private ImportColumn _kind = kind;
+    private ImportColumn _kind = kind.Kind == ImportKind.Auto ? new ImportColumn(ImportKind.Auto) : kind;
 
     public int Index { get; } = index;
 
@@ -49,7 +49,7 @@ public sealed class ImportPanel : PanelViewModel
     private bool _busy;
 
     internal ImportPanel(WorkbookViewModel book, TextSource source)
-        : base(book, "Import_Title")
+        : base(book, source.Import.IsPage ? "Import_PageTitle" : "Import_Title")
     {
         (_source, _import, _plan) = (source, source.Import, source.Plan);
         DoneCommand = new RelayCommand(book.ClosePanel);
@@ -67,6 +67,12 @@ public sealed class ImportPanel : PanelViewModel
     public string CancelText => Loc.Get(_source.IsNew ? "Import_Cancel" : "Import_Back");
 
     // ---- Choices ----
+
+    /// <summary>What is packed into a web archive says itself how its letters are written.</summary>
+    public bool HasEncodings => _import.Encodings.Count > 1;
+
+    /// <summary>The columns of a page are given.</summary>
+    public bool HasSeparator => !_import.IsPage;
 
     public IReadOnlyList<Option<int>> Encodings => [.. _import.Encodings.Select(e => new Option<int>(e.CodePage, NameOf(e)))];
 
@@ -115,7 +121,14 @@ public sealed class ImportPanel : PanelViewModel
             if (value is not null && value.Value != _plan.Separator)
             {
                 // Other columns: everything about them is guessed again.
+                var lines = _import.Preface;
                 Read(_import.Guessed(new ImportPlan { Encoding = _plan.Encoding, Separator = value.Value }), columns: true);
+                if (_plan.Separator != value.Value)
+                {
+                    // It was called off, or there are too many columns: the lines above the list are those of the old one again.
+                    _import.Preface = lines;
+                    RaiseAll();
+                }
             }
         }
     }
@@ -187,7 +200,12 @@ public sealed class ImportPanel : PanelViewModel
         MoreColumns = count > MostColumns ? Loc.F("Import_MoreColumns", MostColumns) : null;
     }
 
-    internal void SetColumn(int index, ImportColumn kind) => Read(_plan.With(index, kind));
+    internal void SetColumn(int index, ImportColumn kind)
+    {
+        // "As it seems" is what it seemed at first, with the order of the days that was found out then.
+        var seemed = _plan.Separator == _import.Guess.Separator ? _import.Guess.Column(index) : default;
+        Read(_plan.With(index, kind.Kind == ImportKind.Auto && seemed.Kind == ImportKind.Auto ? seemed : kind));
+    }
 
     // ---- Reading ----
 
@@ -218,7 +236,7 @@ public sealed class ImportPanel : PanelViewModel
                 {
                     Editor.ImportAgain(sheet, _import, plan);
                 }
-            });
+            }, cells: long.MaxValue);
             if (done)
             {
                 _plan = _source.Plan = plan;

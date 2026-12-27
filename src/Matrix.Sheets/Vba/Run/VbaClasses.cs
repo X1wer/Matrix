@@ -115,7 +115,7 @@ internal static partial class VbaClasses
 
     static VbaClasses()
     {
-        foreach (var c in new[] { Library, Global, Application, WorksheetFunction, Workbook, Worksheet, Sheets, Range, Areas, Font, Interior, Border, Borders, Window, Collection, Err, Debug, Names, Name, Comment, Sort, SortFields, Tab, AutoFilter })
+        foreach (var c in new[] { Library, Global, Application, WorksheetFunction, Workbook, Worksheet, Sheets, Range, Areas, Font, Interior, Border, Borders, Window, Collection, Err, Debug, Names, Name, Comment, Sort, SortFields, SortField, SortOnValue, Tab, Protection, Style, Characters, AutoFilter, Filters, Filter })
         {
             All.Add(c.Name, c);
         }

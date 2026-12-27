@@ -23,17 +23,7 @@ public sealed partial class Editor
     /// <summary>The cell whose note or link counts for a cell: in a merged area it is the first one.</summary>
     public static CellPos Owner(Sheet sheet, CellPos at) => sheet.MergeAt(at.Row, at.Col)?.TopLeft ?? at;
 
-    private static void CheckObjects(Sheet sheet)
-    {
-        if (!sheet.IsWorksheet)
-        {
-            throw new EditRefusedException("refused.notWorksheet");
-        }
-        if (sheet.IsProtected)
-        {
-            throw new EditRefusedException("refused.protected");
-        }
-    }
+    private void CheckObjects(Sheet sheet) => CheckMay(sheet, Permissions.Objects);
 
     /// <summary>
     /// Writes the note of a cell; an empty text takes it away. The name of an author at its beginning stays. New notes

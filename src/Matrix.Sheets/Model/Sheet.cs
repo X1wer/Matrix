@@ -50,14 +50,29 @@ public sealed class Sheet
     /// <summary>False for chart sheets and other kinds this program only keeps.</summary>
     public bool IsWorksheet { get; }
 
-    public CellStore Cells { get; } = new();
+    public CellStore Cells
+    {
+        get
+        {
+            Book.Seen();
+            return field;
+        }
+    } = new();
 
     public IReadOnlyList<ColSpan> Columns { get; internal set; } = [];
 
     public IReadOnlyList<Area> Merges { get; internal set; } = [];
 
     /// <summary>The sheet's XML with an empty "sheetData"; never changed in place, only replaced (<see cref="Workbook.SetXml"/>).</summary>
-    public XElement Xml { get; internal set; }
+    public XElement Xml
+    {
+        get
+        {
+            Book.Seen();
+            return field;
+        }
+        internal set;
+    }
 
     /// <summary>The part of the file; null for a sheet that has not been saved yet.</summary>
     public string? Part { get; internal set; }
@@ -160,6 +175,9 @@ public sealed class Sheet
 
     /// <summary>How the cell looks, with what the rules change on it.</summary>
     public CellStyle LookAt(int row, int col) => Rules.At(row, col)?.Style ?? BaseLook(row, col);
+
+    /// <summary>Whether the box in a cell is ticked; null when it shows none. An empty cell made for a box shows one without a tick.</summary>
+    public bool? BoxAt(int row, int col) => Cells.Get(row, col) is not { } cell || !Book.Styles[cell.Style].IsBox ? null : ValueAt(row, col) switch { { IsBool: true, Bool: var on } => on, { IsEmpty: true } => false, _ => null };
 
     // ---- Tables ----
 
@@ -301,15 +319,18 @@ public sealed class Sheet
     /// </summary>
     public SheetView? LastView { get; set; }
 
-    /// <summary>In characters; what a column without a width of its own has.</summary>
-    public double DefaultColWidth
+    /// <summary>In characters; what a column without a width of its own has, with a font whose digits are 7 pixels wide.</summary>
+    public double DefaultColWidth => ColWidthFor(7);
+
+    /// <summary>
+    /// The same for another font. When the file does not say it, there is room for eight digits and the margins, made up to a multiple
+    /// of eight pixels.
+    /// </summary>
+    internal double ColWidthFor(double digit)
     {
-        get
-        {
-            var f = Element("sheetFormatPr");
-            var width = Read(f, "defaultColWidth", 0);
-            return width > 0 ? width : Read(f, "baseColWidth", 8) + 5.0 / 7;
-        }
+        var f = Element("sheetFormatPr");
+        var width = Read(f, "defaultColWidth", 0);
+        return width > 0 ? width : Math.Truncate(Math.Ceiling(((Math.Clamp(Read(f, "baseColWidth", 8), 0, 255) * digit) + 5) / 8) * 8 / digit * 256) / 256;
     }
 
     /// <summary>In points.</summary>
@@ -317,7 +338,29 @@ public sealed class Sheet
 
     public bool RowsHiddenByDefault => Flag(Element("sheetFormatPr"), "zeroHeight", false);
 
-    public bool IsProtected => Flag(Element("sheetProtection"), "sheet", false);
+    public bool IsProtected => Lock.IsOn;
+
+    private SheetLock? _lock;
+    private XElement? _lockXml;
+
+    /// <summary>The protection of the sheet: whether it is on, and what it lets through.</summary>
+    public SheetLock Lock
+    {
+        get
+        {
+            if (_lock is null || !ReferenceEquals(_lockXml, Xml))
+            {
+                (_lock, _lockXml) = (new SheetLock(Element("sheetProtection"), Element("protectedRanges")), Xml);
+            }
+            return _lock;
+        }
+    }
+
+    /// <summary>Macros of Excel may work on it although it is protected ("UserInterfaceOnly"). No file says so: it lasts as long as the workbook is open.</summary>
+    internal bool IsOpenToMacros { get; set; }
+
+    /// <summary>The protection that was taken off last, with the right password.</summary>
+    internal XElement? LastLock { get; set; }
 
     /// <summary>The area with filter buttons (its first row is the header).</summary>
     public Area? FilterArea => A1.TryRange((string?)Element("autoFilter")?.Attribute("ref") ?? "", out var a) ? a : null;

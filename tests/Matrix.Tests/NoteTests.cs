@@ -193,11 +193,12 @@ public class NoteTests
 
         var (book, ed, s) = Sample();
         var (second, left) = ed.DuplicateSheet(s);
-        Assert.True(left);
+        Assert.False(left);
         Assert.Equal(2, second.Notes.Count);
         Assert.Equal(6, second.Links.All.Count());
-        Assert.Equal(["Kép 2", "Szövegdoboz 3"], Drawing.Of(second).Select(d => d.Name));
-        Assert.Equal(FullSample.Picture, Drawing.Of(second)[0].Image);
+        Assert.Equal(Drawing.Of(s).Select(d => d.Name), Drawing.Of(second).Select(d => d.Name));
+        Assert.Contains(Drawing.Of(second), d => d.Kind == DrawingKind.Chart);
+        Assert.Equal(FullSample.Picture, Drawing.Of(second).First(d => d.Kind == DrawingKind.Picture).Image);
         Saved(book);
     }
 
@@ -430,7 +431,7 @@ public class NoteTests
     public void AProtectedSheetKeepsItsNotesAndPictures()
     {
         var (book, ed, s) = Sample();
-        book.History.Run("test", () => book.SetXml(s, "sheetProtection", new System.Xml.Linq.XElement(Sheet.Ns + "sheetProtection", new System.Xml.Linq.XAttribute("sheet", 1))));
+        book.History.Run("test", () => book.SetXml(s, "sheetProtection", new System.Xml.Linq.XElement(Sheet.Ns + "sheetProtection", new System.Xml.Linq.XAttribute("sheet", 1), new System.Xml.Linq.XAttribute("objects", 1))));
         Refused("refused.protected", () => ed.SetNote(s, At("A4"), "x"));
         Refused("refused.protected", () => ed.DeleteNotes(s, [Area.Whole]));
         Refused("refused.protected", () => ed.SetLink(s, At("A4"), LinkTarget.From("https://example.com/")!));

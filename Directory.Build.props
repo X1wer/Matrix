@@ -3,7 +3,7 @@
 <Project>
   <PropertyGroup>
     <!-- The single source of the program's version (the release script reads it from here). -->
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Product>Mátrix</Product>
     <Company>Mátrix contributors</Company>
     <Copyright>Copyright 2026 Mátrix contributors. GPL-3.0-or-later.</Copyright>

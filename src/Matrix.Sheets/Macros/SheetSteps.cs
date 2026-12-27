@@ -96,12 +96,33 @@ public sealed record PageStep(PageSettings Page) : MacroStep
 {
     internal override bool NeedsPlace => false;
 
-    internal override IEnumerable<(string On, Area Area)> Sources() => Page.PrintArea is { } a ? [(On, a)] : [];
+    // Several areas stay where they are.
+    internal override IEnumerable<(string On, Area Area)> Sources() => Page.PrintArea is { } a && Page.PrintAreas is null ? [(On, a)] : [];
 
-    internal override void Play(Player p) => p.Editor.SetPage(p.Sheet(this), Page.PrintArea is { } a ? Page with { PrintArea = p.Place(this, On, a).Area } : Page);
+    internal override void Play(Player p) => p.Editor.SetPage(p.Sheet(this), Page.PrintArea is { } a && Page.PrintAreas is null ? Page with { PrintArea = p.Place(this, On, a).Area } : Page);
 
-    internal override bool IsSound() => base.IsSound() && Page.Paper is >= 1 and <= 200 && Page.Scale is >= 10 and <= 400 && new[] { Page.Left, Page.Right, Page.Top, Page.Bottom }.All(m => m is >= 0 and <= 40)
-        && Page.Header.Length <= 1000 && Page.Footer.Length <= 1000 && Page.TitleRows is null or { First: >= 0, Last: < A1.MaxRows };
+    internal override bool IsSound() => base.IsSound() && Page.Paper is >= 1 and <= 200 && Page.Scale is >= 10 and <= 400 && new[] { Page.Left, Page.Right, Page.Top, Page.Bottom, Page.HeaderAt, Page.FooterAt }.All(m => m is >= 0 and <= 40)
+        && new[] { Page.Header, Page.Footer, Page.FirstHeader, Page.FirstFooter, Page.EvenHeader, Page.EvenFooter }.All(t => t is { Length: <= 1000 })
+        && (Page.TitleRows is not { } t || t.First >= 0 && t.First <= t.Last && t.Last < A1.MaxRows) && (Page.TitleCols is not { } c || c.First >= 0 && c.First <= c.Last && c.Last < A1.MaxCols)
+        && Page.Wide is >= 1 and <= 32_767 && Page.Tall is >= 1 and <= 32_767 && Enum.IsDefined(Page.Notes) && Enum.IsDefined(Page.Errors) && Page.FirstNumber is null or (>= -32_768 and <= 32_767)
+        && (Page.PrintAreas is not { } list || Page.PrintArea is not null && list.Length <= 1000 && list.Split(',').All(a => A1.TryRange(a, out _)));
+}
+
+/// <summary>A new page begins with the first row or column of the area, or not any more.</summary>
+public sealed record PageBreakStep(bool Rows, bool Set) : MacroStep
+{
+    internal override void Play(Player p)
+    {
+        var (sheet, area) = p.Place(this);
+        p.Editor.BreakPage(sheet, area, Rows, Set);
+    }
+}
+
+public sealed record ClearBreaksStep : MacroStep
+{
+    internal override bool NeedsPlace => false;
+
+    internal override void Play(Player p) => p.Editor.ClearBreaks(p.Sheet(this));
 }
 
 // ---- Sheets ----

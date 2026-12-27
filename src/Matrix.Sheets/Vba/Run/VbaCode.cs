@@ -102,7 +102,7 @@ internal enum VbaOp : byte
     CaseRange,
 
     /// <summary>Jumps to A when the loop is over; B: counter, limit and step stand one after the other from here.</summary>
-    ForTest, ForNext,
+    ForKind, ForTest, ForNext,
 
     EachStart, EachNext,
 

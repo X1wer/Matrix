@@ -79,6 +79,7 @@ public sealed partial class Editor
         var filled = Book.Calculator.ValuesIn(sheet, list.Data).Select(v => v.Row).ToHashSet();
         for (var r = list.Data.Row1; r <= list.Data.Row2; r++)
         {
+            WorkGuard.Tick();
             if (skip.Contains(r) || !filled.Contains(r))
             {
                 continue;
@@ -116,7 +117,7 @@ public sealed partial class Editor
     public Sheet AddSummary(ListPlace list, SummaryPlan plan, string sheetName)
     {
         CheckStructure();
-        CheckFilter(list.Sheet);
+        CheckOpen(list.Sheet);
         var groups = list.HasRows ? SummaryGroups(list, plan) : [];
         if (groups.Count == 0)
         {

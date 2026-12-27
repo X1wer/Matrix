@@ -11,6 +11,7 @@ using Matrix.Sheets.Charts;
 using Matrix.Sheets.Files.Binary;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 
 namespace Matrix.Sheets.Files;
 
@@ -107,7 +108,7 @@ public sealed class XlsxReader
         _book.Date1904 = Sheet.Flag(xml.Element(n + "workbookPr"), "date1904", false);
         _strings = SharedStrings.Read(_package, _package.RelOfKind(main, "sharedStrings")?.Target);
         _book.Strings = _strings;
-        _book.Styles = new StyleTable(Optional(main, "styles"), Optional(main, "theme"));
+        _book.Styles = new StyleTable(Optional(main, "styles"), Optional(main, "theme"), Optional(main, "FeaturePropertyBag"));
         _dynamic = DynamicMarks(Optional(main, "sheetMetadata"));
 
         foreach (var e in xml.Element(n + "sheets")?.Elements() ?? [])
@@ -490,6 +491,7 @@ public sealed class XlsxReader
             r.Read();
             while (!r.EOF && r.NodeType != XmlNodeType.EndElement)
             {
+                Common.Editing.StopSign.Look();
                 if (r.NodeType != XmlNodeType.Element || r.LocalName != "row")
                 {
                     r.Skip();
@@ -979,8 +981,8 @@ public sealed class XlsxReader
                 switch (rel.Kind)
                 {
                     case "drawing":
-                        // The buttons this program has laid there are shown, and work.
-                        if (_package.Xml(rel.Target)?.Descendants().Count(e => e.Name.LocalName is "sp" or "cxnSp" && !e.Ancestors().Any(a => a.Name.LocalName == "Fallback")) > Drawing.Of(s).Count(d => d.Button is not null || d is { Macro: not null, Kind: DrawingKind.Shape }))
+                        // Shapes are drawn; it is told only when there is one nobody here knows.
+                        if (Drawing.Of(s) is var drawings && ShapePicture.Of(s, drawings) is var drawn && drawings.Any(d => d.Kind == DrawingKind.Shape && d.Button is null && !drawn.ContainsKey(d.Index)))
                         {
                             _notices.Add("shapes");
                         }

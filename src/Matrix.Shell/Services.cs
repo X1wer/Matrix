@@ -182,6 +182,16 @@ public interface IOpener
 {
     /// <returns>False when Windows could not open it.</returns>
     bool Open(string address);
+
+    /// <summary>Opens a PDF the program has just made, in whatever program shows such files.</summary>
+    /// <returns>False when Windows could not open it.</returns>
+    bool OpenPdf(string path);
+
+    /// <summary>Shows a file in its folder.</summary>
+    void ShowInFolder(string path);
+
+    /// <summary>Shows the page of Windows' settings with the languages. It is only shown: what is done there the user does.</summary>
+    void OpenLanguageSettings();
 }
 
 public sealed class WindowsOpener : IOpener
@@ -194,9 +204,21 @@ public sealed class WindowsOpener : IOpener
         {
             return false;
         }
+        return Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    // Nothing but a PDF: Windows would start a program just as readily.
+    public bool OpenPdf(string path) => string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(path) && Start(new ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
+
+    public void ShowInFolder(string path) => Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{Path.GetFullPath(path)}\""));
+
+    public void OpenLanguageSettings() => Start(new ProcessStartInfo("ms-settings:regionlanguage") { UseShellExecute = true });
+
+    private static bool Start(ProcessStartInfo what)
+    {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            using var process = Process.Start(what);
             return true;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -215,6 +237,12 @@ public sealed class TestOpener : IOpener
         Opened.Add(address);
         return true;
     }
+
+    public bool OpenPdf(string path) => Open(path);
+
+    public void ShowInFolder(string path) => Open("folder: " + path);
+
+    public void OpenLanguageSettings() => Open("settings: languages");
 }
 
 /// <summary>Asks for a file; tests answer by themselves.</summary>

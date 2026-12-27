@@ -1,135 +1,115 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
-using System.Text;
 using System.Windows;
 using System.Windows.Media;
+using Matrix.Sheets.Editing;
+using Matrix.Sheets.Files;
+using Matrix.Sheets.Model;
 
 namespace Matrix.Sheets.UI.Printing;
 
-/// <summary>Header and footer texts in Excel's notation: "&amp;L…&amp;C…&amp;R…" with signs for page numbers, dates and fonts.</summary>
+/// <summary>Draws headers and footers; what stands in them reads <see cref="HeaderCode"/>.</summary>
 public static class HeaderText
 {
-    public sealed record Run(string Text, string Font, double Size, bool Bold, bool Italic, bool Underline, bool Strike);
-
-    /// <summary>What the signs stand for.</summary>
-    public sealed record Values(int Page, int Pages, DateTime Now, string Sheet, string File, string Folder, CultureInfo Culture);
-
-    /// <summary>The left, middle and right part.</summary>
-    public static IReadOnlyList<Run>[] Parse(string code, Values v)
+    public sealed record Run(string Text, string Font, double Size, bool Bold, bool Italic, bool Underline, bool Strike)
     {
-        var parts = new[] { new List<Run>(), new List<Run>(), new List<Run>() };
-        var part = 1;
-        var (font, size) = ("Calibri", 11.0);
-        bool bold = false, italic = false, underline = false, strike = false;
-        var text = new StringBuilder();
-        void Flush()
-        {
-            if (text.Length > 0)
-            {
-                parts[part].Add(new Run(text.ToString(), font, size, bold, italic, underline, strike));
-                text.Clear();
-            }
-        }
-        void Part(int to)
-        {
-            Flush();
-            part = to;
-            (font, size, bold, italic, underline, strike) = ("Calibri", 11, false, false, false, false);
-        }
-        for (var i = 0; i < code.Length; i++)
-        {
-            if (code[i] != '&' || i + 1 >= code.Length)
-            {
-                text.Append(code[i]);
-                continue;
-            }
-            var sign = code[++i];
-            switch (char.ToUpperInvariant(sign))
-            {
-                case 'L': Part(0); break;
-                case 'C': Part(1); break;
-                case 'R': Part(2); break;
-                case 'P':
-                    // "&P+3" counts on from three.
-                    var page = v.Page;
-                    if (i + 2 < code.Length && code[i + 1] is '+' or '-' && char.IsAsciiDigit(code[i + 2]))
-                    {
-                        var minus = code[i + 1] == '-';
-                        var n = 0;
-                        for (i += 2; i < code.Length && char.IsAsciiDigit(code[i]) && n < 100000; i++)
-                        {
-                            n = (n * 10) + (code[i] - '0');
-                        }
-                        i--;
-                        page += minus ? -n : n;
-                    }
-                    text.Append(page.ToString(CultureInfo.InvariantCulture));
-                    break;
-                case 'N': text.Append(v.Pages.ToString(CultureInfo.InvariantCulture)); break;
-                case 'D': text.Append(v.Now.ToString("d", v.Culture)); break;
-                case 'T': text.Append(v.Now.ToString("t", v.Culture)); break;
-                case 'A': text.Append(v.Sheet); break;
-                case 'F': text.Append(v.File); break;
-                case 'Z': text.Append(v.Folder); break;
-                case 'B': Flush(); bold = !bold; break;
-                case 'I': Flush(); italic = !italic; break;
-                case 'U' or 'E': Flush(); underline = !underline; break;
-                case 'S': Flush(); strike = !strike; break;
-                case 'G' or 'X' or 'Y' or 'O' or 'H': break;
-                case 'K':
-                    // A colour: six digits, or two of the theme and a sign with three more.
-                    i = Math.Min(code.Length - 1, i + 6);
-                    break;
-                case '"':
-                    var end = code.IndexOf('"', i + 1);
-                    if (end > 0)
-                    {
-                        Flush();
-                        var f = code[(i + 1)..end].Split(',');
-                        font = f[0] is "-" or "" ? font : f[0];
-                        var style = f.Length > 1 ? f[1] : "";
-                        bold = style.Contains("Bold", StringComparison.OrdinalIgnoreCase) || style.Contains("Félkövér", StringComparison.OrdinalIgnoreCase);
-                        italic = style.Contains("Italic", StringComparison.OrdinalIgnoreCase) || style.Contains("Dőlt", StringComparison.OrdinalIgnoreCase);
-                        i = end;
-                    }
-                    break;
-                case >= '0' and <= '9':
-                    Flush();
-                    var s = 0;
-                    for (; i < code.Length && char.IsAsciiDigit(code[i]) && s < 1000; i++)
-                    {
-                        s = (s * 10) + (code[i] - '0');
-                    }
-                    i--;
-                    size = Math.Clamp(s, 1, 409);
-                    break;
-                case '&': text.Append('&'); break;
-            }
-        }
-        Flush();
-        return parts;
+        public Color Color { get; init; } = Colors.Black;
+
+        /// <summary>A picture stands here; it is drawn apart from the words.</summary>
+        public bool IsPicture { get; init; }
     }
 
-    public static void Draw(DrawingContext dc, IReadOnlyList<Run>[] parts, double left, double width, double y, bool fromBottom, double scale)
+    /// <summary>What the signs stand for, and the font of what has none of its own: that of the workbook.</summary>
+    public sealed record Values(int Page, int Pages, DateTime Now, string Sheet, string File, string Folder, CultureInfo Culture)
+    {
+        public string Font { get; init; } = "Calibri";
+
+        public double Size { get; init; } = 11;
+
+        /// <summary>For the colours of the theme.</summary>
+        public Palette? Colors { get; init; }
+    }
+
+    /// <summary>The left, middle and right part.</summary>
+    public static IReadOnlyList<Run>[] Parse(string code, Values v) => [.. HeaderCode.Split(code).Select(part => HeaderCode.Read(part).Select(p => RunOf(p, v)).Where(r => r.Text.Length > 0 || r.IsPicture).ToList())];
+
+    private static Run RunOf(HeaderPiece p, Values v)
+    {
+        var text = p.Field switch
+        {
+            HeaderField.Text => p.Text,
+            HeaderField.Page => (v.Page + p.Add).ToString(CultureInfo.InvariantCulture),
+            HeaderField.Pages => (v.Pages + p.Add).ToString(CultureInfo.InvariantCulture),
+            HeaderField.Date => v.Now.ToString("d", v.Culture),
+            HeaderField.Time => v.Now.ToString("t", v.Culture),
+            HeaderField.Sheet => v.Sheet,
+            HeaderField.File => v.File,
+            HeaderField.Folder => v.Folder,
+            _ => "",
+        };
+        var look = p.Look;
+        // Raised and lowered letters are smaller; their line stays the same.
+        return new Run(text, look.Font ?? v.Font, (look.Size > 0 ? look.Size : v.Size) * (look.Raised != 0 ? 0.66 : 1), look.Bold, look.Italic, look.Underline || look.DoubleUnderline, look.Strike)
+        {
+            Color = ColorOf(look.Color, v.Colors), IsPicture = p.Field == HeaderField.Picture,
+        };
+    }
+
+    /// <summary>"FF0000", or "04+040": the fifth colour of the theme, 40% lighter.</summary>
+    private static Color ColorOf(string? code, Palette? colors)
+    {
+        if (code is not { Length: 6 })
+        {
+            return Colors.Black;
+        }
+        if (code[2] is '+' or '-')
+        {
+            return colors is not null && int.TryParse(code.AsSpan(0, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var theme) && int.TryParse(code.AsSpan(3), NumberStyles.None, CultureInfo.InvariantCulture, out var tint)
+                && colors.Read(new System.Xml.Linq.XElement("color", new System.Xml.Linq.XAttribute("theme", theme), new System.Xml.Linq.XAttribute("tint", (code[2] == '-' ? -tint : tint) / 100.0))) is { } c ? Grid.CellPainter.ToColor(c) : Colors.Black;
+        }
+        return int.TryParse(code, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb) ? Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : Colors.Black;
+    }
+
+    /// <param name="dc">Where to draw.</param>
+    /// <param name="parts">The left, middle and right part.</param>
+    /// <param name="left">The left edge.</param>
+    /// <param name="width">From there to the right edge.</param>
+    /// <param name="y">The top of a header, the bottom of a footer.</param>
+    /// <param name="fromBottom">It is a footer.</param>
+    /// <param name="scale">How much smaller everything becomes.</param>
+    /// <param name="pictures">The picture of each part; null where there is none.</param>
+    public static void Draw(DrawingContext dc, IReadOnlyList<Run>[] parts, double left, double width, double y, bool fromBottom, double scale, (ImageSource Image, Size Size)?[]? pictures = null)
     {
         for (var i = 0; i < 3; i++)
         {
-            if (parts[i].Count == 0)
+            double At(double wide) => i switch { 0 => left, 1 => left + ((width - wide) / 2), _ => left + width - wide };
+            // Pictures lie under the words.
+            if (pictures?[i] is { } picture && parts[i].Any(r => r.IsPicture))
+            {
+                var size = new Size(picture.Size.Width * scale, picture.Size.Height * scale);
+                dc.DrawImage(picture.Image, new Rect(new Point(At(size.Width), fromBottom ? y - size.Height : y), size));
+            }
+            var words = parts[i].Where(r => !r.IsPicture).ToList();
+            if (words.Count == 0)
             {
                 continue;
             }
-            var ft = new FormattedText(string.Concat(parts[i].Select(r => r.Text)), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Calibri"), 11 * 96 / 72.0, Brushes.Black, 1)
+            var ft = new FormattedText(string.Concat(words.Select(r => r.Text)), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(FontNames.Family(words[0].Font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Math.Max(1, words[0].Size * 96 / 72 * scale), Brushes.Black, 1)
             {
                 MaxTextWidth = Math.Max(10, width), TextAlignment = i switch { 0 => TextAlignment.Left, 1 => TextAlignment.Center, _ => TextAlignment.Right },
             };
             var at = 0;
-            foreach (var r in parts[i])
+            foreach (var r in words)
             {
                 ft.SetFontFamily(FontNames.Source(r.Font), at, r.Text.Length);
-                ft.SetFontSize(r.Size * 96 / 72 * scale, at, r.Text.Length);
+                ft.SetFontSize(Math.Max(1, r.Size * 96 / 72 * scale), at, r.Text.Length);
                 ft.SetFontWeight(r.Bold ? FontWeights.Bold : FontWeights.Normal, at, r.Text.Length);
                 ft.SetFontStyle(r.Italic ? FontStyles.Italic : FontStyles.Normal, at, r.Text.Length);
+                if (r.Color != Colors.Black)
+                {
+                    ft.SetForegroundBrush(new SolidColorBrush(r.Color), at, r.Text.Length);
+                }
                 if (r.Underline || r.Strike)
                 {
                     ft.SetTextDecorations([.. r.Underline ? TextDecorations.Underline : [], .. r.Strike ? TextDecorations.Strikethrough : []], at, r.Text.Length);

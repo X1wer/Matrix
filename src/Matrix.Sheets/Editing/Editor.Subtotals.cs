@@ -51,6 +51,7 @@ public sealed partial class Editor
         var rows = new SortedSet<int>();
         foreach (var (row, col, cell) in list.Sheet.Cells.In(list.Data))
         {
+            WorkGuard.Tick();
             if (cell.Formula?.Tree is CallNode { Name: "SUBTOTAL", Args: [_, AreaNode { Sheet: null } a] } && a.At(row, col) is { } sum && sum.Col1 == col && sum.Col2 == col && sum.Row2 < row && sum.Row1 >= list.Data.Row1)
             {
                 rows.Add(row);
@@ -67,6 +68,7 @@ public sealed partial class Editor
         string? last = null;
         for (var r = list.Data.Row1; r <= list.Data.Row2; r++)
         {
+            WorkGuard.Tick();
             if (before.Contains(r))
             {
                 continue;
@@ -112,6 +114,7 @@ public sealed partial class Editor
             string? last = null;
             for (var r = list.Data.Row1; r <= list.Data.Row2; r++)
             {
+                WorkGuard.Tick();
                 var (key, name, _) = GroupOf(sheet, r, list.Area.Col1 + plan.GroupBy, plan.Unit);
                 if (key == last)
                 {
@@ -181,7 +184,7 @@ public sealed partial class Editor
     private void CheckSubtotals(ListPlace list)
     {
         var sheet = list.Sheet;
-        CheckFilter(sheet);
+        CheckOpen(sheet);
         if (Book.Tables.FirstOrDefault(t => t.Sheet == sheet && t.Area.Overlaps(list.Area)) is { } table)
         {
             throw new EditRefusedException("refused.subtotalTable", table.Name);
@@ -218,6 +221,7 @@ public sealed partial class Editor
         {
             foreach (var (r, c, cell) in s.Cells.In(Area.Whole))
             {
+                WorkGuard.Tick();
                 if (cell.Formula?.Tree is { } tree && Rewriter.Any(tree, n => n is CallNode { Name: "SUM" or "SUMIF" or "SUMIFS" or "SUMPRODUCT" } f && f.Args.Any(x => x is AreaNode a
                     && (a.Sheet is null ? s : Book.FindSheet(a.Sheet.Name)) == list.Sheet && a.At(r, c) is { } area && columns.Any(col => col >= area.Col1 && col <= area.Col2) && rows.Exists(row => row >= area.Row1 && row <= area.Row2))))
                 {
@@ -264,6 +268,7 @@ public sealed partial class Editor
         var around = new GroupsAround(inner);
         for (var r = list.Data.Row1; r <= list.Data.Row2; r++)
         {
+            WorkGuard.Tick();
             // Each subtotal sums up one group: as many are taken from a row as there are subtotals for it, and one the user has made stays.
             if (!gone.Contains(r) && around.At(r) is { Count: > 0 } groups)
             {

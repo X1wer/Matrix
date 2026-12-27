@@ -109,7 +109,7 @@ public class ChartTests
         Assert.Equal(1, s.Base);
         // Nothing can be shown of zero and below.
         s = ValueScale.For(double.MaxValue, double.MinValue, Plain with { LogBase = 10 }, false, 10);
-        Assert.True(s.Min > 0 && s.Max > s.Min);
+        Assert.Equal([1, 10], s.Ticks);
     }
 
     [Theory]
@@ -171,7 +171,10 @@ public class ChartTests
         Assert.Equal((ChartKind.Ring, 60.0), (G("Gyűrű").Kind, G("Gyűrű").Hole));
         Assert.Equal((ChartKind.Scatter, true), (G("Pont").Kind, G("Pont").HasLines));
         Assert.Equal([ChartKind.Column, ChartKind.Line], charts["Másodlagos tengely"]!.Groups.Select(g => g.Kind));
-        Assert.Null(charts["Buborék"]);
+        Assert.Equal((ChartKind.Bubble, 100.0, false), (G("Buborék").Kind, G("Buborék").BubbleScale, G("Buborék").HasLines));
+        Assert.Equal((ChartKind.Radar, false, true, true), (G("Sugár").Kind, G("Sugár").IsFilled, G("Sugár").HasMarks, G("Kitöltött sugár").IsFilled));
+        Assert.Equal([TrendKind.Polynomial, TrendKind.Average], G("Trendvonalak").Series.SelectMany(s => s.Trends).Select(t => t.Kind));
+        Assert.Null(charts["Felület"]);
         // The theme's first accent, and the text colour made lighter as the grid lines have it.
         Assert.Equal(book.Styles.Colors.Theme(4), G("Oszlop").Series[0].Look.Fill.Value);
         Assert.Equal(new Rgb(0xD9D9D9), charts["Oszlop"]!.Axes[1].Grid!.Color.Value);
@@ -186,7 +189,10 @@ public class ChartTests
     {
         static IReadOnlyList<string> Notices(string plot) => One(Numbers, Space(plot)).Book.Notices;
         Assert.Empty(Notices(Bars(Series(0, 'B')) + Axes()));
-        Assert.Equal(["chartParts"], Notices(Bars(Series(0, 'B', "<c:trendline><c:trendlineType val=\"linear\"/><c:dispRSqr val=\"0\"/><c:dispEq val=\"0\"/></c:trendline>")) + Axes()));
+        Assert.Empty(Notices(Bars(Series(0, 'B', Trend("linear"))) + Axes()));
+        Assert.Equal(["chartParts"], Notices(Bars(Series(0, 'B', "<c:errBars><c:errBarType val=\"both\"/><c:errValType val=\"fixedVal\"/><c:noEndCap val=\"0\"/><c:val val=\"5\"/></c:errBars>")) + Axes()));
+        // On top of each other there is no place for such a line.
+        Assert.Equal(["chartParts"], Notices(Bars(Series(0, 'B', Trend("linear")), grouping: "stacked") + Axes()));
         Assert.Equal(["charts3d"], Notices(Bars(Series(0, 'B')).Replace("barChart", "bar3DChart") + Axes()));
         // A pie together with columns.
         Assert.Equal(["charts"], Notices(Bars(Series(0, 'B')) + Pie(Series(1, 'C')) + Axes()));

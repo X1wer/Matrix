@@ -98,7 +98,7 @@ internal sealed class VbaPlain(VbaClass of) : VbaObject
     public override bool IsSame(VbaObject other) => other.Class == Class;
 
     public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Sheets ? runner.Book.Sheets.Where(s => s.IsWorksheet).ToList().Select(s => (object?)new VbaSheet(s)).GetEnumerator()
-        : Class == VbaClasses.UserForms ? runner.Loaded.ToList().Select(f => (object?)f.Window.Thing).GetEnumerator() : Class == VbaClasses.Names ? runner.Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).ToList().Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
+        : Class == VbaClasses.UserForms ? runner.Loaded.ToList().Select(f => (object?)f.Window.Thing).GetEnumerator() : Class == VbaClasses.Names ? runner.SeenNames.Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
 }
 
 /// <summary>A part of something else: the font of cells, the tab of a sheet, one side of a border.</summary>
@@ -108,11 +108,21 @@ internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaOb
 
     public VbaRange Range => (VbaRange)owner;
 
+    /// <summary>For the font of some letters: which.</summary>
+    public VbaLetters? Letters => owner as VbaLetters;
+
     public Sheet Sheet => ((VbaSheet)owner).Sheet;
 
-    public string Name => (string)owner;
+    /// <summary>What it is known by; a name can be given another one.</summary>
+    public string Name
+    {
+        get => (string)owner;
+        set => owner = value;
+    }
 
     public VbaSorting Sorting => (VbaSorting)owner;
+
+    public VbaSortField Field => (VbaSortField)owner;
 
     /// <summary>For what belongs to a window: the control it is a part of.</summary>
     public Forms.LiveControl Control => owner as Forms.LiveControl ?? throw new VbaError(438);
@@ -133,13 +143,54 @@ internal sealed class VbaSorting(Sheet sheet) : VbaObject
 
     public Sheet Sheet { get; } = sheet;
 
-    public List<(VbaRange Key, bool Descending)> Keys { get; } = [];
+    public List<VbaSortField> Keys { get; } = [];
 
     public VbaRange? Range { get; set; }
 
     public int Header { get; set; } = 2;
 
     public bool MatchCase { get; set; }
+
+    public bool IsAcross { get; set; }
+
+    /// <summary>Taking away what to sort by takes the area along: Excel then does nothing until it is told again.</summary>
+    public void Clear()
+    {
+        Keys.Clear();
+        (Range, MatchCase) = (null, false);
+    }
+}
+
+/// <summary>One of the things to sort by.</summary>
+internal sealed class VbaSortField(VbaSorting of, VbaRange key) : VbaObject
+{
+    public override VbaClass Class => VbaClasses.SortField;
+
+    public VbaSorting Of => of;
+
+    public VbaRange Key { get; set; } = key;
+
+    public bool Descending { get; set; }
+
+    /// <summary>0: values, 1: colours of cells, 2: colours of letters.</summary>
+    public int SortOn { get; set; }
+
+    public Rgb? Color { get; set; }
+
+    /// <summary>A text with commas, or the number of a list.</summary>
+    public object? CustomOrder { get; set; }
+
+    public bool TextAsNumbers { get; set; }
+}
+
+/// <summary>What a filter does with one column.</summary>
+internal sealed class VbaFilter(Sheet sheet, int column) : VbaObject
+{
+    public override VbaClass Class => VbaClasses.Filter;
+
+    public Sheet Sheet => sheet;
+
+    public int Column => column;
 }
 
 /// <summary>"New Collection": things in a row, some of them with a name.</summary>

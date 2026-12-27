@@ -454,6 +454,10 @@ public class FormulaTests
     [InlineData("=SUM(Table1[Price])")]
     [InlineData("=Table1[@Price]*2")]
     [InlineData("=Table1[[#Totals],[Unit price]]")]
+    [InlineData("=SUM(Table1[Unit price])")]
+    [InlineData("=SUM(Table1[[ Price]])")]
+    [InlineData("=SUM(Table1[[Price ]])")]
+    [InlineData("=Table1[@[ Price]]")]
     [InlineData("=1.5E+20")]
     [InlineData("=NOT(TRUE)")]
     public void PrintsWhatItReads(string formula)
@@ -466,6 +470,22 @@ public class FormulaTests
         Assert.Equal(formula, "=" + Printer.Print(Parser.Parse(file, FormulaSyntax.InFile, 9, 9), syntax, 9, 9));
         var hu = FormulaSyntax.For("hu");
         Assert.Equal(formula, "=" + Printer.Print(Parser.Parse(Printer.Print(tree, hu, 9, 9), hu, 9, 9), syntax, 9, 9));
+    }
+
+    /// <summary>A name of a column may begin or end with a space; what is written is what Excel writes for it.</summary>
+    [Fact]
+    public void SpacesAtTheEdgeOfAColumnNameBelongToIt()
+    {
+        var c = new Calc("en-US") { ["A1"] = " Price", ["B1"] = "Price", ["C1"] = "Price ", ["A2"] = "1", ["B2"] = "20", ["C2"] = "300" };
+        c.Ed.RenameTable(c.Ed.MakeTable(c.S, Calc.Range("A1:C2"), true), "T");
+        foreach (var (at, formula, file, value) in new[] { ("E1", "=SUM(T[ Price])", "SUM(T[[ Price]])", "1"), ("E2", "=SUM(T[Price])", "SUM(T[Price])", "20"), ("E3", "=SUM(T[Price ])", "SUM(T[[Price ]])", "300") })
+        {
+            c[at] = formula;
+            Assert.Equal((value, file), (c[at], c.S.Cells.Get(Calc.At(at).Row, 4)!.Formula!.FileText(0, 0)));
+        }
+        var again = Sheets.Files.XlsxReader.Read(Sheets.Files.XlsxWriter.Write(c.Book), System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+        again.Calculator.RecalculateAll();
+        Assert.Equal(["1", "20", "300"], Enumerable.Range(0, 3).Select(r => Calc.Text(again.Sheets[0].ValueAt(r, 4))));
     }
 
     [Fact]
@@ -618,7 +638,7 @@ public class FormulaTests
         c.Ed.AddSheet(1, name);
         c["B2"] = $"='{name}'!A1";
         Assert.Equal(written, c.S.Cells.Get(1, 1)!.Formula!.FileText(1, 1));
-        Assert.Equal(name is not ("Rezsi" or "Raktár2" or "Címek" or "TRUE"), !Editor.IsValidName(name));
+        Assert.Equal(name is not ("Rezsi" or "Raktár2" or "Címek"), !Editor.IsValidName(name));
     }
 
     [Fact]

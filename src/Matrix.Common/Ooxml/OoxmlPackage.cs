@@ -13,6 +13,9 @@ public sealed record PartRel(string Id, string Type, string Target, bool Externa
 {
     /// <summary>The last word of the type, e.g. "worksheet", "chart" (the same for the transitional and the strict form).</summary>
     public string Kind => Type[(Type.LastIndexOf('/') + 1)..];
+
+    /// <summary>It leads to a place in the same workbook ("#Sheet2!A1"), as a link of a picture may: that is no part.</summary>
+    public bool IsPlace => !External && Target.StartsWith('#');
 }
 
 /// <summary>
@@ -413,7 +416,7 @@ public sealed class OoxmlPackage
             }
             var external = string.Equals((string?)e.Attribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase);
             var target = (string?)e.Attribute("Target") ?? "";
-            list.Add(new PartRel(id, (string?)e.Attribute("Type") ?? "", external ? target : Resolve(folder, target), external));
+            list.Add(new PartRel(id, (string?)e.Attribute("Type") ?? "", external || target.StartsWith('#') ? target : Resolve(folder, target), external));
         }
         _rels[part] = list;
         return list;
@@ -457,7 +460,7 @@ public sealed class OoxmlPackage
             id = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"rId{++n}");
         }
         while (known.ContainsKey(id));
-        list.Add(known[id] = new PartRel(id, type, external ? target : Clean(target), external));
+        list.Add(known[id] = new PartRel(id, type, external || target.StartsWith('#') ? target : Clean(target), external));
         _changedRels.Add(part);
         return id;
     }
@@ -527,7 +530,7 @@ public sealed class OoxmlPackage
         {
             var list = _rels[part];
             var xml = new XElement(RelNs + "Relationships", list.Select(r => new XElement(RelNs + "Relationship",
-                new XAttribute("Id", r.Id), new XAttribute("Type", r.Type), new XAttribute("Target", r.External ? r.Target : "/" + Escape(r.Target)),
+                new XAttribute("Id", r.Id), new XAttribute("Type", r.Type), new XAttribute("Target", r.External || r.IsPlace ? r.Target : "/" + Escape(r.Target)),
                 r.External ? new XAttribute("TargetMode", "External") : null)));
             Store(RelsPart(part), new PlainContent(ToBytes(xml)));
         }

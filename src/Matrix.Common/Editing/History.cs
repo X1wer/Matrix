@@ -29,6 +29,9 @@ public sealed class Step(string name)
 
     public object? After { get; set; }
 
+    /// <summary>It was a long one: undoing it, or doing it again, will take long as well, whatever the document is like by then.</summary>
+    public bool IsLong { get; set; }
+
     /// <summary>Different for every step of a document.</summary>
     public long Number { get; internal init; }
 
@@ -69,10 +72,20 @@ public sealed class History
     public event Action? Changing;
 
     /// <summary>Something that is no step changes what others may be reading: results are worked out anew, for example.</summary>
-    public void BeforeChanging() => Changing?.Invoke();
+    public void BeforeChanging()
+    {
+        _name = null;
+        Changing?.Invoke();
+    }
 
     /// <summary>After every <see cref="Run"/> and <see cref="Extend"/>, also when nothing has changed; and whether it was carried through.</summary>
     public event Action<Step, bool>? Finished;
+
+    /// <summary>Asked right before a step is undone (false) or done again (true); when it says no, nothing happens.</summary>
+    public Func<Step, bool, bool>? MayStep { get; set; }
+
+    /// <summary>The step that would be done again (true) or undone (false) next.</summary>
+    public Step? Next(bool forward) => forward ? _redo.TryPeek(out var next) ? next : null : _undo.Last?.Value;
 
     public bool CanUndo => _undo.Count > 0 && _open is null && _group is null;
 
@@ -92,6 +105,16 @@ public sealed class History
     public string? RedoName => _redo.TryPeek(out var s) ? s.Name : null;
 
     public bool IsRunning => _open is not null || _group is not null;
+
+    private volatile string? _name;
+
+    /// <summary>What the step that is going on (or was the last one) is called. It may be asked for from another thread.</summary>
+    public string? RunningName => _name;
+
+    /// <summary>What a step has done is being taken back, because it was called off or could not be carried through. It may be asked for from another thread.</summary>
+    public bool IsTakenBack { get => _isTakenBack; private set => _isTakenBack = value; }
+
+    private volatile bool _isTakenBack;
 
     /// <summary>Whether the document differs from its last saved state (undoing back to it makes it clean again).</summary>
     public bool IsDirty => _position != _saved;
@@ -119,6 +142,7 @@ public sealed class History
             }
             return true;
         }
+        _name = name;
         Changing?.Invoke();
         var step = new Step(name) { Before = before, Number = _nextNumber++ };
         _open = step;
@@ -126,19 +150,31 @@ public sealed class History
         try
         {
             action();
+            // The last moment to call it off: from here on it is carried through.
+            StopSign.Shut();
         }
         catch
         {
-            for (var i = step.Changes.Count - 1; i >= 0; i--)
+            // Taking it back must not be broken off as well.
+            using var pause = StopSign.Hold();
+            IsTakenBack = true;
+            try
             {
-                step.Changes[i].Undo();
+                for (var i = step.Changes.Count - 1; i >= 0; i--)
+                {
+                    step.Changes[i].Undo();
+                }
+                _open = null;
+                if (step.Changes.Count > 0)
+                {
+                    Changed?.Invoke(step);
+                }
+                Finished?.Invoke(step, false);
             }
-            _open = null;
-            if (step.Changes.Count > 0)
+            finally
             {
-                Changed?.Invoke(step);
+                IsTakenBack = false;
             }
-            Finished?.Invoke(step, false);
             throw;
         }
         _open = null;
@@ -255,15 +291,23 @@ public sealed class History
         try
         {
             action();
+            StopSign.Shut();
         }
         catch
         {
+            using var pause = StopSign.Hold();
+            var undone = step.Changes.Count > before;
             for (var i = step.Changes.Count - 1; i >= before; i--)
             {
                 step.Changes[i].Undo();
             }
             step.Changes.RemoveRange(before, step.Changes.Count - before);
             _open = null;
+            if (undone)
+            {
+                // The results have to follow again.
+                Changed?.Invoke(step);
+            }
             Finished?.Invoke(step, false);
             throw;
         }
@@ -292,7 +336,11 @@ public sealed class History
         {
             throw new InvalidOperationException("a change outside of a step");
         }
-        change.Redo();
+        // Half a change could not be taken back: it is carried out in one piece.
+        using (StopSign.Hold())
+        {
+            change.Redo();
+        }
         _open.Changes.Add(change);
         _openSize++;
         _isExtended = false;
@@ -302,7 +350,7 @@ public sealed class History
 
     public Step? Undo()
     {
-        if (!CanUndo)
+        if (!CanUndo || MayStep?.Invoke(_undo.Last!.Value, false) == false)
         {
             return null;
         }
@@ -322,7 +370,7 @@ public sealed class History
 
     public Step? Redo()
     {
-        if (!CanRedo)
+        if (!CanRedo || MayStep?.Invoke(_redo.Peek(), true) == false)
         {
             return null;
         }

@@ -219,7 +219,7 @@ public sealed partial class WorkbookViewModel
         Raise(nameof(HasImportSettings));
     }
 
-    private bool HasTextNotice => _text is { IsNew: false } && Notice == Loc.Get("Import_Opened");
+    private bool HasTextNotice => _text is { IsNew: false } && Notice == TextNotice();
 
     /// <summary>Reads a text file into a new sheet of this workbook.</summary>
     private async Task ImportAsync()
@@ -251,7 +251,7 @@ public sealed partial class WorkbookViewModel
         }
         var start = Book.History.Position;
         Sheet? sheet = null;
-        if (Do(() => sheet = Editor.Import(import, import.Guess, SheetsModule.SheetNameFor(path))))
+        if (Do(() => sheet = Editor.Import(import, import.Guess, SheetsModule.SheetNameFor(path)), cells: long.MaxValue))
         {
             Show(sheet!);
             _text = new TextSource(import, sheet!, isNew: true, start, Book.History.Position);

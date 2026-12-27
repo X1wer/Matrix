@@ -313,6 +313,7 @@ public sealed partial class WorkbookViewModel
                 CatchUp();
                 // Drawing and input go before this; with "DoEvents" what is pressed meanwhile counts, too.
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                await Shell.UntilBackAsync();
                 if (stage.IsStopped || runner.IsOver)
                 {
                     return false;

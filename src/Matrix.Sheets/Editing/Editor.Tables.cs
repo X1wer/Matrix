@@ -37,7 +37,7 @@ public sealed partial class Editor
     /// </summary>
     public TableInfo MakeTable(Sheet sheet, Area selection, bool header, TableDress? dress = null)
     {
-        CheckFilter(sheet);
+        CheckOpen(sheet);
         var area = TableAreaFor(sheet, selection);
         using var note = Note(sheet, area, () => new TableStep(header, dress, ""));
         if (area.IsSingle && sheet.IsFreeAt(area.Row1, area.Col1))
@@ -238,7 +238,7 @@ public sealed partial class Editor
 
     private void CheckTable(TableInfo t)
     {
-        CheckFilter(t.Sheet);
+        CheckOpen(t.Sheet);
         if (t.IsQuery)
         {
             throw new EditRefusedException("refused.tableQuery", "");
@@ -325,7 +325,7 @@ public sealed partial class Editor
             return;
         }
         using var note = Note(table.Sheet, table.Area, () => new RenameTableStep(name));
-        CheckFilter(table.Sheet);
+        CheckOpen(table.Sheet);
         if (!IsValidName(name))
         {
             throw new EditRefusedException("refused.name", name);
@@ -349,7 +349,7 @@ public sealed partial class Editor
 
     public void SetTableDress(TableInfo table, TableDress dress)
     {
-        CheckFilter(table.Sheet);
+        CheckOpen(table.Sheet);
         using var note = Note(table.Sheet, table.Area, () => new DressTableStep(dress));
         note?.Keep();
         if (dress != TableDress.Of(table))
@@ -521,6 +521,13 @@ public sealed partial class Editor
             {
                 int row = t.Area.Row2, col = t.Area.Col1 + i;
                 var cell = sheet.Cells.Get(row, col);
+                if (cell is { Formula: null, Constant: { IsEmpty: false, IsText: false } plain })
+                {
+                    // Only words and formulas may stand in a row of totals, or the file is a damaged one for Excel, which makes a text of a number there. As a formula it stays a number.
+                    Node tree = plain.IsNumber ? plain.Number < 0 ? new UnaryNode('-', new NumberNode(-plain.Number)) : new NumberNode(plain.Number) : plain.IsBool ? new BoolNode(plain.Bool) : new ErrorNode(plain.Error);
+                    cell = new Cell(CellValue.Empty, new Formula(tree, null), cell.Style);
+                    Book.Put(sheet, row, col, cell);
+                }
                 var kind = TotalOf(t, i);
                 var function = kind is TotalKind.None ? null : kind == TotalKind.Custom ? "custom" : Totals.First(x => x.Kind == kind).Name;
                 var label = cell is { Formula: null, Constant.IsText: true } && cell.Constant.Text.Length > 0 ? cell.Constant.Text : null;
@@ -585,6 +592,7 @@ public sealed partial class Editor
         var seen = 0;
         for (var r = rows.Row2; r >= rows.Row1; r--)
         {
+            WorkGuard.Tick();
             var f = t.Sheet.Cells.Get(r, col)?.Formula;
             var usable = f is { Tree: not null, Kind: FormulaKind.Normal or FormulaKind.Dynamic };
             if (tree is not null)
@@ -664,7 +672,7 @@ public sealed partial class Editor
     /// </summary>
     private (TableInfo Table, int Column)? FillsColumn(Sheet sheet, int row, int col)
     {
-        if (sheet.IsProtected || Book.TableAt(sheet, row, col) is not { } t || !t.DataArea.Contains(row, col))
+        if (IsGuarded(sheet) || Book.TableAt(sheet, row, col) is not { } t || !t.DataArea.Contains(row, col))
         {
             return null;
         }
@@ -693,6 +701,7 @@ public sealed partial class Editor
         var format = Book.Styles[typed.Style].Format;
         for (var r = t.DataArea.Row1; r <= t.DataArea.Row2; r++)
         {
+            WorkGuard.Tick();
             var style = sheet.StyleAt(r, col);
             style = style != typed.Style && NumberFormat.For(Book.Styles[style].Format).IsGeneral ? Book.Styles.With(style, new StyleChange { Format = format }) : style;
             Book.Put(sheet, r, col, new Cell(CellValue.Empty, typed.Formula!.With(typed.Formula.Tree, null, false), style));
@@ -722,7 +731,7 @@ public sealed partial class Editor
     /// <summary>The table that takes in what is typed right under it or beside it.</summary>
     private (TableInfo Table, bool Down)? GrowthFor(Sheet sheet, int row, int col, string text)
     {
-        if (sheet.IsProtected || text.Trim().Length == 0)
+        if (IsGuarded(sheet) || text.Trim().Length == 0)
         {
             return null;
         }
@@ -751,7 +760,7 @@ public sealed partial class Editor
     /// <summary>Before cells are filled or pasted: a table they run over the end of takes the new rows or columns in.</summary>
     private void GrowFor(Sheet sheet, Area target)
     {
-        if (sheet.IsProtected || target.IsWholeCols || target.IsWholeRows)
+        if (IsGuarded(sheet) || target.IsWholeCols || target.IsWholeRows)
         {
             return;
         }
@@ -813,6 +822,11 @@ public sealed partial class Editor
             {
                 Book.Put(sheet, r, t.Area.Col1 + i, new Cell(CellValue.Empty, f.With(f.Tree, null, false), sheet.StyleAt(r, t.Area.Col1 + i)));
             }
+        }
+        // A box in a new row is there to be ticked.
+        foreach (var (r, c, cell) in sheet.Cells.In(added).Where(x => x.Cell.IsBlank && Book.Styles[x.Cell.Style].IsBox).ToList())
+        {
+            Book.Put(sheet, r, c, new Cell(false, null, cell.Style));
         }
         // Inside the list its rules have been stretched already; at its ends they have not.
         var end = added.Row1 > before.Row2 ? before.Row2 : added.Row2 < before.Row1 ? before.Row1 : -1;
@@ -879,6 +893,7 @@ public sealed partial class Editor
         SetTableArea(table.Part, area with { Col2 = area.Col2 + count });
         for (var r = area.Row1; r <= area.Row2; r++)
         {
+            WorkGuard.Tick();
             var header = table.HeaderRows > 0 && r == area.Row1;
             var style = LikeLeft(sheet, r, area.Col2, header);
             for (var i = 0; i < count && (header || style != 0); i++)
@@ -1139,6 +1154,7 @@ public sealed partial class Editor
             throw new EditRefusedException("refused.tableResize", old.Row1 + 1);
         }
         CheckRoom(sheet, area, table);
+        CheckOpen(sheet);
         CheckCells(sheet, area);
         Do("undo.tableSize", sheet, area, () =>
         {
@@ -1198,7 +1214,7 @@ public sealed partial class Editor
             SetTableArea(table.Part, area);
             if (Table(table.Part) is { Filter: { } filter } filtered && filter.Elements().Any(e => e.Name.LocalName == "filterColumn"))
             {
-                Apply(sheet, area, filtered.Filter, []);
+                Apply(sheet, area, filtered, filtered.Filter, []);
             }
         });
     }

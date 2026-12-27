@@ -53,7 +53,7 @@ public static class Ui
     /// <param name="command">Takes the colour.</param>
     /// <param name="noneKey">The text for none.</param>
     /// <param name="keys">The colours can have the keyboard; in a list that opens they get it when it is needed.</param>
-    public static FrameworkElement Palette(ICommand command, string noneKey, bool keys = false)
+    public static FrameworkElement Palette(ICommand command, string noneKey, bool keys = false, string forKey = "")
     {
         var all = new StackPanel { Width = 400 };
         var none = new Button { Command = command, CommandParameter = -1, Margin = new Thickness(2, 0, 2, 8), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -61,8 +61,18 @@ public static class Ui
         var label = new TextBlock();
         label.SetBinding(TextBlock.TextProperty, Text(noneKey));
         none.Content = label;
+        if (forKey.Length > 0)
+        {
+            none.Loaded += (_, _) => AutomationProperties.SetName(none, Loc.Get(forKey) + ": " + Loc.Get(noneKey));
+        }
         all.Children.Add(none);
         var grid = new UniformGrid { Columns = 10 };
+        if (keys)
+        {
+            // One stop for Tab, not forty; the arrow keys go from colour to colour.
+            KeyboardNavigation.SetTabNavigation(grid, KeyboardNavigationMode.Once);
+            KeyboardNavigation.SetDirectionalNavigation(grid, KeyboardNavigationMode.Contained);
+        }
         foreach (var c in Swatches.All)
         {
             var b = new Button { Command = command, CommandParameter = c.Value, Width = 36, Height = 36, Margin = new Thickness(2), Padding = new Thickness(0), MinHeight = 0, MinWidth = 0 };
@@ -77,7 +87,7 @@ public static class Ui
             b.Loaded += (_, _) =>
             {
                 b.ToolTip = Swatches.NameOf(c);
-                AutomationProperties.SetName(b, Swatches.NameOf(c));
+                AutomationProperties.SetName(b, forKey.Length > 0 ? Loc.Get(forKey) + ": " + Swatches.NameOf(c) : Swatches.NameOf(c));
             };
             grid.Children.Add(b);
         }
@@ -116,7 +126,32 @@ public sealed class Ribbon : StackPanel
     private const string PivotIcon = "M3.5,3.5 H20.5 V20.5 H3.5 Z M9,3.5 V20.5 M3.5,9 H20.5 M12.5,17.5 H17.5 V12.5 M15.3,14.7 L17.5,12.5 L19.7,14.7";
 
     /// <summary>Bars of different heights on a line.</summary>
+    private const string SparkIcon = "M2.5,6.5 H21.5 V17.5 H2.5 Z M5,14.5 L9,10.5 L12.5,13 L19,9";
     private const string ChartIcon = "M3.5,3.5 V20.5 H20.5 M7,20 V13 H9.5 V20 M12,20 V7 H14.5 V20 M17,20 V10.5 H19.5 V20";
+
+    /// <summary>Two cells that lead to a third.</summary>
+    private const string TraceIcon = "M3.5,4 H9.5 V9 H3.5 Z M3.5,15 H9.5 V20 H3.5 Z M15.5,9.5 H21 V14.5 H15.5 Z M9.5,6.5 L15.5,11 M9.5,17.5 L15.5,13";
+
+    /// <summary>Steps going down to a result.</summary>
+    private const string StepsIcon = "M3.5,5 H9 V10 H14.5 V15 H20.5 V20 M3.5,5 V20 H20.5";
+
+    /// <summary>A target.</summary>
+    private const string GoalIcon = "M12,3.5 A8.5,8.5 0 1 0 12.01,3.5 M12,7.5 A4.5,4.5 0 1 0 12.01,7.5 M12,11.4 A0.6,0.6 0 1 0 12.01,11.4";
+
+    /// <summary>A letter and a small one above it.</summary>
+    private const string LettersIcon = "M3,20 L8.5,6 L14,20 M5,15 H12 M16,4 L21,10 M21,4 L16,10";
+
+    /// <summary>Cells in rows, one of them painted.</summary>
+    private const string StylesIcon = "M3.5,3.5 H20.5 V20.5 H3.5 Z M3.5,9 H20.5 M12,9 V20.5 M3.5,14.8 H20.5 M5.5,11 H10 M5.5,12.8 H10 M14,17 H18.5 M14,18.8 H18.5";
+
+    /// <summary>Letters with a tick below them.</summary>
+    private const string SpellingIcon = "M3,11 L6.5,3 L10,11 M4.3,8.2 H8.7 M13,3 V11 M13,3 H16 A2,2 0 0 1 16,7 H13 M16,7 A2,2 0 0 1 16,11 H13 M8,17 L12,21 L20,13";
+
+    /// <summary>A square, a circle and an arrow.</summary>
+    private const string ShapeIcon = "M3.5,3.5 H12 V12 H3.5 Z M15.5,8 A5,5 0 1 1 8,15.5 M12,20.5 H20.5 M17.5,17.5 L20.5,20.5 L17.5,23";
+
+    /// <summary>A box with a tick.</summary>
+    private const string BoxIcon = "M4,4 H20 V20 H4 Z M8,12 L11,15.5 L16.5,8.5";
 
     /// <summary>A sheet of paper with a folded corner and lines on it.</summary>
     private const string NoteIcon = "M4,4 H20 V14.5 L14.5,20 H4 Z M20,14.5 H14.5 V20 M7.5,8.2 H16.5 M7.5,12 H12.5";
@@ -547,6 +582,10 @@ public sealed class Ribbon : StackPanel
                         Ui.Item("Paste_Formulas", vm.PasteFormulasCommand),
                         Ui.Item("Paste_Formats", vm.PasteFormatsCommand),
                         Ui.Item("Paste_Turned", vm.PasteTurnedCommand),
+                        Ui.Item("Paste_WithWidths", vm.PasteWithCommand, new PasteHow(PasteWhat.WithWidths)),
+                        Ui.Item("Paste_Linked", vm.PasteWithCommand, PastePanel.PasteLinked), null,
+                        .. new[] { PasteSum.Add, PasteSum.Subtract, PasteSum.Multiply, PasteSum.Divide }.Select(s => Ui.Item("PasteSum_" + s, vm.PasteWithCommand, new PasteHow(PasteWhat.Values) { Sum = s })), null,
+                        Ui.Item("Paste_More", vm.PastePanelCommand),
                     ])))),
             Rows(
                 Row(
@@ -558,7 +597,11 @@ public sealed class Ribbon : StackPanel
                     Tool(Ui.Glyph(0xE8DD), "Tool_Bold", vm.BoldCommand, keys: "Ctrl+B", on: nameof(vm.IsBold)),
                     Tool(Ui.Glyph(0xE8DB), "Tool_Italic", vm.ItalicCommand, keys: "Ctrl+I", on: nameof(vm.IsItalic)),
                     Tool(Ui.Glyph(0xE8DC), "Tool_Underline", vm.UnderlineCommand, keys: "Ctrl+U", on: nameof(vm.IsUnderlined)),
-                    Tool(Ui.Glyph(0xEDE0), "Tool_Strike", vm.StrikeCommand, on: nameof(vm.IsStruck)),
+                    Menu(Ui.Lines(LettersIcon), "Tool_LettersHint", () =>
+                    [
+                        Ui.Item("Tool_Strike", vm.StrikeCommand, keys: "Ctrl+5", on: vm.IsStruck, icon: vm.IsStruck ? null : Ui.Glyph(0xEDE0)), Ui.Item("Letters_Super", vm.RaiseCommand, Raise.Super, on: vm.Look.Raise == Raise.Super), Ui.Item("Letters_Sub", vm.RaiseCommand, Raise.Sub, on: vm.Look.Raise == Raise.Sub), null,
+                        Ui.Item("Menu_Letters", vm.LettersCommand),
+                    ]),
                     Menu(Ui.Lines(Grids), "Tool_Borders", Borders),
                     Colors(Ui.Lines("M4,13 L12,5 L19,12 L12,19 Z M12,5 L9,2 M20,15 C22,18 21,20 20,20 C19,20 18,18 20,15 Z"), "Tool_Fill", vm.FillColorCommand, "Color_NoFill", "Menu_Rules", vm.RulesCommand),
                     Colors(Ui.Glyph(0xE8D3), "Tool_TextColor", vm.TextColorCommand, "Color_Automatic"))),
@@ -576,7 +619,7 @@ public sealed class Ribbon : StackPanel
                     Tool(Ui.Lines("M4,5 H20 M12,10 H20 M12,14 H20 M4,19 H20 M8,9.5 L5,12 L8,14.5"), "Tool_IndentLess", vm.IndentCommand, -1),
                     Tool(Ui.Lines("M4,5 H20 M12,10 H20 M12,14 H20 M4,19 H20 M5,9.5 L8,12 L5,14.5"), "Tool_IndentMore", vm.IndentCommand, 1))),
             Rows(
-                Row(formats),
+                Row(formats, Tool(Ui.Lines(StylesIcon), "Tool_StylesHint", vm.StylesCommand)),
                 Row(
                     Tool(Ui.Glyph(0xE8C7), "Tool_Currency", new RelayCommand(() => vm.FormatCommand.Execute(Money(FormatKind.Currency)), () => vm.IsWorksheet), label: null),
                     Tool(Ui.Letters("%"), "Tool_Percent", vm.FormatCommand, "0%"),
@@ -678,8 +721,8 @@ public sealed class Ribbon : StackPanel
         var vm = _vm;
         return Groups(
             Rows(
-                Tool(Ui.Lines("M3.5,12.5 H20.5 V19.5 H3.5 Z M12,12.5 V19.5 M12,2.5 V9.5 M8.5,6 H15.5"), "Menu_InsertRows", vm.InsertRowsCommand, label: "Menu_InsertRows"),
-                Tool(Ui.Lines("M12.5,3.5 H19.5 V20.5 H12.5 Z M12.5,12 H19.5 M2.5,12 H9.5 M6,8.5 V15.5"), "Menu_InsertCols", vm.InsertColsCommand, label: "Menu_InsertCols")),
+                Tool(Ui.Lines("M3.5,12.5 H20.5 V19.5 H3.5 Z M12,12.5 V19.5 M12,2.5 V9.5 M8.5,6 H15.5"), "Menu_InsertRows", vm.InsertRowsCommand, label: "Tool_RowAbove"),
+                Tool(Ui.Lines("M12.5,3.5 H19.5 V20.5 H12.5 Z M12.5,12 H19.5 M2.5,12 H9.5 M6,8.5 V15.5"), "Menu_InsertCols", vm.InsertColsCommand, label: "Tool_ColLeft")),
             Row(
                 Tool(Ui.Lines(TableIcon), "Tool_TableHint", vm.TableCommand, keys: "Ctrl+T", label: "Tool_Table", on: nameof(vm.IsInTable), big: true),
                 Tool(Ui.Lines(FormIcon), "Tool_FormHint", vm.FormCommand, label: "Tool_Form", big: true),
@@ -694,16 +737,18 @@ public sealed class Ribbon : StackPanel
             // A group of its own: with the largest letters a group is not to be wider than a small window.
             Row(
                 Tool(Ui.Lines(ChartIcon), "Tool_ChartHint", vm.ChartCommand, keys: "Alt+F1", label: "Tool_Chart", big: true),
-                Tool(Ui.Glyph(0xE8B9), "Tool_PictureHint", vm.AddPictureCommand, label: "Tool_Picture", big: true),
+                Rows(
+                    Tool(Ui.Lines(SparkIcon), "Tool_SparkHint", vm.SparkCommand, label: "Tool_Spark"),
+                    Tool(Ui.Glyph(0xE8B9), "Tool_PictureHint", vm.AddPictureCommand, label: "Tool_Picture")),
                 // Below each other: on a laptop all of this tab is to fit in one row, with the labels of the small buttons.
                 Rows(
-                    Tool(Ui.Glyph(0xE8FD), "Tool_PicturesHint", vm.PicturesCommand, label: "Tool_Pictures"),
-                    Tool(Ui.Glyph(0xE71B), "Tool_LinkHint", vm.LinkCommand, keys: "Ctrl+K", label: "Tool_Link"))),
+                    Tool(Ui.Lines(ShapeIcon), "Tool_ShapeHint", vm.ShapeCommand, label: "Tool_Shape"),
+                    Tool(Ui.Glyph(0xE8FD), "Tool_PicturesHint", vm.PicturesCommand, label: "Tool_Pictures"))),
             Row(
                 Tool(Ui.Lines(NoteIcon), "Tool_NoteHint", vm.NoteCommand, keys: "Shift+F2", label: "Tool_Note", big: true),
                 Rows(
-                    Tool(Ui.Glyph(0xE76B), "Tool_NoteBefore", vm.NextNoteCommand, -1, label: "Tool_NoteBefore"),
-                    Tool(Ui.Glyph(0xE76C), "Tool_NoteNext", vm.NextNoteCommand, 1, label: "Tool_NoteNext"))));
+                    Row(Tool(Ui.Glyph(0xE76B), "Tool_NoteBefore", vm.NextNoteCommand, -1), Tool(Ui.Glyph(0xE76C), "Tool_NoteNext", vm.NextNoteCommand, 1), Tool(Ui.Lines(BoxIcon), "Tool_BoxHint", vm.BoxesCommand, label: "Tool_Box")),
+                    Tool(Ui.Glyph(0xE71B), "Tool_LinkHint", vm.LinkCommand, keys: "Ctrl+K", label: "Tool_Link"))));
     }
 
     private WrapPanel Formulas()
@@ -714,8 +759,13 @@ public sealed class Ribbon : StackPanel
             Rows(
                 Row(Tool(Ui.Letters("Σ"), "Sum_SUM", vm.SumCommand, "SUM", "Alt+=", "Sum_SUM"), Tool(Ui.Letters("x̄"), "Sum_AVERAGE", vm.SumCommand, "AVERAGE", label: "Sum_AVERAGE")),
                 Row(Tool(Ui.Letters("123"), "Sum_COUNT", vm.SumCommand, "COUNT", label: "Sum_COUNT"), Tool(Ui.Letters("↑"), "Sum_MAX", vm.SumCommand, "MAX", label: "Sum_MAX"), Tool(Ui.Letters("↓"), "Sum_MIN", vm.SumCommand, "MIN", label: "Sum_MIN"))),
+            Row(
+                Tool(Ui.Lines(TraceIcon), "Tool_TraceHint", vm.TraceCommand, label: "Tool_Trace", big: true),
+                Rows(
+                    Tool(Ui.Lines(StepsIcon), "Tool_StepsHint", vm.StepsCommand, label: "Tool_Steps"),
+                    Tool(Ui.Lines(GoalIcon), "Tool_GoalHint", vm.GoalCommand, label: "Tool_Goal"))),
             Rows(
-                Tool(Ui.Glyph(0xE8EC), "Tool_Names", vm.NamesCommand, label: "Tool_Names"),
+                Tool(Ui.Glyph(0xE8EC), "Tool_NamesHint", vm.NamesCommand, keys: "Ctrl+F3", label: "Tool_Names"),
                 Tool(Ui.Glyph(0xE72C), "Tool_Recalculate", vm.RecalculateCommand, keys: "F9", label: "Tool_Recalculate")),
             Rows(Tool(Ui.Glyph(0xE73E), "Tool_CompareHint", vm.CompareCommand, label: "Tool_Compare")));
     }
@@ -752,7 +802,9 @@ public sealed class Ribbon : StackPanel
                 Menu(Ui.Lines("M4,4 H20 V9 H4 Z M12,12 V21 M8.5,17.5 L12,21 L15.5,17.5"), "Tool_FillCellsHint", () =>
                 [
                     Ui.Item("Tool_FillDown", vm.FillDownCommand, keys: "Ctrl+D"), Ui.Item("Tool_FillRight", vm.FillRightCommand, keys: "Ctrl+R"), null,
-                    Ui.Item("Tool_GoOnDown", vm.GoOnCommand, "down"), Ui.Item("Tool_GoOnRight", vm.GoOnCommand, "right"),
+                    Ui.Item("Tool_GoOnDown", vm.GoOnCommand, "down"), Ui.Item("Tool_GoOnRight", vm.GoOnCommand, "right"), null,
+                    Ui.Item("Tool_GoOnWeekdays", vm.GoOnCommand, "weekdays"), Ui.Item("Tool_GoOnMonths", vm.GoOnCommand, "months"), Ui.Item("Tool_GoOnYears", vm.GoOnCommand, "years"), null,
+                    Ui.Item("Tool_Flash", vm.FlashCommand, keys: "Ctrl+E"), Ui.Item("Tool_FlashPanel", vm.FlashPanelCommand), Ui.Item("Tool_OwnLists", vm.OwnListsCommand),
                 ], label: "Tool_FillCells")),
             Rows(
                 Tool(Ui.Glyph(0xE721), "Tool_Find", vm.FindCommand, keys: "Ctrl+F", label: "Tool_Find"),
@@ -778,6 +830,9 @@ public sealed class Ribbon : StackPanel
                 Tool(Ui.Lines(Grids), "Tool_GridLines", vm.GridLinesCommand, label: "Tool_GridLines", on: nameof(vm.HasGridLines)),
                 Menu(Ui.Glyph(0xED1A), "Tool_Hide", HideItems, label: "Tool_Hide")),
             Row(
+                Menu(Ui.Glyph(0xE72E), "Tool_ProtectHint", ProtectItems, label: "Tool_Protect", big: true),
+                Tool(Ui.Lines(SpellingIcon), "Tool_SpellingHint", vm.SpellingCommand, keys: "F7", label: "Tool_Spelling", big: true)),
+            Row(
                 Rows(
                     Tool(Ui.Glyph(0xE8A3), "Tool_ZoomIn", vm.ZoomCommand, 1, label: "Tool_ZoomIn"),
                     Tool(Ui.Glyph(0xE71F), "Tool_ZoomOut", vm.ZoomCommand, -1, label: "Tool_ZoomOut")),
@@ -786,8 +841,22 @@ public sealed class Ribbon : StackPanel
                 Tool(Ui.Glyph(0xE749), "Tool_Print", vm.Shell.PrintCommand, keys: "Ctrl+P", label: "Tool_Print", big: true),
                 Rows(
                     Tool(Ui.Lines("M4,4 H20 V20 H4 Z M8,8 H16 V16 H8 Z"), "Tool_SetPrintArea", vm.PrintAreaCommand, true, label: "Tool_SetPrintArea"),
-                    Tool(Ui.Glyph(0xE711), "Tool_ClearPrintArea", vm.PrintAreaCommand, false, label: "Tool_ClearPrintArea"))));
+                    Tool(Ui.Glyph(0xE711), "Tool_ClearPrintArea", vm.PrintAreaCommand, false, label: "Tool_ClearPrintArea")),
+                Rows(
+                    Menu(Ui.Lines("M5,3 V9 H19 V3 M5,21 V15 H19 V21 M2.5,12 H5.5 M9,12 H11 M13,12 H15 M18.5,12 H21.5"), "Tool_Breaks", () =>
+                    [
+                        Ui.Item("Break_Row", vm.BreakCommand, "row"), Ui.Item("Break_Col", vm.BreakCommand, "col"), null, Ui.Item("Break_None", vm.BreakCommand, "none"), Ui.Item("Break_Clear", vm.BreakCommand, "clear"),
+                    ], label: "Tool_Breaks"),
+                    Tool(Ui.Lines("M4,3 H13 V13 H4 Z M13,8 H20 V21 H9 V13"), "Tool_ShowPages", vm.ShowPagesCommand, label: "Tool_ShowPages", on: nameof(vm.ShowsPages)))));
     }
+
+    private IEnumerable<Control?> ProtectItems() =>
+    [
+        Ui.Item(_vm.IsProtected ? "Menu_Unprotect" : "Menu_Protect", _vm.ProtectCommand, icon: Ui.Glyph(_vm.IsProtected ? 0xE785 : 0xE72E)),
+        Ui.Item("Menu_OpenCells", _vm.OpenCellsCommand, on: _vm.AreCellsOpen), null,
+        Ui.Item(_vm.Book.IsStructureLocked ? "Menu_UnprotectBook" : "Menu_ProtectBook", _vm.ProtectBookCommand), null,
+        Ui.Item("Menu_FilePassword", _vm.Shell.PasswordCommand),
+    ];
 
     private WrapPanel Macros()
     {
@@ -832,8 +901,12 @@ public sealed class Ribbon : StackPanel
         var items = new List<Control?>
         {
             Ui.Item("Tool_Cut", vm.CutCommand, keys: "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyCommand, keys: "Ctrl+C", icon: Ui.Glyph(0xE8C8)),
-            Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), Ui.Item("Paste_Values", vm.PasteValuesCommand, keys: "Ctrl+Shift+V"), null,
+            Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), Ui.Item("Paste_Values", vm.PasteValuesCommand, keys: "Ctrl+Shift+V"), Ui.Item("Paste_More", vm.PastePanelCommand), null,
         };
+        if (vm.CanPasteChart)
+        {
+            items.Insert(3, Ui.Item("Paste_AsPicture", vm.PastePictureCommand));
+        }
         if (vm.HasChoices)
         {
             items.InsertRange(0, [Ui.Item("Menu_Choose", vm.ChooseCommand, keys: "Alt+↓", icon: Ui.Lines(CheckIcon)), null]);
@@ -889,6 +962,10 @@ public sealed class Ribbon : StackPanel
                 items.Add(Ui.Item("Menu_DeleteNote", vm.DeleteNoteCommand));
             }
             items.Add(null);
+            if (Matrix.Sheets.Editing.Editor.FormulaOf(vm.Sheet, vm.Place.Active) is not null)
+            {
+                items.AddRange([Ui.Item("Menu_Trace", vm.TraceCommand, icon: Ui.Lines(TraceIcon)), Ui.Item("Menu_Steps", vm.StepsCommand, icon: Ui.Lines(StepsIcon)), null]);
+            }
         }
         if (a.IsWholeRows && !a.IsWholeCols)
         {
@@ -910,12 +987,16 @@ public sealed class Ribbon : StackPanel
         {
             items.AddRange([Ui.Item("Tool_SortUp", vm.SortCommand, "up"), Ui.Item("Tool_SortDown", vm.SortCommand, "down"), Ui.Item("Tool_Filter", vm.ToggleFilterCommand, on: vm.IsFiltered)]);
         }
+        if (vm.HasSparks)
+        {
+            items.AddRange([null, Ui.Item("Menu_Spark", vm.SparkCommand, icon: Ui.Lines(SparkIcon)), Ui.Item("Menu_DeleteSpark", vm.DeleteSparkCommand)]);
+        }
         if (vm.PicturesOf(vm.Sheet).Count > 0)
         {
             // Without a mouse this is how one gets to them.
             items.AddRange([null, Ui.Item("Tool_Pictures", vm.PicturesCommand)]);
         }
-        items.AddRange([null, Ui.Item("Menu_FormatCells", vm.FormatCellsCommand, keys: "Ctrl+1"), Ui.Item("Menu_Rules", vm.RulesCommand), Ui.Item("Menu_Checks", vm.ChecksCommand), vm.IsInPivot ? null : Ui.Item(vm.IsInTable ? "Menu_Table" : "Menu_MakeTable", vm.TableCommand, keys: "Ctrl+T")]);
+        items.AddRange([null, Ui.Item("Menu_FormatCells", vm.FormatCellsCommand, keys: "Ctrl+1"), Ui.Item("Menu_Styles", vm.StylesCommand), Ui.Item("Menu_Letters", vm.LettersCommand), Ui.Item("Menu_Rules", vm.RulesCommand), Ui.Item("Menu_Checks", vm.ChecksCommand), vm.IsInPivot ? null : Ui.Item(vm.IsInTable ? "Menu_Table" : "Menu_MakeTable", vm.TableCommand, keys: "Ctrl+T")]);
         Fill(menu, items);
         return menu;
     }
@@ -944,12 +1025,31 @@ public sealed class Ribbon : StackPanel
             ]);
             return menu;
         }
+        if (vm.ChosenPicture is { IsShape: true } shape)
+        {
+            var order = new MenuItem();
+            order.SetBinding(HeaderedItemsControl.HeaderProperty, Ui.Text("Shape_Order"));
+            foreach (var way in Enum.GetValues<LayerMove>())
+            {
+                order.Items.Add(Ui.Item("Shape_Order" + way, vm.OrderCommand, way.ToString()));
+            }
+            Fill(menu,
+            [
+                Ui.Item("Shape_Change", vm.ShapeCommand, keys: "Enter", icon: Ui.Glyph(0xE70F)), .. shape.Drawing.Link is null ? (Control?[])[] : [Ui.Item("Menu_OpenLink", vm.OpenShapeLinkCommand, icon: Ui.Glyph(0xE71B))], null,
+                Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), null,
+                .. shape.Shape!.Part.IsLine ? (Control?[])[] : [Ui.Item("Shape_TurnRight", vm.TurnCommand, 90.0), Ui.Item("Shape_TurnLeft", vm.TurnCommand, -90.0)], order, null,
+                Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), Ui.Item("Picture_Describe", vm.PicturesCommand), null,
+                Ui.Item("Shape_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
+            ]);
+            return menu;
+        }
         Fill(menu,
         [
             .. isChart ? (Control?[])
             [
                 Ui.Item("Chart_Change", vm.EditChartCommand, keys: "F2", icon: Ui.Glyph(0xE70F)), Ui.Item("Chart_Enlarge", vm.EnlargeCommand, keys: "Enter", icon: Ui.Glyph(0xE8A3)), null,
-                Ui.Item("Chart_Save", vm.SaveChartCommand, icon: Ui.Glyph(0xE74E)), Ui.Item("Chart_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), null,
+                Ui.Item("Chart_Save", vm.SaveChartCommand, icon: Ui.Glyph(0xE74E)), null,
+                Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), null,
             ] : [Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), null],
             Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), Ui.Item("Picture_Describe", vm.PicturesCommand, keys: isChart ? null : "Enter"), null,
             Ui.Item("Picture_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
@@ -963,7 +1063,8 @@ public sealed class Ribbon : StackPanel
         var items = new List<Control?>
         {
             Ui.Item("Menu_AddSheet", vm.AddSheetCommand), Ui.Item("Menu_RenameSheet", vm.SheetCommand, "rename"), Ui.Item("Menu_CopySheet", vm.SheetCommand, "copy"), Ui.Item("Menu_DeleteSheet", vm.SheetCommand, "delete"), null,
-            Ui.Item("Menu_SheetLeft", vm.SheetCommand, "left"), Ui.Item("Menu_SheetRight", vm.SheetCommand, "right"), Ui.Item("Menu_HideSheet", vm.SheetCommand, "hide"),
+            Ui.Item("Menu_SheetLeft", vm.SheetCommand, "left"), Ui.Item("Menu_SheetRight", vm.SheetCommand, "right"), Ui.Item("Menu_HideSheet", vm.SheetCommand, "hide"), null,
+            Ui.Item(vm.IsProtected ? "Menu_Unprotect" : "Menu_Protect", vm.ProtectCommand, icon: Ui.Glyph(vm.IsProtected ? 0xE785 : 0xE72E)),
         };
         if (vm.HiddenSheets is { Count: > 0 } hidden)
         {

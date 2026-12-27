@@ -96,6 +96,12 @@ public sealed partial class VbaRunner
             else
             {
                 Left(frame);
+                // What its last statement made belongs to it as well, and has its place in the order of its variables.
+                foreach (var (what, _) in _loose.Where(l => l.Depth > _frames.Count))
+                {
+                    _dropped.Add(what);
+                }
+                _loose.RemoveAll(l => l.Depth > _frames.Count);
             }
             LooksForEnds(false);
         }
@@ -535,7 +541,6 @@ public sealed partial class VbaRunner
             _sweeps = false;
             return false;
         }
-        _ending = next == _ending ? null : _ending;
         Begin(_program.Routines[next.Of.Terminate], [], next, Reason.End).Left = _dropped;
         _dropped = [];
         return true;

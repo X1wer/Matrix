@@ -29,6 +29,7 @@ public sealed partial class Editor
         }
         Do("undo.paste", sheet, target, () =>
         {
+            var locks = LocksOf(sheet, [target]);
             GrowFor(sheet, target);
             var merges = sheet.Merges.Where(m => !target.Contains(m)).ToList();
             var taken = new List<Area>();
@@ -49,11 +50,15 @@ public sealed partial class Editor
                     taken.Add(area);
                 }
             }
-            merges.AddRange(taken);
+            if (!IsGuarded(sheet))
+            {
+                merges.AddRange(taken);
+            }
             if (!merges.SequenceEqual(sheet.Merges))
             {
                 Book.SetMerges(sheet, merges);
             }
+            locks?.Invoke();
         });
         return target;
     }

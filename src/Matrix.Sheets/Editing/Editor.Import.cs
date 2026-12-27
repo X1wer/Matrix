@@ -30,6 +30,14 @@ public sealed partial class Editor
             {
                 Book.Put(sheet, row, col, null);
             }
+            if (import.IsPage)
+            {
+                foreach (var row in sheet.Cells.Rows().Where(r => r.Data.Props.Hidden).Select(r => r.Row).ToList())
+                {
+                    Book.PutRow(sheet, row, sheet.Cells.Props(row).WithHidden(false));
+                }
+                Book.SetMerges(sheet, []);
+            }
             Pour(sheet, import, plan);
         });
     }
@@ -44,9 +52,18 @@ public sealed partial class Editor
         {
             Book.PutColumns(sheet, 0, A1.MaxCols - 1, c => c with { Width = null, CustomWidth = false, Hidden = false });
         }
-        foreach (var (col, width) in Csv.Widths(Book, sheet).Index())
+        var (merges, hidden, columns) = import.Shape(plan);
+        if (merges.Count > 0)
         {
-            Book.PutColumns(sheet, col, col, c => c with { Width = width });
+            Book.SetMerges(sheet, merges);
+        }
+        foreach (var row in hidden)
+        {
+            Book.PutRow(sheet, row, sheet.Cells.Props(row).WithHidden(true));
+        }
+        foreach (var span in Csv.Columns(Csv.Widths(Book, sheet), columns))
+        {
+            Book.PutColumns(sheet, span.First, span.Last, c => c with { Width = span.Width, Hidden = span.Hidden });
         }
     }
 }

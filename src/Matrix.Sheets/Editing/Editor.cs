@@ -44,15 +44,18 @@ public sealed partial class Editor(Workbook book)
         }
     }
 
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="area">The cells.</param>
+    /// <param name="contents">False: only their looks change.</param>
     private void CheckCells(Sheet sheet, Area area, bool contents = true)
     {
         if (!sheet.IsWorksheet)
         {
             throw new EditRefusedException("refused.notWorksheet");
         }
-        if (sheet.IsProtected && HasLocked(sheet, area))
+        if (IsGuarded(sheet) && (contents ? HasLocked(sheet, area) : !sheet.Lock.May.HasFlag(Permissions.Cells)))
         {
-            throw new EditRefusedException("refused.protected");
+            throw Shut(sheet);
         }
         if (!contents)
         {
@@ -85,25 +88,6 @@ public sealed partial class Editor(Workbook book)
         }
     }
 
-    private bool HasLocked(Sheet sheet, Area area)
-    {
-        var filled = new HashSet<int>();
-        long n = 0;
-        foreach (var (_, _, cell) in sheet.Cells.In(area))
-        {
-            filled.Add(cell.Style);
-            n++;
-        }
-        if (n < area.Count)
-        {
-            for (var c = area.Col1; c <= Math.Min(area.Col2, area.Col1 + 200); c++)
-            {
-                filled.Add(sheet.ColumnAt(c)?.Style ?? 0);
-            }
-        }
-        return filled.Any(s => Book.Styles[s].Locked);
-    }
-
     /// <summary>The array formulas (of the old kind, with a fixed area) that touch an area.</summary>
     private static IEnumerable<Formula> ArraysIn(Sheet sheet, Area area)
     {
@@ -119,11 +103,11 @@ public sealed partial class Editor(Workbook book)
         var cell = sheet.Cells.Get(row, col);
         if (cell?.Formula is { } f)
         {
-            return f.Display(row, col, Syntax);
+            return IsFormulaHidden(sheet, row, col) ? "" : f.Display(row, col, Syntax);
         }
         if (cell is null || cell.Constant.IsEmpty)
         {
-            return sheet.Spills.TryGetValue(Sheet.Key(row, col), out var owner) ? owner.Display(owner.Row, owner.Col, Syntax) : "";
+            return sheet.Spills.TryGetValue(Sheet.Key(row, col), out var owner) && !IsFormulaHidden(sheet, owner.Row, owner.Col) && !IsFormulaHidden(sheet, row, col) ? owner.Display(owner.Row, owner.Col, Syntax) : "";
         }
         return InputText(cell.Constant, Book.Styles[cell.Style]);
     }
@@ -223,7 +207,7 @@ public sealed partial class Editor(Workbook book)
                 filled = table.DataArea.Rows > 1;
                 return;
             }
-            Book.Put(sheet, row, col, cell);
+            Book.Put(sheet, row, col, WithLettersOf(sheet.Cells.Get(row, col), cell));
             Refit(sheet, row, cell);
         }, grows is not null);
         if (filled)
@@ -437,8 +421,14 @@ public sealed partial class Editor(Workbook book)
                 CheckArrays(sheet, a);
             }
         }
+        if (IsGuarded(sheet) && formats)
+        {
+            // What it was meant for would be lost with the lock: a cell to write into has to stay one.
+            formats = sheet.Lock.May.HasFlag(Permissions.Cells);
+        }
         Do(contents ? "undo.clear" : "undo.clearFormats", sheet, areas[0], () =>
         {
+            var locks = formats ? LocksOf(sheet, areas) : null;
             foreach (var p in pivots)
             {
                 ForgetPivot(p);
@@ -466,6 +456,7 @@ public sealed partial class Editor(Workbook book)
                     if (contents)
                     {
                         ClearChecks(sheet, a);
+                        ClearSparks(sheet, p => a.Contains(p.Row, p.Col));
                     }
                     if (sheet.Merges.Any(m => a.Contains(m)))
                     {
@@ -474,6 +465,7 @@ public sealed partial class Editor(Workbook book)
                 }
                 KeepColumnFormulas(sheet, a);
             }
+            locks?.Invoke();
         });
     }
 
@@ -504,6 +496,11 @@ public sealed partial class Editor(Workbook book)
         {
             CheckCells(sheet, a, false);
         }
+        if (change.Locked is not null || change.HidesFormula is not null)
+        {
+            // Else the protection could be taken off without the password.
+            CheckOpen(sheet);
+        }
         if (areas.Where(a => a is { IsWholeCols: false, IsWholeRows: false }).Sum(a => a.Count) > 3_000_000)
         {
             throw new EditRefusedException("refused.tooMany");
@@ -513,12 +510,12 @@ public sealed partial class Editor(Workbook book)
             // Whole columns are coloured as a whole: what is put in later is to look like the rest.
             foreach (var a in areas.Any(a => a.IsWholeCols) ? areas : WithoutFiltered(sheet, areas))
             {
-                EachStyle(sheet, a, (_, _, style) => Book.Styles.With(style, change));
+                EachStyle(sheet, a, (_, _, style) => Book.Styles.With(style, change), (cell, style) => Restyled(cell, style, change));
                 if (a.IsWholeCols || a.IsWholeRows)
                 {
                     WholeLines(sheet, a, null, change);
                 }
-                if (change.FontSize is not null || change.FontName is not null || change.Wrap is not null || change.Rotation is not null)
+                if (change.FontSize is not null || change.FontName is not null || change.Raise is not null || change.Wrap is not null || change.Rotation is not null)
                 {
                     foreach (var (row, data) in sheet.Cells.Rows(a.Row1, a.Row2).ToList())
                     {
@@ -533,13 +530,18 @@ public sealed partial class Editor(Workbook book)
     }
 
     /// <summary>Changes the format of every cell of an area; of whole rows and columns only of those that exist.</summary>
-    private void EachStyle(Sheet sheet, Area a, Func<int, int, int, int> style)
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="a">The cells.</param>
+    /// <param name="style">Their new format, from their place and the old one.</param>
+    /// <param name="dress">Gives a cell the format; null: nothing else changes on it.</param>
+    private void EachStyle(Sheet sheet, Area a, Func<int, int, int, int> style, Func<Cell, int, Cell>? dress = null)
     {
+        dress ??= (cell, now) => cell.WithStyle(now);
         if (a.IsWholeCols || a.IsWholeRows)
         {
             foreach (var (r, c, cell) in sheet.Cells.In(a).ToList())
             {
-                Book.Put(sheet, r, c, cell.WithStyle(style(r, c, cell.Style)));
+                Book.Put(sheet, r, c, dress(cell, style(r, c, cell.Style)));
             }
             if (a.IsWholeCols)
             {
@@ -581,9 +583,10 @@ public sealed partial class Editor(Workbook book)
                 var cell = sheet.Cells.Get(r, c);
                 var old = sheet.StyleAt(r, c);
                 var now = style(r, c, old);
-                if (now != old)
+                // Letters with looks of their own may change though the cell does not.
+                if (now != old || cell?.Extra?.Rich is not null)
                 {
-                    Book.Put(sheet, r, c, cell is null ? new Cell(CellValue.Empty, null, now) : cell.WithStyle(now));
+                    Book.Put(sheet, r, c, cell is null ? new Cell(CellValue.Empty, null, now) : dress(cell, now));
                 }
             }
         }
@@ -661,6 +664,10 @@ public sealed partial class Editor(Workbook book)
     /// <param name="custom">The user has chosen this width; otherwise the column may still grow with its content.</param>
     public void SetWidth(Sheet sheet, int first, int last, double? width, bool custom = true)
     {
+        if (custom)
+        {
+            CheckMay(sheet, Permissions.Columns);
+        }
         // A column that grows with its content does so by itself when the content is put in again.
         using var note = Note(sheet, ColsOf(first, last), () => custom ? new WidthStep(width) : null);
         Do("undo.width", sheet, new Area(0, first, 0, last), () =>
@@ -678,6 +685,7 @@ public sealed partial class Editor(Workbook book)
     /// <param name="best">The width a column needs, in characters; null when it is empty.</param>
     public void FitWidth(Sheet sheet, int first, int last, Func<int, double?> best)
     {
+        CheckMay(sheet, Permissions.Columns);
         using var note = Note(sheet, ColsOf(first, last), () => new FitWidthStep());
         Do("undo.width", sheet, new Area(0, first, 0, last), () =>
         {
@@ -695,6 +703,7 @@ public sealed partial class Editor(Workbook book)
     /// <summary>In points; null makes the row follow its content.</summary>
     public void SetHeight(Sheet sheet, int first, int last, double? height)
     {
+        CheckMay(sheet, Permissions.Rows);
         using var note = Note(sheet, RowsOf(first, last), () => new HeightStep(height));
         Do("undo.height", sheet, new Area(first, 0, last, 0), () =>
         {
@@ -708,6 +717,7 @@ public sealed partial class Editor(Workbook book)
 
     public void HideRows(Sheet sheet, int first, int last, bool hidden)
     {
+        CheckMay(sheet, Permissions.Rows);
         using var note = Note(sheet, RowsOf(first, last), () => new HideStep(true, hidden));
         Do(hidden ? "undo.hide" : "undo.show", sheet, RowsOf(first, last), () =>
         {
@@ -721,6 +731,7 @@ public sealed partial class Editor(Workbook book)
 
     public void HideCols(Sheet sheet, int first, int last, bool hidden)
     {
+        CheckMay(sheet, Permissions.Columns);
         using var note = Note(sheet, ColsOf(first, last), () => new HideStep(false, hidden));
         Do(hidden ? "undo.hide" : "undo.show", sheet, ColsOf(first, last), () =>
             Book.PutColumns(sheet, first, last, c => c with { Hidden = hidden, Width = !hidden && c.Width is 0 ? null : c.Width }));
@@ -739,6 +750,7 @@ public sealed partial class Editor(Workbook book)
             throw new EditRefusedException("refused.tooMany");
         }
         using var note = Note(sheet, area, () => new MergeStep(true, center));
+        CheckOpen(sheet);
         CheckCells(sheet, area);
         if (Book.Tables.Any(t => t.Sheet == sheet && t.Area.Overlaps(area)))
         {
@@ -774,6 +786,7 @@ public sealed partial class Editor(Workbook book)
 
     public void Unmerge(Sheet sheet, Area area)
     {
+        CheckOpen(sheet);
         using var note = Note(sheet, area, () => new MergeStep(false, false));
         Do("undo.unmerge", sheet, area, () =>
         {
@@ -839,48 +852,6 @@ public sealed partial class Editor(Workbook book)
         change(view);
         Book.SetXml(sheet, "sheetViews", views);
     });
-
-    // ---- Names ----
-
-    public static bool IsValidName(string name) => name.Length is > 0 and < 256 && (char.IsLetter(name[0]) || name[0] is '_' or '\\') && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.' or '\\' or '?')
-        && !A1.TryCell(name, out _, out _) && ExcelRules.IsName(name);
-
-    /// <summary>Gives an area a name, or changes what an existing name means.</summary>
-    public void DefineName(string name, Sheet sheet, Area area)
-    {
-        using var note = Note(sheet, area, () => new NameStep(name));
-        if (!IsValidName(name) || Book.FindTable(name) is not null)
-        {
-            throw new EditRefusedException(IsValidName(name) ? "refused.nameTaken" : "refused.name", name);
-        }
-        Do("undo.name", sheet, area, () =>
-        {
-            var now = DefinedName.From(name, null, Printer.SheetPrefix(new SheetSpec(sheet.Name)) + A1.AbsRange(area));
-            Book.SetNames([.. Book.Names.Where(n => !(n.Scope is null && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))), now]);
-        });
-    }
-
-    public void DeleteName(DefinedName name, Sheet sheet)
-    {
-        using var note = Note(sheet, [], () => new DeleteNameStep(name.Name));
-        Do("undo.name", sheet, Area.Of(0, 0), () => Book.SetNames([.. Book.Names.Where(n => n != name)]));
-    }
-
-    /// <summary>One of the names Excel itself uses for a sheet (print area, print titles, filter area); null removes it.</summary>
-    private void SetBuiltIn(Sheet sheet, string name, string? text, bool hidden = false)
-    {
-        var rest = Book.Names.Where(n => !(n.Scope == sheet && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (text is not null)
-        {
-            var now = DefinedName.From(name, sheet, text);
-            rest.Add(hidden ? now with { Attributes = [new XAttribute("hidden", 1)] } : now);
-        }
-        else if (rest.Count == Book.Names.Count)
-        {
-            return;
-        }
-        Book.SetNames(rest);
-    }
 
     // ---- Tables ----
 

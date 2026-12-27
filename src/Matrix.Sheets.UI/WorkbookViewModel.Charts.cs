@@ -27,6 +27,14 @@ public sealed partial class WorkbookViewModel
 
     public ICommand SaveChartCommand { get; private set; } = null!;
 
+    /// <summary>Small charts in cells: makes them, or changes those of the active cell.</summary>
+    public ICommand SparkCommand { get; private set; } = null!;
+
+    public ICommand DeleteSparkCommand { get; private set; } = null!;
+
+    /// <summary>Pastes a copied chart as its picture, which stays as it is whatever becomes of the numbers.</summary>
+    public ICommand PastePictureCommand { get; private set; } = null!;
+
     private void MakeChartCommands()
     {
         NewChartCommand = new RelayCommand(() => Open(new NewChartPanel(this)), () => IsWorksheet);
@@ -40,6 +48,32 @@ public sealed partial class WorkbookViewModel
                 SaveChart(chart);
             }
         }, () => CurrentChart is not null);
+        SparkCommand = new RelayCommand(() => Open(new SparkPanel(this)), () => IsWorksheet);
+        DeleteSparkCommand = new RelayCommand(() => Do(() => Editor.DeleteSparks(Sheet, Place.Areas)), () => HasSparks);
+        PastePictureCommand = new RelayCommand(() =>
+        {
+            if (FinishTyping() && Shell.Host.Clipboard.GetPicture() is { } picture)
+            {
+                AddPicture(picture);
+            }
+        }, () => IsWorksheet && CanPasteChart);
+    }
+
+    /// <summary>There is a small chart in one of the selected cells.</summary>
+    public bool HasSparks => IsWorksheet && _sheet.Sparks.All.Any(s => Place.Areas.Any(a => a.Contains(s.At.Row, s.At.Col)));
+
+    /// <summary>A small chart in words; empty when the cell has none.</summary>
+    private string SpokenSpark(int row, int col)
+    {
+        if (_sheet.Sparks.At(row, col) is not { } spark || _sheet.Sparks.ValuesOf(spark) is not { } values)
+        {
+            return "";
+        }
+        string Said(double? v) => v?.ToString("G6", Book.Culture) ?? "";
+        List<double> known = [.. values.Values.OfType<double>()];
+        return Loc.F("Cell_Spark", Low(Loc.Get("Spark_" + spark.Group.Kind)), known.Count, Said(known.Min()), Said(known.Max()), Said(known[^1]));
+
+        string Low(string s) => char.ToLower(s[0], Book.Culture) + s[1..];
     }
 
     /// <summary>The chart that has been clicked, or the one the sheet consists of.</summary>
@@ -49,7 +83,8 @@ public sealed partial class WorkbookViewModel
     internal bool AddChart(ChartForm form, ChartSource source, string? title)
     {
         var index = -1;
-        if (!Do(() => index = Editor.AddChart(Sheet, form, source, title, SheetView.Grid.Room.PlaceOf(FreePlace(source)))))
+        var place = SheetView.Grid.Room.PlaceOf(FreePlace(source));
+        if (!Do(() => index = Editor.AddChart(Sheet, form, source, title, place)))
         {
             return false;
         }
@@ -152,14 +187,101 @@ public sealed partial class WorkbookViewModel
         }
     }
 
-    /// <summary>Puts a chart on the clipboard as a picture.</summary>
-    private void CopyChart(PictureInfo chart)
+    // ---- Copying ----
+
+    /// <summary>The chart copied last, whichever window it was copied in, and the number the clipboard had then.</summary>
+    private static (Matrix.Sheets.Editing.ChartClip Clip, uint Number)? _sharedChart;
+
+    /// <summary>
+    /// The drawings of the workbook when a chart or shape was copied or last looked at, and whether it was the only one of its name: of two with one name nobody could say later which it was.
+    /// </summary>
+    private static (Workbook Book, Common.Ooxml.OoxmlPackage? Package, bool IsOnly)? _sharedFrom;
+
+    private void RememberShared(Drawing drawing) => _sharedFrom = (Book, Book.Package, PicturesOf(_sheet).Count(p => p.Drawing.Name == drawing.Name && p.Drawing.Kind == drawing.Kind) == 1);
+
+    /// <summary>
+    /// Something has changed since a chart or shape was copied or cut: it is pasted as it is now, with the cells where they are now. When it has been deleted meanwhile, it is only
+    /// a copy any more: another one that has taken its name must not go in its place.
+    /// </summary>
+    private void FollowShared()
     {
-        var isDone = Shell.Host.Clipboard.SetPicture(ChartImage.Png(chart.Chart!, NaturalOf(chart)));
-        if (isDone)
+        // Typing into cells changes no drawing, and something else may be on the clipboard by now.
+        var number = Shell.Host.Clipboard.Number;
+        if (_sharedFrom is not { } shared || shared.Book != Book || ReferenceEquals(shared.Package, Book.Package) || _sharedChart?.Number != number && _sharedShape?.Number != number)
         {
-            ForgetCopy();
+            return;
         }
-        Shell.ShowToast(Loc.Get(isDone ? "Chart_Copied" : "Copy_Held"));
+        Drawing? Now(Sheet sheet, Drawing was) => shared.IsOnly && Book.Sheets.Contains(sheet) && PicturesOf(sheet).Select(p => p.Drawing).Where(d => d.Name == was.Name && d.Kind == was.Kind).ToList() is [var only] ? only : null;
+        _sharedFrom = shared with { Package = Book.Package };
+        if (_sharedChart is { Clip: { IsLive: true } chart } c && c.Number == number && chart.Sheet.Book == Book)
+        {
+            Matrix.Sheets.Editing.ChartClip clip;
+            try
+            {
+                clip = Now(chart.Sheet, chart.Drawing) is { } now ? Editor.CopyChart(chart.Sheet, now, chart.IsCut) : chart.Loose();
+            }
+            catch (EditRefusedException)
+            {
+                clip = chart.Loose();
+            }
+            _sharedChart = (clip, c.Number);
+        }
+        if (_sharedShape is { Clip: { IsLive: true } shape } s && s.Number == number && shape.Sheet.Book == Book)
+        {
+            Matrix.Sheets.Editing.ShapeClip clip;
+            try
+            {
+                clip = Now(shape.Sheet, shape.Drawing) is { } now ? Editor.CopyShape(shape.Sheet, now, shape.IsCut) : shape.Loose();
+            }
+            catch (EditRefusedException)
+            {
+                clip = shape.Loose();
+            }
+            _sharedShape = (clip, s.Number);
+        }
+    }
+
+    /// <summary>What is on the clipboard is a chart of this workbook, and can be pasted as a chart.</summary>
+    public bool CanPasteChart => _sharedChart is { } c && c.Number == Shell.Host.Clipboard.Number && c.Clip.Sheet.Book == Book && Book.Sheets.Contains(c.Clip.Sheet);
+
+    /// <summary>
+    /// Puts a chart on the clipboard: other programs get its picture; here it is pasted as a chart. One that is cut stays where it is until
+    /// it is pasted, like cells that are cut, so it cannot get lost.
+    /// </summary>
+    private void CopyChart(PictureInfo chart, bool cut) => Do(() =>
+    {
+        var clip = Editor.CopyChart(_sheet, chart.Drawing, cut);
+        if (!Shell.Host.Clipboard.SetPicture(ChartImage.Png(chart.Chart!, NaturalOf(chart))))
+        {
+            Shell.ShowToast(Loc.Get("Copy_Held"));
+            return;
+        }
+        ForgetCopy();
+        _sharedChart = (clip, Shell.Host.Clipboard.Number);
+        RememberShared(chart.Drawing);
+        Shell.ShowToast(Loc.Get(cut ? "Chart_Cut" : "Chart_Copied"));
+    }, here: true);
+
+    /// <summary>Lays the copied chart at the active cell, or a little beside the chart that is chosen, and chooses it.</summary>
+    private bool PasteChart()
+    {
+        if (!CanPasteChart)
+        {
+            return false;
+        }
+        var clip = _sharedChart!.Value.Clip;
+        var room = SheetView.Grid.Room;
+        var size = clip.Sheet.IsWorksheet && clip.Drawing is { } d && SheetView.Grid.RoomOf(clip.Sheet).RectOf(d).Size is { Width: > 8, Height: > 8 } own ? own : NewChart;
+        // Copied and pasted at once, the copy would lie exactly over the original.
+        var corner = ChosenPicture is { } chosen ? room.RectOf(chosen.Drawing).TopLeft + new Vector(24, 24) : room.At(Place.Active.Row, Place.Active.Col);
+        var index = Editor.PasteChart(clip, Sheet, room.PlaceOf(new Rect(corner, size)));
+        if (clip.IsCut)
+        {
+            _sharedChart = null;
+        }
+        ChoosePicture(PicturesOf(_sheet).FirstOrDefault(p => p.Drawing.Index == index));
+        ShowWhole();
+        Shell.ShowToast(Loc.Get(clip.IsCut ? "Chart_Moved" : "Chart_Pasted"));
+        return true;
     }
 }

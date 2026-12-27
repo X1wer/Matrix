@@ -337,16 +337,15 @@ public sealed class PivotPanel : PanelViewModel
         {
             if (table is not null)
             {
-                _source = Editor.PivotProblem(table) is { } e ? throw e : Editor.SourceOf(table);
-                IsOld = Editor.IsPivotOld(table);
-                if (Editor.PlanOf(table, _source) is { } plan)
+                (_source, IsOld) = Book.FindOut(() => (Editor.PivotProblem(table) is { } e ? throw e : Editor.SourceOf(table), Editor.IsPivotOld(table)));
+                if (_source is not null && Editor.PlanOf(table, _source) is { } plan)
                 {
                     (Plan, _canArrange) = (plan, true);
                 }
             }
             else if (list is not null)
             {
-                _source = Editor.PivotSourceOf(list);
+                _source = Book.FindOut(() => Editor.PivotSourceOf(list));
             }
         }
         catch (EditRefusedException e)
@@ -357,9 +356,9 @@ public sealed class PivotPanel : PanelViewModel
         if (table?.Part != before?.Part || table is null && (names != _names || was?.Sheet != _source?.Sheet))
         {
             _filter = null;
-            if (IsNew)
+            if (IsNew && _source is not null)
             {
-                Plan = _kept.TryGetValue((_source!.Sheet, names), out var kept) ? kept : FirstPlan();
+                Plan = _kept.TryGetValue((_source.Sheet, names), out var kept) ? kept : FirstPlan();
             }
         }
         _names = names;
@@ -434,7 +433,7 @@ public sealed class PivotPanel : PanelViewModel
         }
         if (!_ranges.TryGetValue(column, out var range))
         {
-            _ranges[column] = range = Editor.PivotRange(source, column);
+            _ranges[column] = range = Book.FindOut(() => Editor.PivotRange(source, column));
         }
         if (range is not { Different: > 5 } r || !(r.Most - r.Least is > 0 and < 1e12))
         {
@@ -702,7 +701,8 @@ public sealed class PivotPanel : PanelViewModel
         {
             try
             {
-                choices = _table is { } t && !IsOld && Editor.PivotChoices(t, s.Names[f.Column], f.Unit, f.Step) is { Count: > 0 } known ? known : Editor.PivotChoices(s, WithFilter(f), f);
+                var (t, plan) = (IsOld ? null : _table, WithFilter(f));
+                choices = Book.FindOut(() => t is not null && Editor.PivotChoices(t, s.Names[f.Column], f.Unit, f.Step) is { Count: > 0 } known ? known : Editor.PivotChoices(s, plan, f)) ?? [];
             }
             catch (EditRefusedException e)
             {
@@ -820,13 +820,17 @@ public sealed class PivotPanel : PanelViewModel
     private void ReadSketch()
     {
         (Sketch, SketchSize, Problem) = ([], "", null);
-        if (!IsNew)
+        if (!IsNew || _source is not { } source)
         {
             return;
         }
         try
         {
-            var p = Editor.PreviewPivot(_source!, Plan, SketchRows, SketchColumns);
+            var plan = Plan;
+            if (Book.FindOut(() => Editor.PreviewPivot(source, plan, SketchRows, SketchColumns)) is not { } p)
+            {
+                return;
+            }
             Sketch = [.. Enumerable.Range(0, p.Cells.GetLength(0)).Select(r => new PivotSketchRow([.. Enumerable.Range(0, p.Cells.GetLength(1)).Select(c => new PivotSketchCell(p.Cells[r, c] ?? "", p.Numbers[r, c], p.Strong[r]))]))];
             SketchSize = p.Rows > SketchRows || p.Columns > SketchColumns ? Loc.F("Pivot_Size", p.Rows, p.Columns) : "";
         }
@@ -849,12 +853,13 @@ public sealed class PivotPanel : PanelViewModel
                 lines.Add(make(lines.Count));
             }
         }
+        // First what has to be found out: while that goes on nothing new may be shown that would ask the workbook itself.
+        ReadItems();
+        ReadSketch();
         var show = CanArrange;
         Fit(Rows, show ? Plan.Rows.Count : 0, i => new PivotByLine(this, false, i));
         Fit(Across, show ? Math.Max(1, Plan.Columns.Count) : 0, i => new PivotByLine(this, true, i));
         Fit(Values, show ? Plan.Values.Count : 0, i => new PivotValueLine(this, i));
-        ReadItems();
-        ReadSketch();
         foreach (var line in Rows.Concat(Across))
         {
             line.Refresh();

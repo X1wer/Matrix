@@ -32,6 +32,9 @@ public sealed class Loc : INotifyPropertyChanged
 
     public static string Get(string key) => Instance.Texts[key];
 
+    /// <summary>There is a text of that name.</summary>
+    public static bool Has(string key) => Instance.Texts.Keys.Contains(key);
+
     public static string F(string key, params object?[] args) => Instance.Texts.F(key, args);
 }
 

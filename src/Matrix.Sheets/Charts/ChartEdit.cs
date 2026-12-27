@@ -12,7 +12,7 @@ namespace Matrix.Sheets.Charts;
 /// </summary>
 /// <param name="space">The root of the chart's part; it is changed in place.</param>
 /// <param name="home">The sheet the chart is on.</param>
-internal sealed class ChartEdit(XElement space, Sheet home)
+internal sealed partial class ChartEdit(XElement space, Sheet home) : IChartEdit
 {
     public static readonly XNamespace C = "http://schemas.openxmlformats.org/drawingml/2006/chart";
     public static readonly XNamespace A = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -51,6 +51,8 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         ChartKind.Area => ["grouping", "varyColors", "ser", "dLbls", "dropLines", "axId", "extLst"],
         ChartKind.Pie => ["varyColors", "ser", "dLbls", "firstSliceAng", "extLst"],
         ChartKind.Ring => ["varyColors", "ser", "dLbls", "firstSliceAng", "holeSize", "extLst"],
+        ChartKind.Bubble => ["varyColors", "ser", "dLbls", "bubble3D", "bubbleScale", "showNegBubbles", "sizeRepresents", "axId", "extLst"],
+        ChartKind.Radar => ["radarStyle", "varyColors", "ser", "dLbls", "axId", "extLst"],
         _ => ["scatterStyle", "varyColors", "ser", "dLbls", "axId", "extLst"],
     };
 
@@ -60,12 +62,15 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         ChartKind.Line => ["marker", "dPt", "dLbls", "trendline", "errBars", "cat", "val", "smooth"],
         ChartKind.Area => ["pictureOptions", "dPt", "dLbls", "trendline", "errBars", "cat", "val"],
         ChartKind.Pie or ChartKind.Ring => ["explosion", "dPt", "dLbls", "cat", "val"],
+        ChartKind.Bubble => ["invertIfNegative", "dPt", "dLbls", "trendline", "errBars", "xVal", "yVal", "bubbleSize", "bubble3D"],
+        ChartKind.Radar => ["marker", "dPt", "dLbls", "cat", "val"],
         _ => ["marker", "dPt", "dLbls", "trendline", "errBars", "xVal", "yVal", "smooth"],
     }, "extLst"];
 
     private static string ElementOf(ChartKind kind) => kind switch
     {
-        ChartKind.Column or ChartKind.Bar => "barChart", ChartKind.Line => "lineChart", ChartKind.Area => "areaChart", ChartKind.Pie => "pieChart", ChartKind.Ring => "doughnutChart", _ => "scatterChart",
+        ChartKind.Column or ChartKind.Bar => "barChart", ChartKind.Line => "lineChart", ChartKind.Area => "areaChart", ChartKind.Pie => "pieChart", ChartKind.Ring => "doughnutChart",
+        ChartKind.Bubble => "bubbleChart", ChartKind.Radar => "radarChart", _ => "scatterChart",
     };
 
     // ---- Small helpers ----
@@ -76,7 +81,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
 
     private List<XElement> Groups => [.. Plot.Elements().Where(e => e.Name.LocalName.EndsWith("Chart", StringComparison.Ordinal))];
 
-    private Chart Now => Chart.Read(space, home.Book.Styles.Colors)!;
+    private Chart Now => Chart.Read(space, home.Book)!;
 
     private static XElement V(string name, object value) => new(C + name, new XAttribute("val", value));
 
@@ -165,15 +170,24 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         {
             group.Add(V("scatterStyle", "lineMarker"));
         }
-        else if (!form.IsRound)
+        else if (form.Kind == ChartKind.Radar)
+        {
+            group.Add(V("radarStyle", form.Lines ? "marker" : "filled"));
+        }
+        else if (!form.IsRound && !form.IsPoints)
         {
             group.Add(V("grouping", GroupingOf(form)));
         }
         group.Add(V("varyColors", form.IsRound ? 1 : 0));
         var few = source.Points.Count <= 24;
-        foreach (var (line, i) in source.Lines.Select((l, i) => (l, i)))
+        var all = source.SeriesFor(form.Kind);
+        foreach (var (line, i) in all.Select((l, i) => (l, i)))
         {
             group.Add(NewSeries(form, source, line, i, few));
+        }
+        if (form.Kind == ChartKind.Bubble)
+        {
+            group.Add(V("bubbleScale", 100), V("showNegBubbles", 0));
         }
         Plot.Add(group);
         Bars(group, form);
@@ -195,7 +209,11 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             // Along lines and areas the time between two dates shows; bars stand beside each other whatever the date.
             AddAxes(group, form, dates && form.Kind is (ChartKind.Line or ChartKind.Area));
         }
-        if (form.IsRound || source.Lines.Count > 1)
+        if (form.IsMixed)
+        {
+            LastAsLine();
+        }
+        if (form.IsRound || all.Count > 1)
         {
             // Slices are named beside themselves; only when there are too many to name them there, in a list.
             var beside = form.Kind == ChartKind.Pie && source.Points.Count <= 8 && source.Labels.Count > 0;
@@ -231,7 +249,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         }
     }
 
-    private static XElement NewSeries(ChartForm form, ChartSource source, int line, int index, bool few)
+    private static XElement NewSeries(ChartForm form, ChartSource source, (int Line, int? Size) line, int index, bool few)
     {
         var s = new XElement(C + "ser", V("idx", index), V("order", index));
         Look(s, form, Accent(index), few);
@@ -250,6 +268,17 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             Drop(s, "spPr");
             return;
         }
+        if (form.Kind == ChartKind.Bubble)
+        {
+            // One can see through them a little, as in Excel: they lie over each other.
+            foreach (var c in color.Elements().Where(c => Chart.Child(c, "alpha") is null))
+            {
+                c.Add(new XElement(A + "alpha", new XAttribute("val", 75_000)));
+            }
+            Put(s, new XElement(C + "spPr", color), order);
+            Say(s, "invertIfNegative", 0, order);
+            return;
+        }
         if (!form.IsDrawnWithLines)
         {
             Put(s, new XElement(C + "spPr", color), order);
@@ -264,16 +293,19 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         Put(s, form.Kind == ChartKind.Scatter || few
             ? new XElement(C + "marker", V("symbol", "circle"), V("size", form.Kind == ChartKind.Scatter ? 9 : 7), new XElement(C + "spPr", new XElement(color), new XElement(A + "ln", new XAttribute("w", 9525), new XElement(color))))
             : new XElement(C + "marker", V("symbol", "none")), order);
-        Say(s, "smooth", 0, order);
+        if (form.Kind != ChartKind.Radar)
+        {
+            Say(s, "smooth", 0, order);
+        }
     }
 
     // ---- Where the data are ----
 
     /// <summary>Points a series to its cells; what points there already stays as it is.</summary>
-    private static void Point(XElement s, ChartKind kind, ChartSource source, int line)
+    private static void Point(XElement s, ChartKind kind, ChartSource source, (int Line, int? Size) at)
     {
         var order = SeriesOrder(kind);
-        var scatter = kind == ChartKind.Scatter;
+        var (line, scatter) = (at.Line, kind is ChartKind.Scatter or ChartKind.Bubble);
         void Set(string name, string? formula, bool text)
         {
             if (formula is null)
@@ -293,6 +325,10 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         Set("tx", source.NameOf(line), true);
         Set(scatter ? "xVal" : "cat", source.Categories, !source.LabelsAreNumbers);
         Set(scatter ? "yVal" : "val", source.ValuesOf(line), false);
+        if (kind == ChartKind.Bubble)
+        {
+            Set("bubbleSize", at.Size is { } size ? source.ValuesOf(size) : null, false);
+        }
     }
 
     /// <summary>Takes other cells for the data. A series that stays keeps its look, wherever it now is among the others.</summary>
@@ -303,7 +339,8 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         source = source.For(new ChartForm(kinds[0].Kind));
         var old = chart.Groups.SelectMany(g => g.Series.Select(s => (g.Kind, s.Xml, At: ChartSource.AreasOf(s.ValueXml, home)))).ToList();
         var free = old.ToList();
-        var chosen = new (ChartKind Kind, XElement Xml, bool Known)?[source.Lines.Count];
+        var all = source.SeriesFor(kinds[0].Kind);
+        var chosen = new (ChartKind Kind, XElement Xml, bool Known)?[all.Count];
         void Take(int i, Func<(ChartKind Kind, XElement Xml, (Sheet Sheet, IReadOnlyList<Area> Areas)? At), bool> suits)
         {
             if (chosen[i] is null && free.FindIndex(s => suits(s)) is >= 0 and var k)
@@ -315,7 +352,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         // First the ones with their values in the same column (or row), then whatever is left, in order.
         for (var i = 0; i < chosen.Length; i++)
         {
-            var line = source.Lines[i];
+            var line = all[i].Line;
             Take(i, s => s.At is var (sheet, areas) && sheet == source.Sheet && areas.All(a => source.InRows ? a.Row1 == line && a.Row2 == line : a.Col1 == line && a.Col2 == line));
         }
         for (var i = 0; i < chosen.Length; i++)
@@ -334,7 +371,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
                 {
                     number++;
                 }
-                var made = NewSeries(form, source, source.Lines[i], number, source.Points.Count <= 24);
+                var made = NewSeries(form, source, all[i], number, source.Points.Count <= 24);
                 Add(first, made, GroupOrder(form.Kind));
                 if (old.Select(s => LabelsOf(s.Xml)).FirstOrDefault(l => l is not null) is { } labels)
                 {
@@ -345,7 +382,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             }
             else
             {
-                Point(known.Xml, known.Kind, source, source.Lines[i]);
+                Point(known.Xml, known.Kind, source, all[i]);
             }
             Say(known.Xml, "order", i, SeriesOrder(known.Kind));
         }
@@ -356,6 +393,17 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         foreach (var g in Groups.Where(g => Chart.Child(g, "ser") is null).Skip(Groups.All(g => Chart.Child(g, "ser") is null) ? 1 : 0).ToList())
         {
             g.Remove();
+        }
+        if (chart.AxesOf(kinds[0]) is not null && AxesOf(chart) is ({ } usual, { } other) && !Groups.Any(g => Ids(g).Contains(usual.Value.Id)))
+        {
+            // Only what stood at the axis on the right is left: that belongs to the usual one now, which has the names.
+            foreach (var g in Groups.Where(g => Ids(g).Contains(other.Value.Id)))
+            {
+                foreach (var id in g.Elements(C + "axId"))
+                {
+                    id.SetAttributeValue("val", (string?)id.Attribute("val") == other.Value.Id ? usual.Value.Id : usual.Along.Id);
+                }
+            }
         }
         DropAxes();
         if (!source.LabelsAreNumbers)
@@ -379,13 +427,42 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         {
             return;
         }
+        if (form.Kind == ChartKind.Bubble && ChartSource.Of(chart, home)?.For(form) is { } cells && cells.SeriesFor(ChartKind.Bubble) is var bubbles && bubbles.Any(b => b.Size is not null))
+        {
+            // Of the lines that have been series some say now where the others stand, and how large they are.
+            Drop(Root, "view3D", "floor", "sideWall", "backWall");
+            var titled = chart.Title is not null || chart.NoTitle;
+            var many = chart.Groups.Sum(g => g.Series.Count) > 1;
+            SetForm(new ChartForm(ChartKind.Scatter));
+            foreach (var s in Groups[0].Elements(C + "ser").Skip(bubbles.Count).ToList())
+            {
+                s.Remove();
+            }
+            if (!titled && bubbles.Count == 1 && many)
+            {
+                // The name of the only series that is left would become the heading.
+                Say(Root, "autoTitleDeleted", 1, RootOrder);
+            }
+            SetForm(form with { Kind = ChartKind.Bubble }, cells);
+            return;
+        }
+        SetForm(form, null);
+    }
+
+    /// <param name="form">What it is to look like.</param>
+    /// <param name="cells">For bubbles: the lines that say where they are, and how large; null when the series stay as they are.</param>
+    private void SetForm(ChartForm form, ChartSource? cells)
+    {
+        var chart = Now;
+        var before = ChartForm.Of(chart);
         var few = chart.Groups.SelectMany(g => g.Series).All(s => ChartData.Read(s.ValueXml, home, false).Count <= 24);
         // What a chart in space has besides its marks goes with its depth.
         Drop(Root, "view3D", "floor", "sideWall", "backWall");
         var groups = Groups;
         var order = GroupOrder(form.Kind);
         var name = C + ElementOf(form.Kind);
-        var axes = chart.AxesOf(chart.Groups[0]);
+        // The usual pair, whichever group comes first in the file: the other one, at the right side, has no names to be seen.
+        var axes = chart.AxesOf(chart.Groups[0]) is null ? null : ((ChartAxis Along, ChartAxis Value)?)AxesOf(chart).First;
         var all = chart.Groups.SelectMany(g => g.Series.Select(s => (From: g, Series: s))).ToList();
         XElement group;
         List<XElement> now;
@@ -409,7 +486,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         }
         foreach (var ((from, series), xml) in all.Zip(now))
         {
-            Convert(xml, from, series, new ChartForm(from.Kind, from.Stacking, from.Kind == ChartKind.Scatter && from.HasLines && !series.Look.Line.Color.IsNone), form, few, chart);
+            Convert(xml, from, series, new ChartForm(from.Kind, from.Stacking, from.Kind == ChartKind.Scatter && from.HasLines && !series.Look.Line.Color.IsNone || from is { Kind: ChartKind.Radar, IsFilled: false }), form, few, chart);
         }
         if (Chart.Child(group, "dLbls") is { } common)
         {
@@ -423,9 +500,22 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         {
             Say(group, "scatterStyle", "lineMarker", order);
         }
-        else if (!form.IsRound)
+        else if (form.Kind == ChartKind.Radar)
+        {
+            Say(group, "radarStyle", form.Lines ? "marker" : "filled", order);
+        }
+        else if (!form.IsRound && !form.IsPoints)
         {
             Say(group, "grouping", GroupingOf(form), order);
+        }
+        if (form.Kind == ChartKind.Bubble)
+        {
+            Say(group, "bubbleScale", 100, order);
+            Say(group, "showNegBubbles", 0, order);
+            foreach (var (s, at) in cells is null ? [] : group.Elements(C + "ser").ToList().Zip(cells.SeriesFor(ChartKind.Bubble)))
+            {
+                Point(s, ChartKind.Bubble, cells!, at);
+            }
         }
         if (form.IsRound != (before?.IsRound == true))
         {
@@ -475,7 +565,11 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         }
         else
         {
-            ConvertAxes(group, form, axes.Value.Along, axes.Value.Value);
+            ConvertAxes(group, form, axes.Value.Along, axes.Value.Value, wasWeb: before?.Kind == ChartKind.Radar);
+        }
+        if (form.IsMixed)
+        {
+            LastAsLine();
         }
         ChartCache.Refresh(space, home);
     }
@@ -487,14 +581,14 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         var color = ColorOf(s, group, series, chart);
         if (ElementOf(from.Kind) != ElementOf(to.Kind))
         {
-            foreach (var (a, b) in (to.Kind == ChartKind.Scatter ? ((string, string)[])[("cat", "xVal"), ("val", "yVal")] : [("xVal", "cat"), ("yVal", "val")]))
+            foreach (var (a, b) in (to.IsPoints ? ((string, string)[])[("cat", "xVal"), ("val", "yVal")] : [("xVal", "cat"), ("yVal", "val")]))
             {
                 if (Chart.Child(s, a) is { } e)
                 {
                     e.Name = C + b;
                 }
             }
-            if (to.Kind == ChartKind.Scatter && Chart.Child(s, "xVal") is { } x && ChartData.Source(x) is { } names && names.Name.LocalName == "multiLvlStrRef")
+            if (to.IsPoints && Chart.Child(s, "xVal") is { } x && ChartData.Source(x) is { } names && names.Name.LocalName == "multiLvlStrRef")
             {
                 // Points cannot be named by groups; they are numbered.
                 x.Remove();
@@ -504,20 +598,25 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             {
                 Drop(s, "dPt");
             }
-            if (to.Kind != ChartKind.Scatter)
+            if (!to.IsPoints)
             {
                 // Only a point has something to its left and right.
                 s.Elements().Where(e => e.Name.LocalName == "errBars" && Chart.Word(e, "errDir") == "x").ToList().ForEach(e => e.Remove());
             }
             s.ReplaceWith(s = Reshape(s, s.Name, order));
         }
-        if (from.IsDrawnWithLines != to.IsDrawnWithLines || from.IsRound != to.IsRound || from.Lines != to.Lines || from.Kind == ChartKind.Scatter != (to.Kind == ChartKind.Scatter))
+        if (from.IsDrawnWithLines != to.IsDrawnWithLines || from.IsRound != to.IsRound || from.IsDrawnWithLines && from.Lines != to.Lines || from.Kind == ChartKind.Scatter != (to.Kind == ChartKind.Scatter) || from.Kind == ChartKind.Radar != (to.Kind == ChartKind.Radar) || from.Kind == ChartKind.Bubble != (to.Kind == ChartKind.Bubble))
         {
             Look(s, to, color, few);
         }
         else if (to.IsBars && !from.IsBars && Chart.Child(s, "invertIfNegative") is null)
         {
             Say(s, "invertIfNegative", 0, order);
+        }
+        if (!new ChartGroup(to.Kind, []) { Stacking = to.Stacking }.CanHaveTrend)
+        {
+            // On top of each other the values do not stand where a line through them would go; Excel has none there either.
+            Drop(s, "trendline");
         }
         if (Chart.Child(s, "dLbls") is { } labels)
         {
@@ -531,16 +630,18 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         var look = Chart.Child(s, "spPr");
         var line = look is null ? null : Chart.Child(look, "ln");
         var marker = Chart.Child(s, "marker") is { } m ? Chart.Child(m, "spPr") : null;
-        foreach (var place in (XElement?[])(group.Kind is ChartKind.Line or ChartKind.Scatter ? [line, marker] : [look]))
+        foreach (var place in (XElement?[])(IsLine(group) ? [line, marker] : [look]))
         {
             if (place is not null && Chart.Child(place, "solidFill") is { } fill)
             {
                 return new XElement(fill);
             }
         }
-        var color = group.Kind is ChartKind.Line or ChartKind.Scatter ? series.Look.Line.Color : series.Look.Fill;
+        var color = IsLine(group) ? series.Look.Line.Color : series.Look.Fill;
         return color.Value is { } rgb ? Solid(rgb) : series.Index < 6 ? Accent(series.Index) : Solid(chart.Automatic(series.Index));
     }
+
+    private static bool IsLine(ChartGroup g) => g.Kind is ChartKind.Line or ChartKind.Scatter || g is { Kind: ChartKind.Radar, IsFilled: false };
 
     private static XElement Solid(Rgb c) => new(A + "solidFill", new XElement(A + "srgbClr", new XAttribute("val", c.Hex)));
 
@@ -552,7 +653,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         static XElement Grey(int light) => new(C + "spPr", new XElement(A + "ln", new XAttribute("w", 9525), new XElement(A + "solidFill", new XElement(A + "schemeClr", new XAttribute("val", "tx1"), new XElement(A + "lumMod", new XAttribute("val", (100 - light) * 1000)), new XElement(A + "lumOff", new XAttribute("val", light * 1000))))));
         const int First = 500_000_001, Second = 500_000_002;
         var lying = form.Kind == ChartKind.Bar;
-        var scatter = form.Kind == ChartKind.Scatter;
+        var scatter = form.IsPoints;
         IEnumerable<object> Common(int id, bool stands, bool grid, string format) =>
         [
             V("axId", id), new XElement(C + "scaling", V("orientation", "minMax")), V("delete", 0), V("axPos", stands ? "l" : "b"),
@@ -561,7 +662,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             // The names stay at the edge when there are bars below zero.
             V("tickLblPos", id == First || scatter ? "low" : "nextTo"), Grey(50), V("crossAx", id == First ? Second : First), V("crosses", "autoZero"),
         ];
-        var along = new XElement(C + (scatter ? "valAx" : dates ? "dateAx" : "catAx"), Common(First, lying, scatter, "General"));
+        var along = new XElement(C + (scatter ? "valAx" : dates ? "dateAx" : "catAx"), Common(First, lying, scatter || form.Kind == ChartKind.Radar, "General"));
         if (scatter)
         {
             along.Add(V("crossBetween", "midCat"));
@@ -574,7 +675,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         {
             along.Add(V("auto", 0), V("lblAlgn", "ctr"), V("lblOffset", 100), V("noMultiLvlLbl", 0));
         }
-        var value = new XElement(C + "valAx", Common(Second, !lying, true, form.Stacking == Stacking.Full ? "0%" : "General"), V("crossBetween", form.Kind is ChartKind.Area or ChartKind.Scatter ? "midCat" : "between"));
+        var value = new XElement(C + "valAx", Common(Second, !lying, true, form.Stacking == Stacking.Full ? "0%" : "General"), V("crossBetween", form.Kind == ChartKind.Area || scatter ? "midCat" : "between"));
         var order = GroupOrder(form.Kind);
         Add(group, V("axId", First), order);
         Add(group, V("axId", Second), order);
@@ -604,7 +705,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         Say(scaling, "orientation", reversed ? "maxMin" : "minMax", ScalingOrder);
     }
 
-    private void ConvertAxes(XElement group, ChartForm form, ChartAxis alongAxis, ChartAxis valueAxis)
+    private void ConvertAxes(XElement group, ChartForm form, ChartAxis alongAxis, ChartAxis valueAxis, bool wasWeb)
     {
         XElement? Find(string id) => Plot.Elements().FirstOrDefault(e => e.Name.LocalName.EndsWith("Ax", StringComparison.Ordinal) && Chart.Word(e, "axId") == id);
         if (Find(alongAxis.Id) is not { } along || Find(valueAxis.Id) is not { } value)
@@ -635,20 +736,29 @@ internal sealed class ChartEdit(XElement space, Sheet home)
                 Drop(value, "crossesAt");
             }
         }
-        if (form.Kind == ChartKind.Scatter && along.Name.LocalName != "valAx")
+        if (form.IsPoints && along.Name.LocalName != "valAx")
         {
             var numbers = Reshape(along, C + "valAx", AxisOrder("valAx"));
             Drop(numbers, "majorUnit", "minorUnit");
             along.ReplaceWith(numbers);
             along = numbers;
         }
-        else if (form.Kind != ChartKind.Scatter && along.Name.LocalName == "valAx")
+        else if (!form.IsPoints && along.Name.LocalName == "valAx" || form.Kind == ChartKind.Radar && along.Name.LocalName == "dateAx")
         {
             along = Name(along);
         }
+        if (form.Kind == ChartKind.Radar && Chart.Child(along, "majorGridlines") is null)
+        {
+            // These are the lines from the middle to the names.
+            Add(along, Chart.Child(value, "majorGridlines") is { } lines ? new XElement(lines) : new XElement(C + "majorGridlines"), AxisOrder("catAx"));
+        }
+        else if (wasWeb && form.Kind != ChartKind.Radar)
+        {
+            Drop(along, "majorGridlines");
+        }
         foreach (var axis in new[] { along, value }.Where(a => a.Name.LocalName == "valAx"))
         {
-            Say(axis, "crossBetween", form.Kind is ChartKind.Area or ChartKind.Scatter ? "midCat" : "between", AxisOrder("valAx"));
+            Say(axis, "crossBetween", form.Kind == ChartKind.Area || form.IsPoints ? "midCat" : "between", AxisOrder("valAx"));
         }
         // Parts of the whole are counted in percents, and nothing else is.
         if (Chart.Child(value, "numFmt") is { } format)
@@ -828,7 +938,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         var alone = IsRound && Chart.Child(Root, "legend") is null;
         foreach (var (group, xml) in Now.Groups.Zip(Groups))
         {
-            Labels(xml, new ChartForm(group.Kind, group.Stacking), shown, alone && shown ? true : null);
+            Labels(xml, new ChartForm(group.Kind, group.Stacking, group is { Kind: ChartKind.Radar, IsFilled: false }), shown, alone && shown ? true : null);
         }
         if (alone && !shown)
         {
@@ -852,7 +962,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         }
     }
 
-    private static XElement? LabelsOf(XElement s) => Chart.Child(s, "dLbls") is { } l && !Chart.Flag(l, "delete", false) && ((string[])["showVal", "showPercent", "showCatName"]).Any(n => Chart.Flag(l, n, false)) ? l : null;
+    private static XElement? LabelsOf(XElement s) => Chart.Child(s, "dLbls") is { } l && !Chart.Flag(l, "delete", false) && ((string[])["showVal", "showPercent", "showCatName", "showBubbleSize"]).Any(n => Chart.Flag(l, n, false)) ? l : null;
 
     private static void LabelSeries(XElement s, ChartForm form, bool shown, bool? names)
     {
@@ -881,7 +991,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
                 Drop(e, "delete");
             }
             var called = names ?? Chart.Flag(e, "showCatName", false);
-            foreach (var (name, on) in ((string, bool)[])[("showLegendKey", false), ("showVal", shown && !form.IsRound), ("showCatName", shown && called), ("showSerName", false), ("showPercent", shown && form.IsRound), ("showBubbleSize", false)])
+            foreach (var (name, on) in ((string, bool)[])[("showLegendKey", false), ("showVal", shown && form is { IsRound: false, Kind: not ChartKind.Bubble }), ("showCatName", shown && called), ("showSerName", false), ("showPercent", shown && form.IsRound), ("showBubbleSize", shown && form.Kind == ChartKind.Bubble)])
             {
                 Say(e, name, on ? 1 : 0, order);
             }
@@ -904,7 +1014,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
         string[] places = form.Kind switch
         {
             ChartKind.Column or ChartKind.Bar => form.Stacking == Stacking.None ? ["ctr", "inEnd", "inBase", "outEnd"] : ["ctr", "inEnd", "inBase"],
-            ChartKind.Line or ChartKind.Scatter => ["ctr", "l", "r", "t", "b"],
+            ChartKind.Line or ChartKind.Scatter or ChartKind.Bubble => ["ctr", "l", "r", "t", "b"],
             ChartKind.Pie => ["bestFit", "ctr", "inEnd", "outEnd"],
             _ => [],
         };
@@ -913,6 +1023,13 @@ internal sealed class ChartEdit(XElement space, Sheet home)
             if (Chart.Word(e, "dLblPos") is { } place && !places.Contains(place))
             {
                 Drop(e, "dLblPos");
+            }
+            if (!Chart.Flag(e, "delete", false) && (Chart.Flag(e, "showBubbleSize", false) || Chart.Flag(e, "showVal", false)) && Chart.Flag(e, "showBubbleSize", false) != (form.Kind == ChartKind.Bubble))
+            {
+                // What cannot be read off the axis is how large a bubble is; other marks have no size.
+                var order = e == labels ? LabelsOrder : LabelOrder;
+                Say(e, "showBubbleSize", form.Kind == ChartKind.Bubble ? 1 : 0, order);
+                Say(e, "showVal", form.Kind == ChartKind.Bubble ? 0 : 1, order);
             }
             if (!form.IsRound)
             {
@@ -935,9 +1052,16 @@ internal sealed class ChartEdit(XElement space, Sheet home)
     {
         Drop(Root, "title", "legend");
         Say(Root, "autoTitleDeleted", 1, RootOrder);
-        foreach (var labels in Plot.Descendants(C + "dLbls").ToList())
+        foreach (var words in Plot.Descendants().Where(e => e.Name == C + "dLbls" || e.Name == C + "dispEq" || e.Name == C + "dispRSqr" || e.Name == C + "trendlineLbl").ToList())
         {
-            labels.Remove();
+            if (words.Name.LocalName is "dispEq" or "dispRSqr")
+            {
+                words.SetAttributeValue("val", 0);
+            }
+            else
+            {
+                words.Remove();
+            }
         }
         foreach (var axis in Plot.Elements().Where(e => e.Name.LocalName.EndsWith("Ax", StringComparison.Ordinal)))
         {
@@ -954,6 +1078,11 @@ internal sealed class ChartEdit(XElement space, Sheet home)
     /// <summary>The colour of a series, or of one of its points; null gives it back to the program.</summary>
     public void SetColor(int index, int? point, Rgb? color)
     {
+        if (point < 0)
+        {
+            // The kinds of steps of a waterfall; nothing here is one.
+            return;
+        }
         foreach (var (group, xml) in Now.Groups.Zip(Groups))
         {
             if (group.Series.FirstOrDefault(s => s.Index == index) is not { } series)
@@ -989,7 +1118,7 @@ internal sealed class ChartEdit(XElement space, Sheet home)
                 Paint(own, PointOrder, color, false);
                 return;
             }
-            var lines = group.Kind is ChartKind.Line or ChartKind.Scatter;
+            var lines = IsLine(group);
             var hasLine = !series.Look.Line.Color.IsNone && (group.Kind == ChartKind.Line || group.HasLines);
             if (!lines || hasLine)
             {

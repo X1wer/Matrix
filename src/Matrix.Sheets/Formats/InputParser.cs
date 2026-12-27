@@ -237,17 +237,17 @@ public static partial class InputParser
         x = HungarianShort().Match(s);
         if (x.Success && hu)
         {
-            return Make(today.Year, Int(x.Groups["m"]), Int(x.Groups["d"]), "mmm\\ d\\.");
+            return Make(today.Year, Int(x.Groups["m"]), Int(x.Groups["d"]), "[$-40E]mmm\\ d\\.");
         }
         x = MonthFirst().Match(s);
         if (x.Success)
         {
-            return Make(Year(x.Groups["y"], today.Year), Int(x.Groups["m"]), Int(x.Groups["d"]), x.Groups["y"].Success ? BuiltInFormats.ShortDate : hu ? "mmm\\ d\\." : "d-mmm");
+            return Make(Year(x.Groups["y"], today.Year), Int(x.Groups["m"]), Int(x.Groups["d"]), x.Groups["y"].Success ? BuiltInFormats.ShortDate : hu ? "[$-40E]mmm\\ d\\." : "d-mmm");
         }
         x = NameFirst().Match(s);
         if (x.Success && MonthByName(x.Groups["n"].Value, culture) is { } m1)
         {
-            return Make(Year(x.Groups["y"], today.Year), m1, Int(x.Groups["d"]), x.Groups["y"].Success ? BuiltInFormats.ShortDate : hu ? "mmm\\ d\\." : "d-mmm");
+            return Make(Year(x.Groups["y"], today.Year), m1, Int(x.Groups["d"]), x.Groups["y"].Success ? BuiltInFormats.ShortDate : hu ? "[$-40E]mmm\\ d\\." : "d-mmm");
         }
         x = DayFirst().Match(s);
         if (x.Success && MonthByName(x.Groups["n"].Value, culture) is { } m2)

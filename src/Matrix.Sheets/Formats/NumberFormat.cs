@@ -61,6 +61,9 @@ public sealed partial class NumberFormat
     /// <summary>Shows dates or times.</summary>
     public bool IsDate => _sections[0].IsDate;
 
+    /// <summary>Shows a day, a month or a year, and not only a time.</summary>
+    public bool IsDay => IsDate && _sections[0].Tokens.Exists(t => t.Part is Part.Year or Part.Month or Part.Day);
+
     public bool IsGeneral => _sections.Count == 1 && _sections[0].Tokens is [{ Part: Part.General }];
 
     public bool IsPercent => _sections[0].Percents > 0;
@@ -762,7 +765,8 @@ public sealed partial class NumberFormat
             Part.Month => new Token(Part.Literal, t.Count switch
             {
                 <= 2 => Pad(month, t.Count),
-                3 => names.DateTimeFormat.GetAbbreviatedMonthName(month),
+                // Excel leaves out the full stop of "márc." unless the format names the language itself.
+                3 => names.DateTimeFormat.GetAbbreviatedMonthName(month) is var brief && s.Culture is null ? brief.TrimEnd('.') : brief,
                 5 => names.DateTimeFormat.GetMonthName(month)[..1].ToUpper(names),
                 _ => names.DateTimeFormat.GetMonthName(month),
             }),

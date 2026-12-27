@@ -12,6 +12,7 @@ using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Pivots;
+using Matrix.Sheets.Shapes;
 using Xunit;
 using SortKey = Matrix.Sheets.Editing.SortKey;
 
@@ -65,6 +66,21 @@ public class MacroTests
         ("clear", c => { }, c => { c.Ed.Clear(c.S, [R("D2:D3")]); c.Ed.Clear(c.S, [R("A2:A3")], false, true); }),
         ("format", c => { }, c => c.Ed.SetStyle(c.S, [R("A1:D1"), R("D2:D5")], new StyleChange { Bold = true, Fill = 0xFFEE00, Color = -1, Format = "#,##0 \"Ft\"", HAlign = HAlign.Center, FontSize = 14, Underline = Underline.Single })),
         ("border", c => { }, c => c.Ed.SetBorders(c.S, [R("A1:D5")], BorderKind.Outline, LineStyle.Medium, new Rgb(0x112233))),
+        ("protect", c => { }, c => { c.Ed.SetStyle(c.S, [R("D2:D5")], new StyleChange { Locked = false, HidesFormula = true }); c.Ed.Protect(c.S, Permissions.Sort | Permissions.Cells); c["D2"] = "900"; c.Ed.Unprotect(c.S); c.Ed.Protect(c.S, Permissions.None); }),
+        ("protectBook", c => { }, c => { c.Ed.ProtectBook(); c.Ed.UnprotectBook(); c.Ed.AddSheet(1); c.Ed.ProtectBook(); }),
+        ("letters", c => { }, c => { c.Ed.SetLetters(c.S, 1, 2, 0, 3, new StyleChange { Bold = true, Color = 0xC00000 }); c.Ed.SetLetters(c.S, 1, 2, 5, 1, new StyleChange { Raise = Raise.Sub, FontSize = 9 }); }),
+        ("namedStyles", c => { }, c =>
+        {
+            c.Ed.ApplyStyle(c.S, [R("A1:D1")], c.Ed.CellStyles.First(s => s.BuiltIn == 16));
+            c.Ed.SetStyle(c.S, [R("F1")], new StyleChange { Fill = 0xFFEE00 });
+            c.Ed.KeepStyle("Saját", c.S, 0, 5);
+            c.Ed.ApplyStyle(c.S, [R("A2:A5")], c.Ed.CellStyles.First(s => s.Name == "Saját"));
+            c.Ed.SetStyle(c.S, [R("F1")], new StyleChange { Fill = 0x00EE00 });
+            c.Ed.KeepStyle("Saját", c.S, 0, 5, true);
+            c.Ed.KeepStyle("Másik", c.S, 0, 5);
+            c.Ed.DeleteStyle("Másik", c.S);
+        }),
+        ("boxes", c => { }, c => { c.Ed.SetBoxes(c.S, [R("F2:F5")], true); c.Ed.Tick(c.S, [R("F2:F3")], true); c.Ed.Tick(c.S, [R("F3")], false); c.Ed.SetBoxes(c.S, [R("F5")], false); }),
         ("width", c => { }, c => { c.Ed.SetWidth(c.S, 1, 2, 25.5); c.Ed.SetWidth(c.S, 2, 2, null); }),
         ("fitWidth", c => { }, c => c.Ed.FitWidth(c.S, 0, 3, _ => null)),
         ("height", c => { }, c => { c.Ed.SetHeight(c.S, 1, 2, 40); c.Ed.SetHeight(c.S, 2, 2, null); }),
@@ -72,6 +88,22 @@ public class MacroTests
         ("merge", c => { }, c => { c.Ed.Merge(c.S, R("F1:H1"), true); c.Ed.Merge(c.S, R("F3:F4"), false); c.Ed.Unmerge(c.S, R("F3:F4")); }),
         ("freeze", c => { }, c => { c.Ed.Freeze(c.S, 1, 1); c.Ed.ShowGridLines(c.S, false); }),
         ("name", c => c.Ed.DefineName("régi", c.S, R("A1")), c => { c.Ed.DefineName("összegek", c.S, R("D2:D5")); c["F1"] = "=SZUM(összegek)"; c.Ed.DeleteName(c.Book.Names.First(n => n.Name == "régi"), c.S); }),
+        ("nameAnything", c => { c.Ed.DefineName("régi", c.S, R("D2:D5")); c["F1"] = "=SZUM(régi)"; }, c =>
+        {
+            DefinedName Named(string name, Sheet? scope = null) => c.Book.Names.First(n => n.Name == name && n.Scope == scope);
+            c.Ed.SetName(null, "Áfa", "27%", c.S, P("F2"), null, "kulcs");
+            c.Ed.SetName(null, "Bruttó", "=SZUM(régi)*(1+Áfa)", c.S, P("F2"));
+            c.Ed.SetName(null, "Áfa", "5%", c.S, P("F2"), c.S);
+            c["F2"] = "=Bruttó+Áfa";
+            c.Ed.SetName(Named("régi"), "Összegek", null, c.S, P("F2"));
+            c.Ed.SetName(Named("Áfa"), "Áfa", "=D2/100", c.S, P("F2"), null, "");
+            c.Ed.DeleteName(Named("Áfa", c.S), c.S);
+        }),
+        ("goal", c => { c["F1"] = "10"; c["F2"] = "=F1*3"; c["F3"] = "=INT(F1)*7"; }, c =>
+        {
+            c.Ed.SetGoal(c.Ed.SeekGoal(c.S, P("F2"), 60, c.S, P("F1")).Run());
+            c.Ed.SetGoal(c.Ed.SeekGoal(c.S, P("F3"), 100, c.S, P("F1")).Run());
+        }),
         ("copy", c => { }, c => { c.Ed.Paste(c.Ed.Copy(c.S, R("A1:D3")), c.S, R("F1")); c.Ed.Paste(c.Ed.Copy(c.S, R("A1:B3")), c.S, R("F10"), PasteWhat.Values, true); }),
         ("cut", c => c["F1"] = "=D2", c => c.Ed.Paste(c.Ed.Cut(c.S, R("D1:D5")), c.S, R("H1"))),
         ("fill", c => { c["F1"] = "1"; c["F2"] = "2"; }, c => { c.Ed.Fill(c.S, R("F1:F2"), R("F1:F6")); c.Ed.Fill(c.S, R("F1:F2"), R("F1:H2"), true); }),
@@ -97,7 +129,10 @@ public class MacroTests
         ("lines", c => { }, c => { c.Ed.InsertRows(c.S, 2, 2); c.Ed.DeleteRows(c.S, 5, 1); c.Ed.InsertCols(c.S, 1, 1); c.Ed.DeleteCols(c.S, 3, 1); c.Ed.EditRows(c.S, [1, 3], true); c.Ed.EditRows(c.S, [1, 4], false); }),
         ("cells", c => { }, c => { c.Ed.InsertCells(c.S, R("B2:B3"), true); c.Ed.DeleteCells(c.S, R("C2"), false); }),
         ("group", c => { }, c => { c.Ed.Group(c.S, true, 1, 2); c.Ed.Group(c.S, true, 3, 3); c.Ed.Group(c.S, false, 1, 2); c.Ed.Ungroup(c.S, true, 3, 3); c.Ed.Fold(c.S, c.S.RowOutline.Groups[0], true); c.Ed.ShowLevel(c.S, false, 1); c.Ed.ShowLevel(c.S, true, 2); }),
-        ("page", c => { }, c => c.Ed.SetPage(c.S, PageSettings.Of(c.S) with { Landscape = true, FitWidth = true, PrintArea = R("A1:D5"), TitleRows = (0, 0), Footer = "&COldal &P" })),
+        ("page", c => { }, c => c.Ed.SetPage(c.S, PageSettings.Of(c.S) with { Landscape = true, FitWidth = true, PrintArea = R("A1:D5"), TitleRows = (0, 0), Footer = "&COldal &P", Wide = 2, TitleCols = (0, 1), Notes = NotesOnPaper.AtEnd, OtherFirst = true, FirstHeader = "&LElső" })),
+        ("pageAreas", c => { }, c => c.Ed.SetPage(c.S, PageSettings.Of(c.S).Print([R("A1:B2"), R("D4:D5")]))),
+        ("breaks", c => { }, c => { c.Ed.BreakPage(c.S, R("A3"), true, true); c.Ed.BreakPage(c.S, R("C1"), false, true); c.Ed.BreakPage(c.S, R("A5"), true, true); c.Ed.BreakPage(c.S, R("A5"), true, false); }),
+        ("clearBreaks", c => c.Ed.BreakPage(c.S, R("A3"), true, true), c => c.Ed.ClearBreaks(c.S)),
         ("sort", c => { }, c => { c.Ed.Sort(c.S, R("A1:D5"), [new SortKey(1, false), new SortKey(3, true)], true); c.Ed.Sort(c.S, R("A1:D5"), [new SortKey(1, false), new SortKey(3, true)], true); }),
         ("filter", c => { }, c =>
         {
@@ -105,6 +140,37 @@ public class MacroTests
             c.Ed.SetFilter(c.S, R("A1:D5"), null, 1, new FilterChoice { Values = ["Rezsi"], Blanks = true });
             c.Ed.SetFilter(c.S, R("A1:D5"), null, 3, new FilterChoice { Rules = [new FilterRule("greaterThan", "15000")] });
             c.Ed.Refilter(c.S);
+        }),
+        ("sortWays", c => { c.Ed.SetStyle(c.S, [R("B3")], new StyleChange { Fill = 0xFFEE00 }); c["F1"] = "z"; c["G1"] = "x"; c["H1"] = "y"; }, c =>
+        {
+            c.Ed.Sort(c.S, R("A1:D5"), [new SortKey(1, false) { On = SortOn.Fill, Color = new Rgb(0xFFEE00) }, new SortKey(1, true) { Order = ["Rezsi", "Élelmiszer"], MatchCase = true, TextAsNumbers = true }], true);
+            c.Ed.Sort(c.S, R("F1:H1"), [new SortKey(0, false)], false, true);
+        }),
+        ("filterWays", c => c.Ed.SetStyle(c.S, [R("B3")], new StyleChange { Fill = 0xFFEE00, Color = 0x112233 }), c =>
+        {
+            c.Ed.ToggleFilter(c.S, R("A1"));
+            foreach (var (column, choice) in new (int, FilterChoice)[]
+            {
+                (3, new FilterChoice { Top = new TopChoice(2) }), (3, new FilterChoice { Top = new TopChoice(40, true, true) }), (3, new FilterChoice { Period = FilterChoice.AboveAverage }), (0, new FilterChoice { Period = "Q1" }), (0, new FilterChoice { Period = "thisYear" }),
+                (0, new FilterChoice { Values = [], Days = [new DayPart(2026, 2), new DayPart(2025)] }), (1, new FilterChoice { Color = new ColorChoice(new Rgb(0xFFEE00)) }), (1, new FilterChoice { Color = new ColorChoice(null, true) }),
+            })
+            {
+                c.Ed.SetFilter(c.S, c.S.FilterArea!.Value, null, column, choice);
+            }
+        }),
+        ("pasteWays", c => { c["F1"] = "5"; c["F2"] = "6"; c["H1"] = "7"; c["H2"] = "=H1*2"; }, c =>
+        {
+            c.Ed.Paste(c.Ed.Copy(c.S, R("F1:F3")), c.S, R("H1"), new PasteHow(PasteWhat.Values) { Sum = PasteSum.Multiply, SkipBlanks = true });
+            c.Ed.Paste(c.Ed.Copy(c.S, R("F1:F3")), c.S, R("J1"), new PasteHow { Linked = true });
+            c.Ed.Paste(c.Ed.Copy(c.S, R("A1:B3")), c.S, R("L1"), new PasteHow(PasteWhat.WithWidths));
+            c.Ed.Paste(c.Ed.Copy(c.S, R("A1:B3")), c.S, R("O1"), new PasteHow(PasteWhat.ButBorders) { Turned = true });
+        }),
+        ("fillWays", c => { c["F1"] = "2026.01.31"; c["G1"] = "2026.01.02"; c["H1"] = "3"; }, c =>
+        {
+            c.Ed.Fill(c.S, R("F1"), R("F1:F6"), FillHow.Months);
+            c.Ed.Fill(c.S, R("G1"), R("G1:G6"), FillHow.Weekdays);
+            c.Ed.Fill(c.S, R("H1"), R("H1:H6"), FillHow.Series);
+            c.Ed.Fill(c.S, R("F1"), R("F1:K1"), FillHow.Formats);
         }),
         ("showAll", c => { c.Ed.ToggleFilter(c.S, R("A1")); c.Ed.SetFilter(c.S, R("A1:D5"), null, 1, new FilterChoice { Values = ["Rezsi"] }); }, c => { c.Ed.ShowAll(c.S); c.Ed.ToggleFilter(c.S, R("A1")); }),
         ("split", c => c.Fill("F1", "Név/Kis Éva/Nagy Béla Géza"), c => c.Ed.SplitText(c.Ed.ListAt(c.S, R("F1")), R("F2:F3"), new SplitPlan { FirstOnly = true }, false)),
@@ -166,6 +232,50 @@ public class MacroTests
             c.Ed.SetChartColor(c.S, D(), 0, null, new Rgb(0x336699));
             c.Ed.PlaceDrawing(c.S, D(), Place("G3", "M16"), true);
             c.Ed.DescribeDrawing(c.S, D(), "A kiadások rajza");
+        }),
+        ("oneSeries", c => c.Fill("F1", "Hó|Be|Ki|Arány/a|100|80|0,2/b|120|90|0,3/c|130|70|0,4"), c =>
+        {
+            c.Ed.AddChart(c.S, new ChartForm(ChartKind.Column), c.Ed.ChartSourceFor(c.S, [R("F1:I4")]), "Három", Place("F8", "L20"));
+            Drawing D() => Drawing.Of(c.S)[0];
+            c.Ed.SetChartSeries(c.S, D(), 2, ChartKind.Line, true);
+            c.Ed.SetChartTrend(c.S, D(), 0, new ChartTrend(TrendKind.Polynomial) { Order = 3, Forward = 1, ShowsFit = true });
+            c.Ed.SetChartTrend(c.S, D(), 1, new ChartTrend(TrendKind.Average) { Period = 2 });
+            c.Ed.SetChartTrend(c.S, D(), 1, null);
+        }),
+        ("newerCharts", c => { }, c =>
+        {
+            Drawing D(int i) => Drawing.Of(c.S)[i];
+            c.Ed.AddChart(c.S, new ChartForm(ChartKind.Waterfall), c.Ed.ChartSourceFor(c.S, [R("C1:D5")]), "Esés", Place("F2", "L15"));
+            c.Ed.SetChartTotals(c.S, D(0), new HashSet<int> { 0, 3 });
+            c.Ed.SetChartColor(c.S, D(0), 0, -1, new Rgb(0x336699));
+            c.Ed.AddChart(c.S, new ChartForm(ChartKind.Column), c.Ed.ChartSourceFor(c.S, [R("C1:D5")]), null, Place("M2", "T15"));
+            c.Ed.SetChartForm(c.S, D(1), new ChartForm(ChartKind.Histogram));
+            c.Ed.SetChartBins(c.S, D(1), new ChartBins(500, null, 1000, 20000));
+            c.Ed.SetChartBins(c.S, D(1), new ChartBins(Count: 4));
+            var other = c.Ed.AddSheet(1, "Ide");
+            c.Ed.PasteChart(c.Ed.CopyChart(c.S, D(0)), other, Place("B2", "H15"));
+            c.Ed.PasteChart(c.Ed.CopyChart(c.S, D(1), cut: true), other, Place("J2", "P15"));
+        }),
+        ("shapes", c => c.Ed.AddSheet(1, "Oda"), c =>
+        {
+            Drawing D(int i) => Drawing.Of(c.S)[i];
+            c.Ed.AddShape(c.S, "rightArrow", Place("F2", "I6"), "Erre!", new ShapeDress { Fill = 0xFFC000, TextSize = 14 });
+            c.Ed.AddShape(c.S, "straightConnector1", Place("F8", "I10"), look: new ShapeDress { End = "triangle" }, flipX: true);
+            c.Ed.DressShape(c.S, D(0), new ShapeDress { Line = -1, Bold = true, Side = TextSide.Right });
+            c.Ed.SetShapeText(c.S, D(0), "Arra!\nMost");
+            c.Ed.SetShapeKind(c.S, D(0), "leftArrow");
+            c.Ed.TurnDrawing(c.S, D(0), 90, false, true, Place("G2", "H8"));
+            c.Ed.OrderDrawing(c.S, D(0), LayerMove.Front);
+            c.Ed.PasteShape(c.Ed.CopyShape(c.S, D(1)), c.S, Place("K2", "M6"));
+            c.Ed.PasteShape(c.Ed.CopyShape(c.S, D(0), cut: true), c.Book.Sheets[1], Place("B2", "D6"));
+        }),
+        ("byExample", c => c.Fill("F1", "Név|Vezetéknév/Kovács János|Kovács/Nagy Éva/Tóth Anna Mária"), c => c.Ed.FillByExample(c.S, P("G2"))),
+        ("ownList", c => { c.Ed.OwnLists = [["Anya", "Apa", "Zsófi", "Bence"]]; c.Fill("F1", "Zsófi"); }, c => c.Ed.Fill(c.S, R("F1"), R("F1:F6"))),
+        ("sparks", c => c.Fill("F1", "a|1|2|3/b|4|5|6/c|7|8|7"), c =>
+        {
+            c.Ed.AddSparks(c.S, c.S, R("G1:I3"), R("J1:J3"), new SparkLook(SparkKind.Line) { High = true, Color = new Rgb(0x336699) });
+            c.Ed.ChangeSparks(c.S, [R("J2")], new SparkLook(SparkKind.Column) { Negative = true, SameScale = true });
+            c.Ed.DeleteSparks(c.S, [R("J3")]);
         }),
         ("deleteChart", c => c.Ed.AddChart(c.S, new ChartForm(ChartKind.Pie), c.Ed.ChartSourceFor(c.S, [R("C1:D5")]), null, Place("F2", "L15")), c => c.Ed.DeleteDrawing(c.S, Drawing.Of(c.S)[0])),
         ("pivot", c => { }, c =>
@@ -816,7 +926,7 @@ public class MacroTests
         c.Book.History.Undo();
         c.Book.History.Undo();
         c.Ed.SetStyle(c.S, [R("H1")], new StyleChange { Locked = false });
-        c.Book.History.Run("x", () => c.Book.SetXml(c.S, "sheetProtection", new XElement(Sheet.Ns + "sheetProtection", new XAttribute("sheet", 1))));
+        c.Book.History.Run("x", () => c.Book.SetXml(c.S, "sheetProtection", new XElement(Sheet.Ns + "sheetProtection", new XAttribute("sheet", 1), new XAttribute("objects", 1))));
         var before = Calc.State(c.Book);
         Assert.Equal(1, Assert.Throws<PlayStoppedException>(() => Play(c, r)).Index);
         Assert.Equal(before, Calc.State(c.Book));
