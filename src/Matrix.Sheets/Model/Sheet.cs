@@ -184,7 +184,7 @@ public sealed class Sheet
     private Pivots.SheetPivots? _pivots;
 
     /// <summary>The pivot tables on the sheet, as the file's parts describe them.</summary>
-    public Pivots.SheetPivots Pivots => _pivots is { } p && ReferenceEquals(p.Package, Book.Package) && p.Part == Part ? p : _pivots = new Pivots.SheetPivots(this);
+    public Pivots.SheetPivots Pivots => _pivots is { } p && ReferenceEquals(p.Package, Book.Package) && p.Part == Part ? p : _pivots = new Pivots.SheetPivots(this, _pivots);
 
     private TableLooks? _tables;
 
@@ -223,6 +223,18 @@ public sealed class Sheet
 
     /// <summary>The checks that say what may be typed where, and their lists to choose from.</summary>
     public SheetChecks Checks => _checks is { } c && ReferenceEquals(c.Xml, Xml) ? c : _checks = new SheetChecks(this);
+
+    // ---- What looks like a slip ----
+
+    private SheetCases? _cases;
+
+    /// <summary>Values for some cells, kept under a name.</summary>
+    public SheetCases Cases => _cases is { } c && ReferenceEquals(c.Xml, Xml) ? c : _cases = new SheetCases(this);
+
+    private SheetSuspects? _suspects;
+
+    /// <summary>The cells somebody should have a look at.</summary>
+    public SheetSuspects Suspects => _suspects is { } s && ReferenceEquals(s.Xml, Xml) ? s : _suspects = new SheetSuspects(this);
 
     // ---- Notes and links ----
 
@@ -281,20 +293,63 @@ public sealed class Sheet
 
     private XElement? View => Element("sheetViews")?.Elements().FirstOrDefault();
 
-    private XElement? Pane => View?.Element(N + "pane") is { } p && (string?)p.Attribute("state") is "frozen" or "frozenSplit" ? p : null;
+    private XElement? Pane => View?.Element(N + "pane") is { } p && SheetWindow.IsHeld(p) ? p : null;
 
     private static double Read(XElement? e, string name, double missing) =>
-        double.TryParse((string?)e?.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : missing;
+        double.TryParse((string?)e?.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v) ? v : missing;
 
     internal static bool Flag(XElement? e, string name, bool missing) => (string?)e?.Attribute(name) is { } s ? s is "1" or "true" or "on" : missing;
 
     /// <summary>Rows that stay at the top when scrolling.</summary>
-    public int FrozenRows => (int)Read(Pane, "ySplit", 0);
+    public int FrozenRows => (int)Math.Clamp(Read(Pane, "ySplit", 0), 0, A1.MaxRows - 1);
 
-    public int FrozenCols => (int)Read(Pane, "xSplit", 0);
+    public int FrozenCols => (int)Math.Clamp(Read(Pane, "xSplit", 0), 0, A1.MaxCols - 1);
 
-    /// <summary>The first row and column of the frozen part (a sheet frozen while scrolled keeps showing those).</summary>
+    /// <summary>The first cell in the upper left corner of the window.</summary>
     public CellPos ViewTopLeft => A1.TryCell((string?)View?.Attribute("topLeftCell") ?? "", out var r, out var c) ? new(r, c) : default;
+
+    /// <summary>The first of the frozen rows and columns: a sheet that was frozen while it was scrolled keeps showing those, and nobody gets to the ones before. In a direction where nothing is frozen, zero.</summary>
+    public CellPos FrozenFrom => new(FrozenRows > 0 ? ViewTopLeft.Row : 0, FrozenCols > 0 ? ViewTopLeft.Col : 0);
+
+    /// <summary>The first cell of the part that scrolls; where the window is cut, of the one at the lower right.</summary>
+    public CellPos ScrolledTo
+    {
+        get
+        {
+            var first = ViewTopLeft;
+            if (View?.Element(N + "pane") is not { } pane)
+            {
+                return first;
+            }
+            var at = A1.TryCell((string?)pane.Attribute("topLeftCell") ?? "", out var r, out var c) ? new CellPos(r, c) : first;
+            if (Pane is null)
+            {
+                return at;
+            }
+            if (View.Attribute("topLeftCell") is not null)
+            {
+                // Where nothing is frozen both parts scroll together, and Excel says how far for the view, not for the part (measured).
+                at = new CellPos(FrozenRows > 0 ? at.Row : first.Row, FrozenCols > 0 ? at.Col : first.Col);
+            }
+            return BehindFrozen(at);
+        }
+    }
+
+    /// <summary>The same cell, or the first one after the frozen rows and columns when it is not after them: a file may contradict itself.</summary>
+    internal CellPos BehindFrozen(CellPos at) =>
+        new(FrozenRows > 0 ? Math.Min(Math.Max(at.Row, FrozenFrom.Row + FrozenRows), A1.MaxRows - 1) : at.Row, FrozenCols > 0 ? Math.Min(Math.Max(at.Col, FrozenFrom.Col + FrozenCols), A1.MaxCols - 1) : at.Col);
+
+    /// <summary>Where the window is cut into parts that scroll on their own; null when it is whole.</summary>
+    public WindowCut? Cut => SheetWindow.CutOf(this, View, Zoom);
+
+    /// <summary>The part of a cut window that has the keyboard: the one below, the one at the right.</summary>
+    public (bool Low, bool Right) ActivePart => (string?)View?.Element(N + "pane")?.Attribute("activePane") switch { "bottomRight" => (true, true), "bottomLeft" => (true, false), "topRight" => (false, true), _ => (false, false) };
+
+    /// <summary>How the sheet is looked at.</summary>
+    public ViewKind ViewAs => SheetWindow.KindOf(View);
+
+    /// <summary>The zoom of one of the views, 1 = 100%; null when the file does not say it.</summary>
+    public double? ZoomIn(ViewKind kind) => SheetWindow.ZoomOf(View, kind);
 
     public bool ShowGridLines => Flag(View, "showGridLines", true);
 
@@ -307,8 +362,10 @@ public sealed class Sheet
     {
         get
         {
-            var active = (string?)View?.Element(N + "pane")?.Attribute("activePane");
-            var selection = View?.Elements(N + "selection").FirstOrDefault(s => (string?)s.Attribute("pane") == active) ?? View?.Element(N + "selection");
+            var pane = View?.Element(N + "pane");
+            var active = (string?)pane?.Attribute("activePane") ?? "topLeft";
+            // Of a window with parts a file only says what is selected where that is not the first cell.
+            var selection = View?.Elements(N + "selection").FirstOrDefault(s => ((string?)s.Attribute("pane") ?? "topLeft") == active) ?? (pane is null ? View?.Element(N + "selection") : null);
             return A1.TryCell((string?)selection?.Attribute("activeCell") ?? "", out var r, out var c) ? new(r, c) : default;
         }
     }
@@ -395,5 +452,17 @@ public sealed class Sheet
     public override string ToString() => Name;
 }
 
-/// <summary>The selection and what is seen of a sheet; "TopLeft" is the first cell under and beside the frozen ones.</summary>
-public sealed record SheetView(CellPos Active, Area Selection, CellPos TopLeft, double Zoom);
+/// <summary>The selection and what is seen of a sheet; "TopLeft" is the first cell under and beside the frozen ones, or below and beside a cut.</summary>
+public sealed record SheetView(CellPos Active, Area Selection, CellPos TopLeft, double Zoom)
+{
+    /// <summary>Where the window is cut: the first cell of the part above and to the left.</summary>
+    public CellPos First { get; init; }
+
+    /// <summary>The part below the cut has the keyboard.</summary>
+    public bool IsLow { get; init; }
+
+    public bool IsRight { get; init; }
+
+    /// <summary>The zoom of the other ways of looking at the sheet, as far as the user has seen them.</summary>
+    public IReadOnlyDictionary<ViewKind, double>? Zooms { get; init; }
+}

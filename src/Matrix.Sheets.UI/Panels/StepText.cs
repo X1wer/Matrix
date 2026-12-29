@@ -39,12 +39,22 @@ public static class StepText
         MergeStep s => s.Merge ? Loc.Get(s.Center ? "Step_MergeCenter" : "Step_Merge") : Name("undo.unmerge"),
         FreezeStep { Rows: 0, Cols: 0 } => Loc.Get("Step_FreezeNone"),
         FreezeStep s => Loc.F(s.Cols == 0 ? "Step_FreezeRows" : s.Rows == 0 ? "Step_FreezeCols" : "Step_FreezeBoth", s.Rows, s.Cols),
+        CutWindowStep s => Loc.Get(s.Down > 0 ? s.Across > 0 ? "Step_CutBoth" : "Step_CutRows" : s.Across > 0 ? "Step_CutCols" : "Step_CutNone"),
+        LookAtStep s => Loc.Get(s.Kind switch { ViewKind.Breaks => "Step_LookBreaks", ViewKind.Pages => "Step_LookPages", _ => "Step_LookNormal" }),
+        MoveBreakStep s => s.Rows ? Loc.F("Step_MoveBreakRow", s.To + 1) : Loc.F("Step_MoveBreakCol", A1.Col(s.To)),
         GridLinesStep s => Loc.Get(s.Shown ? "Step_GridLines" : "Step_NoGridLines"),
         NameStep s => Loc.F("Step_Name", s.Name),
         DeleteNameStep s => Loc.F("Step_DeleteName", s.Name),
         NameFormulaStep { Old: null } s => Loc.F("Step_NameFormula", Short(s.Name, 60), Short(s.Text ?? "", 60)),
         NameFormulaStep s => string.Equals(s.Old, s.Name, StringComparison.OrdinalIgnoreCase) ? Loc.F("Step_NameChange", Short(s.Name, 60)) : Loc.F("Step_NameRename", Short(s.Old!, 60), Short(s.Name, 60)),
         GoalStep s => Loc.F("Step_Goal", s.Goal.ToString("G10", Loc.Instance.Texts.Culture), (string.Equals(s.ChangingOn, s.On, StringComparison.OrdinalIgnoreCase) ? "" : s.ChangingOn + ": ") + s.Changing),
+        CaseStep s => Loc.F("Step_Case", Short(s.Name, 60), List(s.Cells.Select(c => c.At.ToString()))),
+        DropCaseStep s => Loc.F("Step_DropCase", Short(s.Name, 60)),
+        ShowCaseStep s => Loc.F(s.OverFormulas == true ? "Step_ShowCaseOver" : "Step_ShowCase", Short(s.Name, 60)),
+        CaseResultsStep s => Loc.F("Step_CaseResults", s.Results.Count == 0 ? "–" : List(s.Results.Select(r => r.ToString()))),
+        ReportCasesStep s => Loc.F("Step_ReportCases", s.Made),
+        WhatIfTableStep s => s.Second is { } second ? Loc.F("Step_WhatIfTwo", s.First.At, second.At) : Loc.F("Step_WhatIf", s.First.At, s.First.Values.Count),
+        ForecastStep s => Loc.F("Step_Forecast", s.Ahead, s.Made),
         PasteStep s => Paste(s),
         ExampleFillStep => Loc.Get("Flash_Title"),
         FillStep s => Loc.F(s.CopyOnly ? "Step_FillCopy" : "Step_Fill", A1.Range(s.From)) + (s.How is { } how ? " – " + Low(Loc.Get("FillHow_" + how)) : ""),
@@ -67,6 +77,7 @@ public static class StepText
         PageBreakStep s => Loc.Get((s.Set, s.Rows) switch { (true, true) => "Break_Row", (true, _) => "Break_Col", _ => "Break_None" }),
         ClearBreaksStep => Loc.Get("Break_Clear"),
         AddSheetStep s => Loc.F("Step_AddSheet", s.Name ?? s.Made),
+        GatherStep s => Loc.F("Step_Gather", s.From.Count, Loc.Get("GatherKind_" + s.Kind), s.Made),
         RenameSheetStep s => Loc.F("Step_RenameSheet", s.Name),
         DeleteSheetStep => Name("undo.deleteSheet"),
         MoveSheetStep s => Loc.F(s.By < 0 ? "Step_SheetLeft" : "Step_SheetRight", Math.Abs(s.By)),
@@ -97,7 +108,15 @@ public static class StepText
         ChangePivotStep s => Loc.F("Step_PivotChange", Pivot(s.Spec, s)),
         RefreshPivotsStep => Name("undo.pivotRefresh"),
         FoldPivotStep s => s.Item is { } item ? Loc.F(s.Folded ? "Step_PivotFold" : "Step_PivotUnfold", Short(item, 40)) : Loc.F(s.Folded ? "Step_PivotFoldAll" : "Step_PivotUnfoldAll", Short(s.Field, 40)),
+        GroupPivotStep s => Loc.F("Step_PivotGroup", Short(s.Name, 40), Short(string.Join(", ", s.Items), 60)),
+        UngroupPivotStep s => Loc.F("Step_PivotUngroup", Short(s.Group ?? s.Column, 40)),
+        RenamePivotGroupStep s => Loc.F("Step_PivotGroupName", Short(s.Group, 40), Short(s.Name, 40)),
+        PivotFieldStep s => Loc.F("Step_PivotField", Short(s.Name, 40), Short(Editor.ShownPivotFormula(s.Formula, System.Globalization.CultureInfo.CurrentCulture.TwoLetterISOLanguageName == "hu"), 60)),
+        RemovePivotFieldStep s => Loc.F("Step_PivotFieldRemove", Short(s.Name, 40)),
         DeletePivotStep => Name("undo.pivotDelete"),
+        PivotChartStep s => Loc.F("Step_PivotChart", Loc.Get("ChartForm_" + s.Form.Key)),
+        ChartButtonsStep s => Loc.Get(s.Shown ? "Step_ChartButtonsOn" : "Step_ChartButtonsOff"),
+        ChoosePivotStep s => s.Hidden is { Count: > 0 } hidden ? Loc.F("Step_PivotChoose", Short(s.Field, 40), Short(string.Join(", ", hidden), 60)) : Loc.F("Step_PivotChooseAll", Short(s.Field, 40)),
         AddSlicerStep s => Loc.F(s.Timeline ? "Step_AddTimeline" : "Step_AddSlicer", Short(s.Column, 40)),
         SliceStep s => s.Items is { } items ? Loc.F("Step_Slice", Short(s.Name, 40), Short(string.Join(", ", items.Select(i => i.Length == 0 ? Loc.Get("Slicer_Blank") : i)), 60)) : Loc.F("Step_SliceAll", Short(s.Name, 40)),
         SliceDaysStep s => s.From is { } from && s.To is { } to ? Loc.F("Step_Slice", Short(s.Name, 40), Slicers.SlicerPicture.Say((from, to), System.Globalization.CultureInfo.CurrentCulture)) : Loc.F("Step_SliceAll", Short(s.Name, 40)),
@@ -106,6 +125,9 @@ public static class StepText
         PlainPivotStep => Loc.Get("Step_PivotPlain"),
         ChartStep s => Loc.F("Step_Chart", Low(Loc.Get("ChartForm_" + s.Form.Key)), Cells(s.Cells.On, s.Cells.Frame, s.On)),
         ChartFormStep s => Loc.F("Step_ChartForm", Low(Loc.Get("ChartForm_" + s.Form.Key))),
+        ChartErrorsStep s => s.Look is { } look ? Loc.F("Step_ChartErrors", Low(Loc.Get("Error_" + look.Kind))) : Loc.Get("Step_NoChartErrors"),
+        ChartTableStep s => Loc.Get(s.Shown ? "Step_ChartTable" : "Step_NoChartTable"),
+        ChartBoxStep => Loc.Get("Step_ChartBox"),
         ChartDataStep s => Loc.F("Step_ChartData", Cells(s.Cells.On, s.Cells.Frame, s.On)),
         ChartTitleStep s => Loc.F("Step_ChartTitle", Text(s.Title)),
         ChartAxisTitleStep s => Loc.F("Step_ChartAxisTitle", Text(s.Title)),
@@ -127,6 +149,13 @@ public static class StepText
         ShapeKindStep s => Loc.F("Step_ShapeKind", ShapeWord(s.Kind)),
         TurnObjectStep s => Loc.F("Step_TurnObject", Number(s.Turn)),
         OrderObjectStep s => Loc.Get("Shape_Order" + s.Way),
+        ConnectStep s => s.Begin.Shape.Length > 0 && s.End.Shape.Length > 0 ? Loc.F("Step_Connect", Short(s.Begin.Shape, 40), Short(s.End.Shape, 40)) : Name("undo.connect"),
+        TieStep s => s.Begin.Shape.Length + s.End.Shape.Length > 0 ? Loc.F("Step_TieLine", string.Join(", ", new[] { s.Begin.Shape, s.End.Shape }.Where(n => n.Length > 0).Select(n => Short(n, 40)))) : Name("undo.tieLine"),
+        GroupShapesStep s => Loc.F("Step_GroupShapes", Short(string.Join(", ", s.Names), 80)),
+        UngroupShapeStep => Name("undo.ungroupShapes"),
+        IconStep s => Loc.F("Step_Icon", Loc.Get("Icon_" + s.Icon).Split('|')[0]),
+        DiagramStep s => Loc.F("Step_Diagram", Low(Loc.Get("Diagram_" + s.Form.Kind)), Short(s.List.ReplaceLineEndings(" "), 60)),
+        ChangeDiagramStep s => s.List is { } list ? Loc.F("Step_DiagramList", Short(list.ReplaceLineEndings(" "), 60)) : Name("undo.changeDiagram"),
         PasteShapeStep s => Loc.Get(s.Cut ? "Step_MoveShape" : "Step_PasteShape"),
         PlaceObjectStep s => Loc.Get(s.Sized ? "Step_SizeObject" : "Step_MoveObject"),
         DescribeObjectStep s => Loc.F("Step_DescribeObject", Text(s.Text)),
@@ -140,6 +169,8 @@ public static class StepText
         DeleteStyleStep s => Loc.F("Step_DeleteStyle", s.Name),
         BoxStep s => Name(s.Set ? "undo.boxes" : "undo.noBoxes"),
         TickStep s => Loc.Get(s.Ticked ? "Step_Tick" : "Step_NoTick"),
+        QuietStep s => Loc.F(s.Quiet ? "Step_Quiet" : "Step_Loud", Loc.Get("Suspect_" + s.Kind)),
+        MakeNumbersStep => Name("undo.numbers"),
         SkippedStep s => Loc.F("Step_Skipped", Loc.Get(s.What)),
         _ => step.GetType().Name,
     };
@@ -160,19 +191,24 @@ public static class StepText
                 break;
             case ReplaceStep { At.Count: 0, Find.AllSheets: true }:
                 return Loc.Get("Step_AllSheets");
-            case ReplaceStep { At.Count: 0 } or GridLinesStep or FreezeStep or FoldLevelStep or ShowAllStep or RefilterStep or PageStep or ClearBreaksStep or ProtectStep or UnprotectStep or RefreshPivotsStep { At.Count: 0 }:
+            case ReplaceStep { At.Count: 0 } or GridLinesStep or FreezeStep or CutWindowStep or LookAtStep or MoveBreakStep or FoldLevelStep or ShowAllStep or RefilterStep or PageStep or ClearBreaksStep or ProtectStep or UnprotectStep or RefreshPivotsStep { At.Count: 0 }:
                 parts.Add(Loc.Get("Rules_WholeSheet"));
                 break;
             case TableRowsStep:
                 parts.Add(RuleText.Where([step.At[1]]));
                 break;
-            case AddSheetStep or RenameSheetStep or DeleteSheetStep or MoveSheetStep or HideSheetStep or CopySheetStep or TabColorStep or ChartStep or DeleteNameStep or NameFormulaStep or ProtectBookStep or DeleteStyleStep:
+            case ForecastStep f:
+                parts.Add(A1.Range(f.Values));
+                break;
+            case CaseStep or DropCaseStep or ShowCaseStep or CaseResultsStep or ReportCasesStep:
+                break;
+            case AddSheetStep or GatherStep or RenameSheetStep or DeleteSheetStep or MoveSheetStep or HideSheetStep or CopySheetStep or TabColorStep or ChartStep or DeleteNameStep or NameFormulaStep or ProtectBookStep or DeleteStyleStep:
                 break;
             default:
                 parts.Add(RuleText.Where(step.At.Take(MostItems)) + (step.At.Count > MostItems ? "…" : ""));
                 break;
         }
-        var ofSheet = parts.Count == 0 && step is not (ChartStep or DeleteNameStep or NameFormulaStep or AddSheetStep or ProtectBookStep or DeleteStyleStep);
+        var ofSheet = parts.Count == 0 && step is not (ChartStep or DeleteNameStep or NameFormulaStep or AddSheetStep or GatherStep or ProtectBookStep or DeleteStyleStep);
         if (ofSheet || !string.Equals(step.On, recording.Home, StringComparison.OrdinalIgnoreCase))
         {
             parts.Add(Loc.F("Step_OnSheet", recording.FindSheet(book, step.On)?.Name ?? step.On));
@@ -329,8 +365,8 @@ public static class StepText
     {
         // The step stands where the list or the pivot table does; a column without a name is counted, as there is nothing better.
         static string Name(ColumnRef c) => c.Name is { Length: > 0 } n ? Short(n, 40) : Loc.F("Rules_WholeCol", c.At + 1);
-        var by = List([.. p.Rows.Concat(p.Columns).Select(b => b.Unit is { } u ? Loc.F("Pivot_FilterUnit", Name(b.Column), Loc.Get("PivotUnit_" + u)) : Name(b.Column))]);
-        var values = List([.. p.Values.Select(v => $"{Name(v.Column)} ({Loc.Get("PivotFn_" + v.Function)}{(v.Show == PivotShow.Plain ? "" : ", " + Loc.Get("PivotShow_" + v.Show))})")]);
+        var by = List([.. p.Rows.Concat(p.Columns).Select(b => b.Hand is { } hand ? Short(hand, 40) : b.Unit is { } u ? Loc.F("Pivot_FilterUnit", Name(b.Column), Loc.Get(u == PivotUnit.Days && b.Step != 7 ? "PivotUnit_Day" : "PivotUnit_" + u)) : Name(b.Column))]);
+        var values = List([.. p.Values.Select(v => v.Own is { } own ? Short(own, 40) : $"{Name(v.Column)} ({Loc.Get("PivotFn_" + v.Function)}{(v.Show == PivotShow.Plain ? "" : ", " + Loc.Get("PivotShow_" + v.Show))})")]);
         return string.Join(" – ", new[] { by, values }.Where(t => t.Length > 0));
     }
 }

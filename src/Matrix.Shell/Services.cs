@@ -275,7 +275,14 @@ public sealed class TestFilePicker : IFilePicker
     /// <summary>The name that was offered for saving last.</summary>
     public string? Offered { get; private set; }
 
-    public string? Open(string filter, string? folder) => Answers.Count > 0 ? Answers.Dequeue() : null;
+    /// <summary>The folder in which the last window for opening began.</summary>
+    public string? Began { get; private set; }
+
+    public string? Open(string filter, string? folder)
+    {
+        Began = folder;
+        return Answers.Count > 0 ? Answers.Dequeue() : null;
+    }
 
     public string? Save(string filter, int filterIndex, string folder, string name)
     {

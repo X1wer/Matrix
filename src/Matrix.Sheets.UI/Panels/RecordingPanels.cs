@@ -30,6 +30,8 @@ public sealed record RecordingItem(StoredRecording Stored, string About)
 /// <summary>The recordings of the workbook.</summary>
 public sealed class RecordingsPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private readonly Action _changed;
     private IReadOnlyList<StoredRecording>? _read;
 
@@ -114,6 +116,8 @@ public sealed class StepItem : ObservableObject
 /// <summary>One recording: its name, where it is played, and its steps, which can be moved and taken out.</summary>
 public sealed class RecordingPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private readonly Action _changed;
     private readonly string _id;
     private StoredRecording? _stored;

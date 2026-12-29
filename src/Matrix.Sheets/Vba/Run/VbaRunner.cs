@@ -92,7 +92,6 @@ public sealed partial class VbaRunner
     private object?[] _stack = new object?[256];
     private int _top;
     private long _steps;
-    private bool _stale;
     private bool _isOver;
     private bool _isDone;
     private bool _hasBegun;
@@ -105,7 +104,8 @@ public sealed partial class VbaRunner
     /// <param name="layout">The screen, if there is one.</param>
     /// <param name="limits">Tests set them lower.</param>
     /// <param name="active">The cell typing would go into; the first of the selected ones unless given.</param>
-    public VbaRunner(Editor editor, VbaProgram program, Sheet sheet, IReadOnlyList<Area> selection, ILayout? layout = null, MacroLimits? limits = null, CellPos? active = null)
+    /// <param name="around">What else there is to know: the name of the workbook, and what may start by itself.</param>
+    public VbaRunner(Editor editor, VbaProgram program, Sheet sheet, IReadOnlyList<Area> selection, ILayout? layout = null, MacroLimits? limits = null, CellPos? active = null, VbaAround? around = null)
     {
         if (!program.CanRun)
         {
@@ -119,28 +119,25 @@ public sealed partial class VbaRunner
         {
             throw new EditRefusedException("refused.notWorksheet");
         }
-        (Editor, _program, _layout, _limits) = (editor, program, layout, limits ?? new MacroLimits());
+        (_program, _layout, _limits, _around) = (program, layout, limits ?? new MacroLimits(), around ?? new VbaAround());
+        _home = _front = _hand = new VbaBook(editor, _around.Name, sheet, selection[0]);
+        _books.Add(_home);
+        EventsAreOn = _around.EventsAreOn;
         _guard = MakeGuard();
         Convert = new VbaConvert(Book.Culture, () => Book.Now());
         Formats = new VbaCellFormats(Book.Culture);
-        _active = _first = sheet;
         _selections[sheet] = (new VbaRange(this, sheet, selection), new VbaRange(this, sheet, [active is { } at ? Area.Of(at.Row, at.Col) : Area.Of(selection[0].Row1, selection[0].Col1)]));
         Err = new VbaErr();
         _shared = new VbaBox[program.Shared.Count];
-        _began = new Editor.Place(sheet, selection[0]);
-        Book.History.StartGroup("undo.macro", _began);
+        StartGroups();
     }
 
-    private readonly Editor.Place _began;
+    private readonly VbaAround _around;
 
     /// <summary>For the next turn: time and steps begin anew, but what is held was taken by this macro all the same.</summary>
     private WorkGuard NextGuard() => new(_guard) { MostTime = _limits.Time, MostStepTime = _limits.StepTime, MostBytes = _limits.Bytes };
 
     private WorkGuard MakeGuard() => new() { MostTime = _limits.Time, MostStepTime = _limits.StepTime, MostBytes = _limits.Bytes };
-
-    public Editor Editor { get; }
-
-    public Workbook Book => Editor.Book;
 
     internal VbaConvert Convert { get; }
 
@@ -175,7 +172,7 @@ public sealed partial class VbaRunner
         {
             return false;
         }
-        if (Question is not null)
+        if (Question is not null || Wish is not null)
         {
             throw new InvalidOperationException("It waits for an answer.");
         }
@@ -187,12 +184,12 @@ public sealed partial class VbaRunner
         if (_isResting)
         {
             _isResting = false;
-            Book.History.StartGroup("undo.macro", _began);
+            StartGroups();
         }
         IsPausing = false;
         try
         {
-            Book.History.Run("undo.macro", () => Watched(time));
+            RunIn(0, () => Watched(time));
             // The last sums of the round are worked out by now, too.
             CheckGuard();
         }
@@ -217,7 +214,7 @@ public sealed partial class VbaRunner
     {
         var watch = Stopwatch.StartNew();
         _guard.Enter();
-        Editor.IsFenced = true;
+        Fence(true);
         try
         {
             if (!_hasBegun)
@@ -228,13 +225,19 @@ public sealed partial class VbaRunner
                 {
                     WorkGuard.Tick(4);
                     _shared[i] = _program.Shared[i].Make();
+                    Remember(i);
                 }
-                Begin(_program.Routines[0], []);
+                Begin(_program.Routines[0], GivenAtStart());
             }
-            while (!_isDone && Question is null && !IsListening && !IsPausing)
+            while (!_isDone && Question is null && Wish is null && !IsListening && !IsPausing)
             {
                 try
                 {
+                    if (_late is { } late)
+                    {
+                        _late = null;
+                        throw late;
+                    }
                     if (!Go(watch, time))
                     {
                         break;
@@ -256,16 +259,21 @@ public sealed partial class VbaRunner
                     }
                 }
             }
-            Refresh();
+            RefreshAll();
+            if (_isDone)
+            {
+                CheckPivotsAreDone();
+            }
         }
         finally
         {
-            Editor.IsFenced = false;
+            Fence(false);
             _guard.Leave();
+            (_hand, _isInMember) = (_front, false);
             if (_guard.Over is not null)
             {
                 // Some results were broken off as well: all of them are worked out anew once everything is taken back.
-                Book.Calculator.StructureChanged();
+                _books.ForEach(b => b.Book.Calculator.StructureChanged());
             }
         }
     }
@@ -273,6 +281,8 @@ public sealed partial class VbaRunner
     /// <summary>The macro may deal with an error itself: the procedure it happened in, or one of those that called it.</summary>
     private bool Catch(VbaError e)
     {
+        // What was asked for in the middle of this statement has no place any more.
+        (Question, Wish) = (null, null);
         for (var i = _frames.Count - 1; i >= 0; i--)
         {
             var f = _frames[i];
@@ -320,15 +330,27 @@ public sealed partial class VbaRunner
         return false;
     }
 
-    internal bool IsHungarian => Book.Culture.TwoLetterISOLanguageName == "hu";
+    internal bool IsHungarian => _home.Book.Culture.TwoLetterISOLanguageName == "hu";
 
     /// <summary>Runs all of it at once; the answers come from the function given.</summary>
     /// <param name="answer">Answers a question.</param>
     /// <param name="use">Does something on the windows, whenever it is up to the user; nothing more when it says no.</param>
-    public bool RunAll(Func<VbaQuestion, object?>? answer = null, Func<VbaRunner, bool>? use = null)
+    /// <param name="give">Gives it a workbook it wants to have, or says that there is none.</param>
+    public bool RunAll(Func<VbaQuestion, object?>? answer = null, Func<VbaRunner, bool>? use = null, Action<VbaRunner, VbaWish>? give = null)
     {
         while (Work(TimeSpan.FromSeconds(1)))
         {
+            if (Wish is { } wish)
+            {
+                if (give is null)
+                {
+                    HasNone();
+                }
+                else
+                {
+                    give(this, wish);
+                }
+            }
             if (IsListening && use?.Invoke(this) != true)
             {
                 Cancel();
@@ -398,10 +420,18 @@ public sealed partial class VbaRunner
             return false;
         }
         _isOver = true;
-        CloseAll();
-        if (!_isResting)
+        try
         {
-            _hasKept |= Book.History.EndGroup();
+            KeepShared();
+        }
+        finally
+        {
+            // Whatever becomes of the variables: a group that stays open would be the end of undoing.
+            CloseAll();
+            if (!_isResting)
+            {
+                _hasKept |= EndGroups();
+            }
         }
         return _hasKept;
     }
@@ -412,11 +442,12 @@ public sealed partial class VbaRunner
         if (!_isOver)
         {
             _isOver = true;
-            Question = null;
+            _around.Memory?.Clear();
+            (Question, Wish) = (null, null);
             CloseAll();
             if (!_isResting)
             {
-                Book.History.CancelGroup();
+                CancelGroups();
             }
         }
     }
@@ -579,7 +610,7 @@ public sealed partial class VbaRunner
                 {
                     throw new MacroRefusedException("macro.stop.steps", _limits.Steps);
                 }
-                if (Book.History.GroupSize > _limits.Changes)
+                if (ChangesSoFar > _limits.Changes)
                 {
                     throw new MacroRefusedException("macro.stop.changes", _limits.Changes);
                 }
@@ -603,6 +634,11 @@ public sealed partial class VbaRunner
                         box.Value = Made(kind, box);
                         (frame, code) = (_frames[^1], _frames[^1].Routine.Code);
                         break;
+                    }
+                    if (now.Op == VbaOp.Load && box.Value is VbaForgotten forgotten)
+                    {
+                        // Only putting something else into it is all right.
+                        throw forgotten.Gone();
                     }
                     Push(now.Op == VbaOp.Load ? box.Value : box);
                     break;
@@ -649,7 +685,8 @@ public sealed partial class VbaRunner
                 case VbaOp.Function:
                     var called = now.B == 1 ? (string?[])Pop()! : null;
                     var member = (VbaMember)now.Data!;
-                    Push(member.Get!(this, VbaObject.Nothing, member.Bind(Take(now.A), called)));
+                    var bound = member.Bind(Take(now.A), called);
+                    Push(member.Get!(this, VbaObject.Nothing, bound));
                     break;
                 case VbaOp.Call:
                     var next = _program.Routines[now.A];
@@ -896,6 +933,7 @@ public sealed partial class VbaRunner
                     frame.At = now.B switch { 0 => failed.From, 1 => failed.Next, _ => now.A };
                     break;
                 case VbaOp.End:
+                    _isEnded = true;
                     _isDone = true;
                     return true;
                 case VbaOp.Yield:
@@ -910,12 +948,12 @@ public sealed partial class VbaRunner
                     Push(SheetOf((string)now.Data!));
                     break;
                 case VbaOp.Bracket:
-                    Push(RangeOf((string)now.Data!, _active));
+                    Push(RangeOf((string)now.Data!, Active));
                     break;
                 default:
                     throw new InvalidOperationException("There is no such code.");
             }
-            if (Question is not null || IsPausing)
+            if (Question is not null || Wish is not null || IsPausing)
             {
                 return true;
             }
@@ -977,7 +1015,19 @@ public sealed partial class VbaRunner
                 // Its own procedure would have to run in the middle of this.
                 throw Unsupported(thing.Class.Name + "." + standing);
             }
-            value = thing.Class.Default is { Get: { } get } && i < 10 ? get(this, thing, []) : throw new VbaError(438);
+            if (thing.Class.Default is not { Get: { } get } || i >= 10)
+            {
+                throw new VbaError(438);
+            }
+            var was = Enter(thing);
+            try
+            {
+                value = get(this, thing, []);
+            }
+            finally
+            {
+                Leave(was);
+            }
         }
         return value is VbaMissing ? throw new VbaError(448) : value;
     }
@@ -1073,6 +1123,7 @@ public sealed partial class VbaRunner
         if (box.Type == VbaType.Record)
         {
             _sweeps = true;
+            box.Value = box.Value is VbaForgotten ? box.Kind.Empty() : box.Value;
             Record(box.Value).Fill(Record(value));
             return;
         }
@@ -1117,7 +1168,15 @@ public sealed partial class VbaRunner
                 throw Unsupported(of.Class.Name + "." + standing);
             case VbaObject thing:
                 var item = thing.Class.Item?.Get is not null ? thing.Class.Item : throw new VbaError(438);
-                return item.Get!(this, thing, item.Bind(args, names));
+                var was = Enter(thing);
+                try
+                {
+                    return item.Get!(this, thing, item.Bind(args, names));
+                }
+                finally
+                {
+                    Leave(was);
+                }
             default:
                 return args.Length == 0 ? from : throw new VbaError(13);
         }
@@ -1176,7 +1235,18 @@ public sealed partial class VbaRunner
         {
             throw new MacroRefusedException("macro.vba.unsupported", name);
         }
-        return member.Parameters.Length == 0 && args.Length > 0 ? Apply(member.Get(this, thing, []), args, names) : member.Get(this, thing, member.Bind(args, names));
+        var isList = member.Parameters.Length == 0 && args.Length > 0;
+        object? got;
+        var was = Enter(thing);
+        try
+        {
+            got = member.Get(this, thing, isList ? [] : member.Bind(args, names));
+        }
+        finally
+        {
+            Leave(was);
+        }
+        return isList ? Apply(got, args, names) : got;
     }
 
     private void PutMember(object? of, string name, object?[] args, object? value)
@@ -1196,7 +1266,16 @@ public sealed partial class VbaRunner
             PutDefault(Member(of, name, args, null), value);
             return;
         }
-        member.Put(this, thing, member.Bind(args, null), value is VbaObject && !member.TakesThing ? Plain(value) : value);
+        var plain = value is VbaObject && !member.TakesThing ? Plain(value) : value;
+        var was = Enter(thing);
+        try
+        {
+            member.Put(this, thing, member.Bind(args, null), plain);
+        }
+        finally
+        {
+            Leave(was);
+        }
     }
 
     private void PutDefault(object? of, object? value)
@@ -1210,7 +1289,17 @@ public sealed partial class VbaRunner
         {
             throw Unsupported(thing.Class.Name + "." + standing + " =");
         }
-        (thing.Class.Default?.Put ?? throw new VbaError(438))(this, thing, [], Plain(value));
+        var put = thing.Class.Default?.Put ?? throw new VbaError(438);
+        var plain = Plain(value);
+        var was = Enter(thing);
+        try
+        {
+            put(this, thing, [], plain);
+        }
+        finally
+        {
+            Leave(was);
+        }
     }
 
     private IEnumerator<object?> Each(object? list) => list switch
@@ -1246,7 +1335,14 @@ public sealed partial class VbaRunner
             }
         }
         var old = box.Value as VbaArray;
-        if (old is null && box.IsArray || !box.IsArray && box.Type != VbaType.Variant)
+        if (box.Value is VbaForgotten forgotten)
+        {
+            if (keep)
+            {
+                throw forgotten.Gone();
+            }
+        }
+        else if (old is null && box.IsArray || !box.IsArray && box.Type != VbaType.Variant)
         {
             throw new VbaError(13);
         }
@@ -1269,7 +1365,7 @@ public sealed partial class VbaRunner
     {
         if (box.Value is not VbaArray array)
         {
-            throw new VbaError(13);
+            throw box.Value is VbaForgotten forgotten ? forgotten.Gone() : new VbaError(13);
         }
         Dropped(array.IsFixed ? array.Clone() : array);
         if (array.IsFixed)
@@ -1294,10 +1390,10 @@ public sealed partial class VbaRunner
     /// <summary>Brings the results in the cells up to date, when something has changed since.</summary>
     internal void Refresh()
     {
-        _unsettled = false;
-        if (_stale)
+        _hand.IsUnsettled = false;
+        if (_hand.IsStale)
         {
-            _stale = false;
+            _hand.IsStale = false;
             Book.Settle();
             CheckGuard();
         }
@@ -1309,7 +1405,7 @@ public sealed partial class VbaRunner
         {
             _touched.Add((sheet, area));
         }
-        _stale = true;
+        Of(sheet.Book).IsStale = true;
         _touches++;
     }
 

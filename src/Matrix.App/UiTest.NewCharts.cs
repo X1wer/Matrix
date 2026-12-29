@@ -66,7 +66,7 @@ internal sealed partial class UiTest
         await Settle(100);
         await Shot("new-gallery", WholePanel);
         Check(make.Forms.All(f => f.Text.Length > 0 && !f.Text.StartsWith("ChartForm_", StringComparison.Ordinal)), "every kind has a name");
-        Same(17, make.Forms.Count, "kinds to choose");
+        Same(26, make.Forms.Count, "kinds to choose");
         Usable("new chart");
         make.Form = make.Forms.First(f => f.Form.Key == "Waterfall");
         Same(Loc.Get("ChartUse_Waterfall"), make.Use, "it says what a waterfall is good for");

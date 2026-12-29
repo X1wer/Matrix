@@ -19,17 +19,21 @@ public readonly record struct Strip(int Index, double At, double Size)
 
 /// <summary>
 /// The sheet on the screen. Everything is drawn by hand, only what can be seen: cells on one layer, the selection on
-/// another, so moving about does not draw the cells again. The box for typing is a real text box on top.
+/// another, so moving about does not draw the cells again. The lines under wrong words are between the cells and what lies on them, on a
+/// layer of their own: they may come later. The box for typing is a real text box on top.
 /// </summary>
 public sealed partial class SheetGrid : FrameworkElement
 {
     private readonly DrawingVisual _cells = new();
+    private readonly DrawingVisual _words = new();
+    private readonly DrawingVisual _above = new();
     private readonly DrawingVisual _overlay = new();
     private readonly VisualCollection _children;
     private readonly Canvas _top = new();
     private readonly CellEditor _editor;
     private bool _cellsDue;
     private bool _overlayDue;
+    private bool _renderDue;
     private WorkbookViewModel? _vm;
     private CellPainter? _painter;
     private Metrics? _metrics;
@@ -38,12 +42,11 @@ public sealed partial class SheetGrid : FrameworkElement
     private double _colHead;
     private readonly List<Strip> _rows = [];
     private readonly List<Strip> _cols = [];
-    private int _frozenRows;
-    private int _frozenCols;
 
     public SheetGrid()
     {
-        _children = new VisualCollection(this) { _cells, _overlay, _top };
+        (_down, _over) = (new Way(_rows), new Way(_cols));
+        _children = new VisualCollection(this) { _cells, _words, _above, _overlay, _top };
         ClipToBounds = true;
         Focusable = true;
         FocusVisualStyle = null;
@@ -55,6 +58,11 @@ public sealed partial class SheetGrid : FrameworkElement
             _top.Children.Add(e);
         }
         MakeCard();
+        _rest.Tick += (_, _) =>
+        {
+            _rest.Stop();
+            RedrawWords();
+        };
         Appearance.Changed += OnAppearance;
         // Another theme takes the content out of the window for a moment. What could not be drawn meanwhile is drawn afterwards.
         PresentationSource.AddSourceChangedHandler(this, (_, e) =>
@@ -78,6 +86,12 @@ public sealed partial class SheetGrid : FrameworkElement
             _vm.ContentChanged += Redraw;
             _vm.PlaceChanged += RedrawOverlay;
             _vm.SheetSwitched += Redraw;
+            _vm.WordsChanged += RedrawWords;
+            _vm.Shell.Host.Words.Learned += OnLearned;
+            foreach (var box in _editor.Boxes)
+            {
+                WordLines.SetHelp(box, _vm.CellWordHelp);
+            }
             Redraw();
         }
     }
@@ -86,23 +100,81 @@ public sealed partial class SheetGrid : FrameworkElement
 
     private Sheet Sheet => _vm!.Sheet;
 
-    public Metrics Metrics => _metrics ??= new Metrics(Sheet, Place.Zoom, _px, Painter.Texts);
+    public Metrics Metrics => _metrics ??= _plan?.MetricsFor(CellZoom, _px) ?? new Metrics(Sheet, Place.Zoom, _px, Texts) { Wider = _vm!.ShowsFormulas && Sheet.IsWorksheet ? RoomForFormulas : null };
 
-    internal CellPainter Painter => _painter ??= new CellPainter(
-        new TextMaker(VisualTreeHelper.GetDpi(this).PixelsPerDip, (FontWeight)Application.Current.Resources["MxBodyWeight"]),
-        Appearance.ColorOf("MxSheetBrush"), Appearance.ColorOf("MxSheetTextBrush"), Appearance.IsDark);
+    /// <summary>Measures and lays out texts for this screen.</summary>
+    public TextMaker Texts => _texts ??= MakeTexts(1);
+
+    private TextMaker? _texts;
+
+    private TextMaker MakeTexts(double fine) => new(VisualTreeHelper.GetDpi(this).PixelsPerDip, (FontWeight)Application.Current.Resources["MxBodyWeight"], fine);
+
+    // On sheets of paper a number has as much room as when it is printed.
+    internal CellPainter Painter => _painter ??= new CellPainter(_plan is null ? Texts : MakeTexts(Printing.PaperRatio.Fine),
+        Appearance.ColorOf("MxSheetBrush"), Appearance.ColorOf("MxSheetTextBrush"), Appearance.IsDark)
+        { Instead = _vm?.ShowsFormulas == true ? _vm.FormulaShown : null, InsteadInk = Appearance.ColorOf("MxAccentBrush") };
 
     protected override int VisualChildrenCount => _children.Count;
 
     protected override Visual GetVisualChild(int index) => _children[index];
 
-    public void Detach() => Appearance.Changed -= OnAppearance;
+    public void Detach()
+    {
+        Appearance.Changed -= OnAppearance;
+        if (_vm is not null)
+        {
+            _vm.WordsChanged -= RedrawWords;
+            _vm.Shell.Host.Words.Learned -= OnLearned;
+            _rest.Stop();
+        }
+    }
 
     private void OnAppearance()
     {
-        _painter = null;
+        (_painter, _texts) = (null, null);
         Redraw();
     }
+
+    /// <summary>The formulas are shown in place of their results, or not any more.</summary>
+    internal void ShowOther()
+    {
+        _painter = null;
+        _roomForFormulas.Clear();
+        Hover(null);
+        Redraw();
+    }
+
+    private readonly Dictionary<(Sheet, int), (int Version, double Room)> _roomForFormulas = [];
+
+    /// <summary>The width a column needs so that its formulas can be read; the longest ones run over what is beside them, or are cut off.</summary>
+    private double RoomForFormulas(int col)
+    {
+        const int MostFormulas = 200, MostRows = 5000;
+        const double Widest = 420;
+        var version = Sheet.Book.Calculator.Version;
+        if (_roomForFormulas.TryGetValue((Sheet, col), out var known) && known.Version == version)
+        {
+            return known.Room;
+        }
+        var (room, seen) = (0.0, 0);
+        foreach (var (row, data) in Sheet.Cells.Rows(0, MostRows))
+        {
+            if (data.Get(col) is { Formula: not null } && _vm!.FormulaShown(Sheet, row, col) is { } text && (Sheet.Merges.Count == 0 || Sheet.MergeAt(row, col) is null))
+            {
+                room = Math.Max(room, Painter.Texts.Make(text.Length > 200 ? text[..200] : text, Sheet.BaseLook(row, col), 1, Brushes.Black, Sheet.Book.Culture).Width + 12);
+                if (++seen == MostFormulas || room >= Widest)
+                {
+                    break;
+                }
+            }
+        }
+        room = Math.Min(room, Widest);
+        _roomForFormulas[(Sheet, col)] = (version, room);
+        return room;
+    }
+
+    /// <summary>What lies on the sheet. Among formulas it would only be in the way, and not where it belongs, because the columns are wider.</summary>
+    private IReadOnlyList<PictureInfo> Pictures => _vm!.ShowsFormulas ? [] : _vm.PicturesOf(Sheet);
 
     /// <summary>The content or the look has changed.</summary>
     public void Redraw()
@@ -114,9 +186,15 @@ public sealed partial class SheetGrid : FrameworkElement
 
     public void RedrawOverlay()
     {
-        if (!_overlayDue)
+        _overlayDue = true;
+        RenderSoon();
+    }
+
+    private void RenderSoon()
+    {
+        if (!_renderDue)
         {
-            _overlayDue = true;
+            _renderDue = true;
             Dispatcher.BeginInvoke(Render, DispatcherPriority.Render);
         }
     }
@@ -145,7 +223,8 @@ public sealed partial class SheetGrid : FrameworkElement
             _vm.Shell.WhenBack(Render);
             return;
         }
-        _overlayDue = false;
+        var overlay = _overlayDue;
+        (_overlayDue, _renderDue) = (false, false);
         if (_vm is null || RenderSize.Width < 1 || PixelsPerUnit(this) is not { } scale)
         {
             return;
@@ -158,15 +237,29 @@ public sealed partial class SheetGrid : FrameworkElement
         }
         if (_cellsDue)
         {
-            _cellsDue = false;
+            (_cellsDue, _wordsDue) = (false, true);
+            _vm.Book.RuleTimes.Rest();
             LayOut();
             using var dc = _cells.RenderOpen();
-            DrawCells(dc);
+            using var above = _above.RenderOpen();
+            DrawCells(dc, above);
+        }
+        if (_wordsDue)
+        {
+            _wordsDue = false;
+            using var dc = _words.RenderOpen();
+            DrawWords(dc);
+        }
+        if (!overlay)
+        {
+            // Only the lines under words have come.
+            return;
         }
         using (var dc = _overlay.RenderOpen())
         {
             DrawOverlay(dc);
         }
+        ArrangeCuts();
         _editor.Arrange();
         _editor.ArrangeNote();
         Drawn?.Invoke();
@@ -177,128 +270,51 @@ public sealed partial class SheetGrid : FrameworkElement
         ? visual.TransformToAncestor(root).TransformBounds(new Rect(0, 0, 100, 100)).Width / 100 * target.TransformToDevice.M11 : null;
 
     /// <summary>The window shows the sheet as it is now.</summary>
-    public bool IsDrawn => !_cellsDue && !_overlayDue;
+    public bool IsDrawn => !_cellsDue && !_wordsDue && !_overlayDue && !_isResting;
 
     /// <summary>After every drawing (the scroll bars follow).</summary>
     public event Action? Drawn;
 
-    // ---- What is where ----
-
-    private void LayOut()
-    {
-        var m = Metrics;
-        var zoom = Place.Zoom;
-        _drawer = new PaneDrawer(Painter, m, zoom, _rows, _cols, new PaneColors(Appearance.Brush("MxSheetBrush"), Sheet.ShowGridLines ? Appearance.Brush("MxGridLineBrush") : null, Appearance.Brush("MxCardBrush"), Appearance.Brush("MxBorderBrush"), Appearance.Brush("MxSubtleTextBrush")), m.Pixel);
-        _frozenRows = Math.Min(Sheet.FrozenRows, 200);
-        _frozenCols = Math.Min(Sheet.FrozenCols, 100);
-        Place.Top = Math.Max(Place.Top, _frozenRows);
-        Place.Left = Math.Max(Place.Left, _frozenCols);
-        LayOutStrips();
-        _colHead = _colStrip + m.Snap(Math.Clamp(24 * zoom, 18, 60));
-        _rows.Clear();
-        var y = _colHead;
-        for (var r = 0; r < _frozenRows; r++)
-        {
-            Add(_rows, r, ref y, m.RowHeight(r));
-        }
-        _frozenRowCount = _rows.Count;
-        _frozenBottom = y;
-        for (var r = Place.Top; r < A1.MaxRows && y < RenderSize.Height; r++)
-        {
-            Add(_rows, r, ref y, m.RowHeight(r));
-        }
-        var last = _rows.Count > 0 ? _rows[^1].Index + 1 : 1;
-        var digits = Math.Max(3, last.ToString(CultureInfo.InvariantCulture).Length);
-        _rowHead = _rowStrip + m.Snap(((digits * 8.2) + 14) * Math.Clamp(zoom, 0.8, 2.5));
-        _cols.Clear();
-        var x = _rowHead;
-        for (var c = 0; c < _frozenCols; c++)
-        {
-            Add(_cols, c, ref x, m.ColWidth(c));
-        }
-        _frozenColCount = _cols.Count;
-        _frozenRight = x;
-        for (var c = Place.Left; c < A1.MaxCols && x < RenderSize.Width; c++)
-        {
-            Add(_cols, c, ref x, m.ColWidth(c));
-        }
-    }
-
-    private PaneDrawer _drawer = null!;
-    private int _frozenRowCount;
-    private int _frozenColCount;
-    private double _frozenBottom;
-    private double _frozenRight;
-
-    private static void Add(List<Strip> list, int index, ref double at, double size)
-    {
-        if (size > 0)
-        {
-            list.Add(new Strip(index, at, size));
-            at += size;
-        }
-    }
-
-    /// <summary>The parts of the window that scroll differently: frozen or not, in both directions.</summary>
-    private IEnumerable<Pane> Panes()
-    {
-        var (w, h) = (RenderSize.Width, RenderSize.Height);
-        for (var i = 0; i < 2; i++)
-        {
-            var (r, rn, top, bottom) = i == 0 ? (0, _frozenRowCount, _colHead, _frozenBottom) : (_frozenRowCount, _rows.Count - _frozenRowCount, _frozenBottom, h);
-            for (var j = 0; j < 2; j++)
-            {
-                var (c, cn, left, right) = j == 0 ? (0, _frozenColCount, _rowHead, _frozenRight) : (_frozenColCount, _cols.Count - _frozenColCount, _frozenRight, w);
-                if (rn > 0 && cn > 0 && right > left && bottom > top)
-                {
-                    yield return new Pane(r, rn, c, cn, new Rect(left, top, right - left, bottom - top));
-                }
-            }
-        }
-    }
-
-    /// <summary>The visible place of a cell (with those merged into it); null when it cannot be seen.</summary>
-    public Rect? RectOf(int row, int col)
-    {
-        var a = Sheet.MergeAt(row, col) ?? Area.Of(row, col);
-        foreach (var p in Panes())
-        {
-            var r = _drawer.TrueRect(a, p);
-            if (r is { Width: > 0, Height: > 0 } && r.IntersectsWith(p.Clip) && Rect.Intersect(r, p.Clip) is { Width: > 0.5, Height: > 0.5 })
-            {
-                return r;
-            }
-        }
-        return null;
-    }
-
     // ---- Drawing the cells ----
 
-    private void DrawCells(DrawingContext dc)
+    /// <param name="dc">For the cells.</param>
+    /// <param name="above">For what lies on them.</param>
+    private void DrawCells(DrawingContext dc, DrawingContext above)
     {
         var size = RenderSize;
         dc.DrawRectangle(Appearance.Brush("MxOutsideBrush"), null, new Rect(size));
-        var pictures = Sheet.IsWorksheet ? _vm!.PicturesOf(Sheet) : [];
+        DrawPaper(dc);
+        var pictures = Sheet.IsWorksheet ? Pictures : [];
         foreach (var p in Panes())
         {
             dc.PushClip(new RectangleGeometry(p.Clip));
             _drawer.Draw(dc, p);
-            DrawFilterButtons(dc, p);
-            DrawFoldButtons(dc, p);
-            DrawNoteMarks(dc, p);
-            _drawer.DrawPictures(dc, p, pictures, PressedButton);
-            DrawPageEdges(dc, p);
             dc.Pop();
+            above.PushClip(new RectangleGeometry(p.Clip));
+            DrawFilterButtons(above, p);
+            DrawFoldButtons(above, p);
+            DrawNoteMarks(above, p);
+            DrawSuspectMarks(above, p);
+            _drawer.DrawPictures(above, p, pictures, PressedButton);
+            if (_kind == ViewKind.Breaks)
+            {
+                DrawBreaks(above, p);
+            }
+            else if (_kind == ViewKind.Normal)
+            {
+                DrawPageEdges(above, p);
+            }
+            above.Pop();
         }
         // The lines beside frozen rows and columns.
         var pen = new Pen(Appearance.Brush("MxBorderBrush"), 2 * Metrics.Pixel);
-        if (_frozenRowCount > 0)
+        if (_down.Held > 0)
         {
-            dc.DrawLine(pen, new Point(0, _frozenBottom), new Point(size.Width, _frozenBottom));
+            above.DrawLine(pen, new Point(0, _down.To[0]), new Point(size.Width, _down.To[0]));
         }
-        if (_frozenColCount > 0)
+        if (_over.Held > 0)
         {
-            dc.DrawLine(pen, new Point(_frozenRight, 0), new Point(_frozenRight, size.Height));
+            above.DrawLine(pen, new Point(_over.To[0], 0), new Point(_over.To[0], size.Height));
         }
     }
 
@@ -398,7 +414,7 @@ public sealed partial class SheetGrid : FrameworkElement
 
     private Rect FilterButton(Strip row, Strip col)
     {
-        var size = Math.Min(Math.Clamp(20 * Place.Zoom, 14, 44), Math.Max(4, Math.Min(row.Size, col.Size) - 2));
+        var size = Math.Min(Math.Clamp(20 * CellZoom, 14, 44), Math.Max(4, Math.Min(row.Size, col.Size) - 2));
         return new Rect(col.End - size - 2, row.End - size - 2, size, size);
     }
 
@@ -435,6 +451,11 @@ public sealed partial class SheetGrid : FrameworkElement
                 foreach (var a in place.Areas)
                 {
                     var r = _drawer.RectIn(p, a);
+                    if (Rect.Intersect(r, p.Clip) is not { Width: > 0, Height: > 0 })
+                    {
+                        // It only touches this part from outside: its frame would look like one around something else.
+                        continue;
+                    }
                     var hole = _drawer.RectIn(p, active);
                     if (a != active || many)
                     {
@@ -450,7 +471,7 @@ public sealed partial class SheetGrid : FrameworkElement
                         Outline(dc, r, accent, 3, pixel);
                     }
                 }
-                if (many)
+                if (many && Rect.Intersect(_drawer.RectIn(p, active), p.Clip) is { Width: > 0, Height: > 0 })
                 {
                     Outline(dc, _drawer.RectIn(p, active), accent, 3, pixel);
                 }
@@ -495,12 +516,18 @@ public sealed partial class SheetGrid : FrameworkElement
             DrawZoomButtons(dc, p);
             dc.Pop();
         }
+        DrawMovedBreak(dc);
         DrawTraces(dc);
         if (ChoiceArrow is { } arrow)
         {
             DrawFilterButton(dc, arrow, true);
         }
+        if (WhyButton is { } why)
+        {
+            DrawWhyButton(dc, why);
+        }
         DrawPointedValue(dc);
+        DrawPointedLever(dc);
         DrawHeads(dc);
     }
 
@@ -520,7 +547,7 @@ public sealed partial class SheetGrid : FrameworkElement
     /// <summary>Keeps the frame of the selected cells below the buttons on the sheet, so that what is written on them can be read.</summary>
     private bool BesideButtons(DrawingContext dc, Pane p)
     {
-        var buttons = _vm!.PicturesOf(Sheet).Where(d => d.IsButton).Select(d => _drawer.PictureRect(d.Drawing, p)).Where(r => r.IntersectsWith(p.Clip)).ToList();
+        var buttons = Pictures.Where(d => d.IsButton).Select(d => _drawer.PictureRect(d.Drawing, p)).Where(r => r.IntersectsWith(p.Clip)).ToList();
         if (buttons.Count == 0)
         {
             return false;
@@ -543,11 +570,73 @@ public sealed partial class SheetGrid : FrameworkElement
             {
                 return null;
             }
-            var size = Math.Clamp(24 * Place.Zoom, 22, 52);
+            var size = Math.Clamp(24 * CellZoom, 22, 52);
             var left = r.Right + 3 + size <= RenderSize.Width ? r.Right + 3 : Math.Min(r.Right, RenderSize.Width) - size - 2;
             var top = r.Height > size ? r.Bottom - size : r.Top + ((r.Height - size) / 2);
             return new Rect(Math.Max(_rowHead, left), Math.Max(_colHead, Math.Min(top, RenderSize.Height - size)), size, size);
         }
+    }
+
+    // ---- Cells that look like a slip ----
+
+    /// <summary>A small triangle in the upper left corner; notes have theirs on the other side.</summary>
+    private void DrawSuspectMarks(DrawingContext dc, Pane p)
+    {
+        if (!_vm!.MarksSuspects || !Sheet.IsWorksheet)
+        {
+            return;
+        }
+        var size = Math.Clamp(11 * CellZoom, 10, 28);
+        var (brush, edge) = (Appearance.Brush("MxCautionBrush"), new Pen(Appearance.Brush("MxSheetBrush"), 1.2));
+        for (var i = p.Rows; i < p.Rows + p.RowCount; i++)
+        {
+            if (Sheet.Cells.Row(_rows[i].Index) is null)
+            {
+                continue;
+            }
+            for (var j = p.Cols; j < p.Cols + p.ColCount; j++)
+            {
+                if (Sheet.Suspects.At(_rows[i].Index, _cols[j].Index) is null)
+                {
+                    continue;
+                }
+                var s = Math.Min(size, Math.Min(_cols[j].Size, _rows[i].Size) * 0.7);
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(_cols[j].At, _rows[i].At), true, true);
+                    c.LineTo(new Point(_cols[j].At + s, _rows[i].At), true, false);
+                    c.LineTo(new Point(_cols[j].At, _rows[i].At + s), true, false);
+                }
+                dc.DrawGeometry(brush, edge, g);
+            }
+        }
+    }
+
+    /// <summary>Beside the active cell, when it has such a mark: what it is there for can be asked with one press.</summary>
+    internal Rect? WhyButton
+    {
+        get
+        {
+            var at = Place.Active;
+            if (_editor.Session is not null || _vm!.ActiveSuspect is null || _vm.Panel is Panels.SuspectPanel || RectOf(at.Row, at.Col) is not { } r)
+            {
+                return null;
+            }
+            var size = Math.Clamp(26 * CellZoom, 24, 54);
+            var from = ChoiceArrow is { } arrow ? arrow.Right : r.Right;
+            var left = from + 3 + size <= RenderSize.Width ? from + 3 : r.Left - 3 - size >= _rowHead ? r.Left - 3 - size : RenderSize.Width - size - 2;
+            var top = r.Top + ((r.Height - size) / 2);
+            return new Rect(Math.Max(_rowHead, left), Math.Max(_colHead, Math.Min(top, RenderSize.Height - size)), size, size);
+        }
+    }
+
+    private void DrawWhyButton(DrawingContext dc, Rect r)
+    {
+        var middle = new Point(r.Left + (r.Width / 2), r.Top + (r.Height / 2));
+        dc.DrawEllipse(Appearance.Brush("MxCautionBackBrush"), new Pen(Appearance.Brush("MxCautionBrush"), Math.Max(2, r.Width * 0.09)), middle, (r.Width / 2) - 1.5, (r.Height / 2) - 1.5);
+        var sign = new FormattedText("?", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), r.Height * 0.62, Appearance.Brush("MxTextBrush"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(sign, new Point(middle.X - (sign.Width / 2), middle.Y - (sign.Height / 2)));
     }
 
     private static void Outline(DrawingContext dc, Rect r, Brush brush, double width, double pixel)
@@ -591,17 +680,29 @@ public sealed partial class SheetGrid : FrameworkElement
             dc.DrawText(ft, new Point(r.Left + Math.Max(1, (r.Width - ft.Width) / 2), r.Top + ((r.Height - ft.Height) / 2)));
             dc.Pop();
         }
-        foreach (var c in _cols)
+        foreach (var run in _over.Runs)
         {
-            var on = Place.Areas.Any(a => c.Index >= a.Col1 && c.Index <= a.Col2);
-            Label(A1.Col(c.Index), new Rect(c.At, _colStrip, c.Size, _colHead - _colStrip), on);
-            dc.DrawLine(line, new Point(c.End - (pixel / 2), _colStrip), new Point(c.End - (pixel / 2), _colHead));
+            dc.PushClip(new RectangleGeometry(new Rect(run.From, 0, Math.Max(0, run.To - run.From), _colHead)));
+            for (var i = run.First; i < run.First + run.Count; i++)
+            {
+                var c = _cols[i];
+                var on = Place.Areas.Any(a => c.Index >= a.Col1 && c.Index <= a.Col2);
+                Label(A1.Col(c.Index), new Rect(c.At, _colStrip, c.Size, _colHead - _colStrip), on);
+                dc.DrawLine(line, new Point(c.End - (pixel / 2), _colStrip), new Point(c.End - (pixel / 2), _colHead));
+            }
+            dc.Pop();
         }
-        foreach (var r in _rows)
+        foreach (var run in _down.Runs)
         {
-            var on = Place.Areas.Any(a => r.Index >= a.Row1 && r.Index <= a.Row2);
-            Label((r.Index + 1).ToString(CultureInfo.InvariantCulture), new Rect(_rowStrip, r.At, _rowHead - _rowStrip, r.Size), on);
-            dc.DrawLine(line, new Point(_rowStrip, r.End - (pixel / 2)), new Point(_rowHead, r.End - (pixel / 2)));
+            dc.PushClip(new RectangleGeometry(new Rect(0, run.From, _rowHead, Math.Max(0, run.To - run.From))));
+            for (var i = run.First; i < run.First + run.Count; i++)
+            {
+                var r = _rows[i];
+                var on = Place.Areas.Any(a => r.Index >= a.Row1 && r.Index <= a.Row2);
+                Label((r.Index + 1).ToString(CultureInfo.InvariantCulture), new Rect(_rowStrip, r.At, _rowHead - _rowStrip, r.Size), on);
+                dc.DrawLine(line, new Point(_rowStrip, r.End - (pixel / 2)), new Point(_rowHead, r.End - (pixel / 2)));
+            }
+            dc.Pop();
         }
         DrawHiddenMarks(dc);
         dc.DrawRectangle(back, null, new Rect(0, 0, _rowHead, _colHead));
@@ -629,16 +730,18 @@ public sealed partial class SheetGrid : FrameworkElement
     private void DrawHiddenMarks(DrawingContext dc)
     {
         var pen = new Pen(Appearance.Brush("MxAccentBrush"), 3);
+        // Between two parts of the window, or two pages, something is always left out.
+        bool IsBeginning(Way way, int i) => way.Runs.Exists(r => r.First == i);
         for (var i = 1; i < _cols.Count; i++)
         {
-            if (_cols[i].Index != _cols[i - 1].Index + 1 && i != _frozenColCount)
+            if (_cols[i].Index != _cols[i - 1].Index + 1 && !IsBeginning(_over, i))
             {
                 dc.DrawLine(pen, new Point(_cols[i].At, _colStrip + 2), new Point(_cols[i].At, _colHead - 2));
             }
         }
         for (var i = 1; i < _rows.Count; i++)
         {
-            if (_rows[i].Index != _rows[i - 1].Index + 1 && i != _frozenRowCount)
+            if (_rows[i].Index != _rows[i - 1].Index + 1 && !IsBeginning(_down, i))
             {
                 dc.DrawLine(pen, new Point(_rowStrip + 2, _rows[i].At), new Point(_rowHead - 2, _rows[i].At));
             }
@@ -654,7 +757,7 @@ public sealed partial class SheetGrid : FrameworkElement
                 return null;
             }
             var a = Place.Area;
-            foreach (var p in Panes())
+            foreach (var p in PanesFromActive())
             {
                 var last = _cols[p.Cols + p.ColCount - 1].Index;
                 if (a.Row2 >= _rows[p.Rows].Index && a.Row2 <= _rows[p.Rows + p.RowCount - 1].Index && a.Col2 >= _cols[p.Cols].Index && a.Col2 <= last)
@@ -665,68 +768,5 @@ public sealed partial class SheetGrid : FrameworkElement
             }
             return null;
         }
-    }
-
-    // ---- Scrolling ----
-
-    /// <summary>How many rows and columns fit on the screen, those cut off at the edge not counted.</summary>
-    public (int Rows, int Cols) Page
-    {
-        get
-        {
-            var rows = _rows.Skip(_frozenRowCount).Count(r => r.End <= RenderSize.Height + 0.5);
-            var cols = _cols.Skip(_frozenColCount).Count(c => c.End <= RenderSize.Width + 0.5);
-            return (Math.Max(1, rows), Math.Max(1, cols));
-        }
-    }
-
-    public void ScrollTo(int top, int left)
-    {
-        var t = Math.Clamp(top, _frozenRows, A1.MaxRows - 1);
-        var l = Math.Clamp(left, _frozenCols, A1.MaxCols - 1);
-        if (t != Place.Top || l != Place.Left)
-        {
-            Hover(null);
-            Place.Top = t;
-            Place.Left = l;
-            _cellsDue = true;
-            RedrawOverlay();
-        }
-    }
-
-    /// <summary>Scrolls just as much as is needed to see a cell.</summary>
-    public void BringIntoView(int row, int col)
-    {
-        if (RenderSize.Width < 1 || _vm is null)
-        {
-            return;
-        }
-        if (_cellsDue || _metrics is null)
-        {
-            LayOut();
-        }
-        int Fit(int index, int first, int frozen, double room, Func<int, double> size)
-        {
-            if (index < frozen)
-            {
-                return first;
-            }
-            if (index < first)
-            {
-                return index;
-            }
-            // From the wanted one backwards: the first one that still fits.
-            var left = room - size(index);
-            var i = index;
-            while (i > first && i - 1 >= frozen && left - size(i - 1) >= 0)
-            {
-                i--;
-                left -= size(i);
-            }
-            return i;
-        }
-        var top = Fit(row, Place.Top, _frozenRows, RenderSize.Height - _frozenBottom, Metrics.RowHeight);
-        var l = Fit(col, Place.Left, _frozenCols, RenderSize.Width - _frozenRight, Metrics.ColWidth);
-        ScrollTo(top, l);
     }
 }

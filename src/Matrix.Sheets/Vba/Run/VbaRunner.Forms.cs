@@ -272,7 +272,7 @@ public sealed partial class VbaRunner
     /// </summary>
     private void Rest()
     {
-        HasJustKept = Book.History.EndGroup();
+        HasJustKept = EndGroups();
         _hasKept |= HasJustKept;
         _isResting = true;
         HasPaused = false;
@@ -714,7 +714,7 @@ public sealed partial class VbaRunner
     {
         try
         {
-            return RangeOf(text.Trim().TrimStart('='), _active);
+            return RangeOf(text.Trim().TrimStart('='), Active);
         }
         catch (VbaError)
         {

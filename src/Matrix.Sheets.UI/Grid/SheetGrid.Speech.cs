@@ -27,9 +27,14 @@ public sealed partial class SheetGrid
         if (_vm is null || !AutomationPeer.ListenerExists(AutomationEvents.AutomationFocusChanged) && !AutomationPeer.ListenerExists(AutomationEvents.Notification) && !AutomationPeer.ListenerExists(AutomationEvents.PropertyChanged)
             || UIElementAutomationPeer.CreatePeerForElement(this) is not GridPeer peer)
         {
+            if (_vm is not null)
+            {
+                SayPage();
+            }
             return;
         }
         peer.Follow();
+        SayPage();
     }
 
     /// <summary>
@@ -42,6 +47,31 @@ public sealed partial class SheetGrid
     private static void Say(AutomationPeer peer, string text) =>
         peer.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, text, "Matrix.Sheet");
 
+    /// <summary>Something about where one is that is not in the cell itself: the part of the window, the page.</summary>
+    private void SayOnce(string text)
+    {
+        LastTold = text;
+        if (AutomationPeer.ListenerExists(AutomationEvents.Notification) && UIElementAutomationPeer.CreatePeerForElement(this) is { } peer)
+        {
+            Say(peer, text);
+        }
+    }
+
+    /// <summary>The page the last cell was on, on sheets of paper.</summary>
+    private int? _saidPage;
+
+    /// <summary>On sheets of paper: another page than before is said, as its name above the paper is seen.</summary>
+    private void SayPage()
+    {
+        var at = Place.Active;
+        var page = _plan is { } plan && plan.Rows.Of(at.Row) is >= 0 and var r && plan.Cols.Of(at.Col) is >= 0 and var c ? plan.NumberOf(r, c) ?? -1 : (int?)null;
+        if (page != _saidPage && page is { } number && _saidPage is not null)
+        {
+            SayOnce(number < 0 ? Loc.Get("Paper_Empty") : Loc.F("Paper_Page", number + 1));
+        }
+        _saidPage = page;
+    }
+
     private enum PartKind
     {
         Corner,
@@ -50,28 +80,33 @@ public sealed partial class SheetGrid
         Cell,
         Picture,
         Slice,
+        Lever,
     }
 
-    /// <summary>What a part stands for; pictures have their number in Row. In a slicer Col is the item, or below zero one of its buttons (<see cref="SlicePart"/>).</summary>
+    /// <summary>What a part stands for; pictures have their number in Row. In a slicer Col is the item, or below zero one of its buttons (<see cref="SlicePart"/>); under a chart it is the button.</summary>
     private readonly record struct PartKey(PartKind Kind, int Row, int Col);
 
     /// <summary>The part of the sheet at a point of this element.</summary>
     private PartKey? PartAt(Point p)
     {
-        if (_vm is null || !Sheet.IsWorksheet || !new Rect(RenderSize).Contains(p))
+        if (_vm is null || !Sheet.IsWorksheet || !new Rect(RenderSize).Contains(p) || CutBarOf(true)?.Contains(p) == true || CutBarOf(false)?.Contains(p) == true)
         {
             return null;
         }
-        if (SliceAt(p) is var (slicer, box, _))
+        if (SliceAt(p) is var (slicer, box, _, _))
         {
             return SliceKey(slicer, box);
+        }
+        if (LeverAt(p) is var (chart, lever))
+        {
+            return new PartKey(PartKind.Lever, chart.Drawing.Index, lever.Index);
         }
         if (PictureAt(p) is { } hit)
         {
             return new PartKey(PartKind.Picture, hit.Picture.Drawing.Index, 0);
         }
-        var row = _rows.FindIndex(r => p.Y >= r.At && p.Y < r.End);
-        var col = _cols.FindIndex(c => p.X >= c.At && p.X < c.End);
+        var row = _down.At(p.Y);
+        var col = _over.At(p.X);
         if (p.Y < _colHead)
         {
             return p.X < _rowHead ? new PartKey(PartKind.Corner, 0, 0) : col < 0 ? null : new PartKey(PartKind.ColumnHead, 0, _cols[col].Index);
@@ -87,6 +122,9 @@ public sealed partial class SheetGrid
 
     /// <summary>What can be pressed in a slicer, as a part; null when it is not seen at the moment.</summary>
     private (PictureInfo Info, SliceBox Box)? SliceOf(PartKey key) => PictureOf(key) is { Slicer: not null } info && SlicerOf(info) is var (picture, _) && picture.Boxes.FirstOrDefault(b => SliceKey(info, b) == key) is { Part: not SlicePart.None } box ? (info, box) : null;
+
+    /// <summary>A button under a chart, as a part; null when it is not seen at the moment.</summary>
+    private (PictureInfo Info, LeverBox Box)? LeverOf(PartKey key) => PictureOf(key) is { Chart: not null } info && LeversOf(info).FirstOrDefault(b => b.Index == key.Col) is { } box ? (info, box) : null;
 
     /// <summary>Tells a screen reader what is chosen in a slicer now.</summary>
     internal void SaySlicer(SlicerView slicer)
@@ -118,12 +156,14 @@ public sealed partial class SheetGrid
                 return PictureOf(key) is { } picture && RectOf(picture) is { } at ? Rect.Intersect(at, new Rect(RenderSize)) : null;
             case PartKind.Slice:
                 return SliceOf(key) is var (info, box) && RectOf(info, box) is { } inside ? Rect.Intersect(inside, new Rect(RenderSize)) : null;
+            case PartKind.Lever:
+                return LeverOf(key) is var (_, lever) ? Rect.Intersect(lever.Place, new Rect(RenderSize)) : null;
             default:
                 return RectOf(key.Row, key.Col) is { } r ? Rect.Intersect(r, new Rect(RenderSize)) : null;
         }
     }
 
-    private PictureInfo? PictureOf(PartKey key) => _vm!.PicturesOf(Sheet).FirstOrDefault(p => p.Drawing.Index == key.Row);
+    private PictureInfo? PictureOf(PartKey key) => Pictures.FirstOrDefault(p => p.Drawing.Index == key.Row);
 
     /// <summary>The table: it knows its parts, and makes one only when it is asked for.</summary>
     private sealed class GridPeer(SheetGrid grid) : FrameworkElementAutomationPeer(grid), IGridProvider, ITableProvider, ISelectionProvider
@@ -199,12 +239,16 @@ public sealed partial class SheetGrid
                         Add(grid.CellKey(r.Index, c.Index));
                     }
                 }
-                foreach (var p in grid._vm!.PicturesOf(grid.Sheet))
+                foreach (var p in grid.Pictures)
                 {
                     Add(new PartKey(PartKind.Picture, p.Drawing.Index, 0));
                     foreach (var box in grid.SlicerOf(p)?.Picture.Boxes ?? [])
                     {
                         Add(SliceKey(p, box));
+                    }
+                    foreach (var box in grid.LeversOf(p))
+                    {
+                        Add(new PartKey(PartKind.Lever, p.Drawing.Index, box.Index));
                     }
                 }
                 Add(ActiveKey);
@@ -379,7 +423,7 @@ public sealed partial class SheetGrid
         {
             PartKind.Cell => AutomationControlType.DataItem,
             PartKind.Picture => Picture is { IsButton: true } ? AutomationControlType.Button : AutomationControlType.Image,
-            PartKind.Corner or PartKind.Slice => AutomationControlType.Button,
+            PartKind.Corner or PartKind.Slice or PartKind.Lever => AutomationControlType.Button,
             _ => AutomationControlType.HeaderItem,
         };
 
@@ -398,6 +442,7 @@ public sealed partial class SheetGrid
             PartKind.ColumnHead => A1.Col(key.Col),
             PartKind.RowHead => (key.Row + 1).ToString(CultureInfo.InvariantCulture),
             PartKind.Slice => $"Slice{key.Row}.{key.Col}",
+            PartKind.Lever => $"Lever{key.Row}.{key.Col}",
             _ => key.Kind + key.Row.ToString(CultureInfo.InvariantCulture),
         };
 
@@ -415,6 +460,7 @@ public sealed partial class SheetGrid
                 PartKind.RowHead => Loc.F("Speech_Row", key.Row + 1),
                 PartKind.Picture => Picture is { Slicer: { } slicer } ? Grid.SpokenSlicer(slicer) : Picture is { } p ? p.Label : "",
                 PartKind.Slice => SliceName(),
+                PartKind.Lever => Grid.LeverOf(key) is var (info, box) ? box.Index < 0 ? box.Text : LeverBar.Say(info.Chart!.Levers[box.Index]) : "",
                 _ => Loc.Get("Speech_All"),
             };
         }
@@ -477,7 +523,7 @@ public sealed partial class SheetGrid
 
         protected override bool IsControlElementCore() => true;
 
-        protected override bool IsContentElementCore() => key.Kind is PartKind.Cell or PartKind.Picture or PartKind.Slice;
+        protected override bool IsContentElementCore() => key.Kind is PartKind.Cell or PartKind.Picture or PartKind.Slice or PartKind.Lever;
 
         protected override bool IsEnabledCore() => Grid.IsEnabled;
 
@@ -564,6 +610,11 @@ public sealed partial class SheetGrid
             }
             if (!Grid._editor.Finish())
             {
+                if (Vm.Shell.HasDialog)
+                {
+                    // The user is being asked about it; the answer goes on with what was typed.
+                    return;
+                }
                 // Nobody is there to correct it.
                 var problem = Vm.Problem;
                 Grid._editor.Cancel();
@@ -635,6 +686,9 @@ public sealed partial class SheetGrid
                         break;
                     case PartKind.Slice when Grid.SliceOf(key) is var (info, box):
                         Grid.PressSlice(info, box);
+                        return;
+                    case PartKind.Lever when Grid.LeverOf(key) is var (chart, lever):
+                        Vm.OpenLever(chart, lever.Index);
                         return;
                     case PartKind.Picture when Picture is { } p:
                         Vm.ChoosePicture(p);

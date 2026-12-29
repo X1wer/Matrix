@@ -21,6 +21,21 @@ public interface ILayout
 
     /// <summary>How large something on the sheet is with the rows and columns as they are now, in EMU.</summary>
     (double X, double Y) SizeOf(Sheet sheet, Files.Drawing drawing);
+
+    /// <summary>Where many things on the sheet lie, in the same order; in EMU, counted from the corner of the sheet.</summary>
+    IReadOnlyList<Shapes.ShapeBox> BoxesOf(Sheet sheet, IReadOnlyList<Files.Drawing> drawings);
+
+    /// <summary>Where a cell begins, counted from the corner of the sheet, in EMU.</summary>
+    (double X, double Y) CornerOf(Sheet sheet, int row, int col);
+
+    /// <summary>How high rows are now, in EMU: one without a height of its own is as high as what stands in it.</summary>
+    IReadOnlyList<double> HeightsOf(Sheet sheet, IReadOnlyList<int> rows);
+
+    /// <summary>The places of many boxes, by the cells they lie on; everything in EMU.</summary>
+    IReadOnlyList<DrawingPlace> PlacesOf(Sheet sheet, IReadOnlyList<Shapes.ShapeBox> boxes);
+
+    /// <summary>The place of a box on the sheet, by the cells it lies on; everything in EMU.</summary>
+    DrawingPlace PlaceOf(Sheet sheet, (double X, double Y) corner, (double X, double Y) size);
 }
 
 /// <summary>A step could not be done; everything before it has been taken back.</summary>
@@ -218,7 +233,7 @@ public sealed class Player
 
     internal Sheet Sheet(MacroStep step) => SheetOf(step.On);
 
-    private Sheet SheetOf(string name) => Find(name) ?? throw new EditRefusedException("refused.macroSheet", name);
+    internal Sheet SheetOf(string name) => Find(name) ?? throw new EditRefusedException("refused.macroSheet", name);
 
     /// <summary>What a sheet of the recording is called now; null when there is none.</summary>
     internal string? NameNow(string name) => Find(name)?.Name;
@@ -322,17 +337,31 @@ public sealed class Player
     internal Drawing Object(ObjectStep step)
     {
         var sheet = Sheet(step);
-        var name = _objects.GetValueOrDefault((sheet, step.Name), step.Name);
-        return Drawing.Of(sheet).FirstOrDefault(d => d.Name == name) ?? throw new EditRefusedException("refused.macroObject", step.Name);
+        return Find(sheet, step.Name) ?? throw new EditRefusedException("refused.macroObject", step.Name);
     }
 
     /// <summary>Something on another sheet of the recording than the one the step is about.</summary>
     internal (Sheet Sheet, Drawing Drawing) Object(string on, string called)
     {
         var sheet = SheetOf(on);
-        var name = _objects.GetValueOrDefault((sheet, called), called);
-        return (sheet, Drawing.Of(sheet).FirstOrDefault(d => d.Name == name) ?? throw new EditRefusedException("refused.macroObject", called));
+        return (sheet, Find(sheet, called) ?? throw new EditRefusedException("refused.macroObject", called));
     }
+
+    /// <summary>Many of them at once: the drawings of the sheet are gone through only once.</summary>
+    internal IReadOnlyList<Drawing> Objects(string on, IReadOnlyList<string> called)
+    {
+        var sheet = SheetOf(on);
+        var all = Drawing.Of(sheet);
+        var known = all.DistinctBy(d => d.Name).ToDictionary(d => d.Name);
+        return [.. called.Select(name => ObjectNow(sheet, name) is var now && known.TryGetValue(now, out var d) ? d : all.Find(x => Editor.IsSameName(x.Name, now)) ?? throw new EditRefusedException("refused.macroObject", name))];
+    }
+
+    /// <summary>What something is called now that had this name when the steps were recorded.</summary>
+    private string ObjectNow(Sheet sheet, string called) => _objects.TryGetValue((sheet, called), out var now) ? now
+        : _objects.Where(o => o.Key.Item1 == sheet && Editor.IsSameName(o.Key.Item2, called)).Select(o => o.Value).FirstOrDefault() ?? called;
+
+    /// <summary>What is meant by a name; a diagram of words changes its name with its form.</summary>
+    internal Drawing? Find(Sheet sheet, string called) => ObjectNow(sheet, called) is var name && Drawing.Of(sheet) is var all ? all.Find(d => d.Name == name) ?? all.Find(d => Editor.IsSameName(d.Name, name)) : null;
 
     internal string Axis(ObjectStep step, int axis) => Chart.Of(Sheet(step), Object(step))?.Axes.ElementAtOrDefault(axis)?.Id ?? throw new EditRefusedException("refused.macroObject", step.Name);
 

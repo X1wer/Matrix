@@ -23,15 +23,16 @@ public static partial class FunctionTable
                 return error;
             }
             // The only one of its kind that counts the texts of a list that was worked out, too.
-            var count = list.Count + a.Where(x => x.Ref is null && !x.IsSingle).Sum(x => e.Values(x).Count(v => v.IsText));
+            var count = list.Count + a.Where(x => x.Ref is null && (!x.IsSingle || x.IsListed)).Sum(x => e.Values(x).Count(v => v.IsText));
             return count == 0 ? ErrorCode.Div0 : Sum(list) / count;
         });
         Add("AVERAGEIF", "ÁTLAGHA", 2, 3, "rar", C, (e, a) => PerCriterion(e, a, 1, c => PickIfs(e, Has(a, 2) ? a[2] : a[0], [a[0], c], 0, l => l.Count == 0 ? ErrorCode.Div0 : Mean(l))));
         Add("AVERAGEIFS", "ÁTLAGHATÖBB", 3, Many, "r|ra", C, (e, a) => a.Length % 2 == 0 ? ErrorCode.Value : PerCriteria(e, a, 1, b => PickIfs(e, b[0], b, 1, l => l.Count == 0 ? ErrorCode.Div0 : Mean(l))));
         Add("MAXIFS", "MAXHA", 3, Many, "r|ra", C, (e, a) => a.Length % 2 == 0 ? ErrorCode.Value : PerCriteria(e, a, 1, b => PickIfs(e, b[0], b, 1, l => l.Count == 0 ? 0 : l.Max())));
         Add("MINIFS", "MINHA", 3, Many, "r|ra", C, (e, a) => a.Length % 2 == 0 ? ErrorCode.Value : PerCriteria(e, a, 1, b => PickIfs(e, b[0], b, 1, l => l.Count == 0 ? 0 : l.Min())));
-        Add("COUNT", "DARAB", 1, Many, "r", C, (e, a) => (double)a.Sum(x => x.IsSingle ? e.ToNumber(x.Single).IsNumber ? 1 : 0 : e.Values(x).Count(v => v.IsNumber)));
-        Add("COUNTA", "DARAB2", 1, Many, "r", C, (e, a) => (double)a.Sum(x => x.IsSingle ? 1 : e.Values(x).Count(v => !v.IsEmpty)));
+        Add("COUNT", "DARAB", 1, Many, "r", C, (e, a) => (double)a.Sum(x => x.IsSingle && !x.IsListed ? e.ToNumber(x.Single).IsNumber ? 1 : 0 : e.Values(x).Count(v => v.IsNumber)));
+        // An empty item of a list that was worked out counts, though an empty cell does not: COUNTA(VSTACK(A1:A9)) is always 9.
+        Add("COUNTA", "DARAB2", 1, Many, "r", C, (e, a) => (double)a.Sum(x => x.Ref is { } cells ? e.Cells(cells).Count(v => !v.IsEmpty) : x.Array is { } list ? list.Data.Length : 1));
         Add("COUNTBLANK", "DARABÜRES", 1, 1, "r", C, (e, a) => a[0].Ref is not { IsSimple: true } r ? ErrorCode.Value : r.Area.Count - (double)e.Cells(r).Count(v => !(v.IsText && v.Text.Length == 0)));
         Add("COUNTIF", "DARABTELI", 2, 2, "ra", C, (e, a) => PerCriterion(e, a, 1, c =>
         {
@@ -59,11 +60,13 @@ public static partial class FunctionTable
         Add("MAXA", "MAXA", 1, Many, "r", C, Stat(l => l.Count == 0 ? 0 : l.Max(), null, true));
         Add("MINA", "MIN2", 1, Many, "r", C, Stat(l => l.Count == 0 ? 0 : l.Min(), null, true));
         Add("MEDIAN", "MEDIÁN", 1, Many, "r", C, Stat(l => Percentile(l, 0.5, true), ErrorCode.Num));
-        Both("MODE", "MÓDUSZ", "MODE.SNGL", "MÓDUSZ.EGY", 1, Many, "r", Stat(Mode, ErrorCode.NA));
+        // What is typed right into it is a list of one: a text or TRUE does not count.
+        var mode = Stat(Mode, ErrorCode.NA);
+        Both("MODE", "MÓDUSZ", "MODE.SNGL", "MÓDUSZ.EGY", 1, Many, "r", (e, a) => mode(e, [.. a.Select(Listed)]));
         Add("MODE.MULT", "MÓDUSZ.TÖBB", 1, Many, "r", C, (e, a) =>
         {
             var l = new List<double>();
-            if (Numbers(e, a, l) is { } error)
+            if (Numbers(e, a.Select(Listed), l) is { } error)
             {
                 return error;
             }
@@ -117,7 +120,7 @@ public static partial class FunctionTable
         Add("AVEDEV", "ÁTL.ELTÉRÉS", 1, Many, "r", C, Stat(l => Mean(l) is var m ? Sum(l.Select(x => Math.Abs(x - m))) / l.Count : 0, ErrorCode.Num));
         Add("DEVSQ", "SQ", 1, Many, "r", C, Stat(l => SumSquares(l, Mean(l)), ErrorCode.Num));
         Add("GEOMEAN", "MÉRTANI.KÖZÉP", 1, Many, "r", C, Stat(l => l.Exists(x => x <= 0) ? ErrorCode.Num : Math.Exp(Sum(l.Select(x => Math.Log(x))) / l.Count), ErrorCode.Num));
-        Add("HARMEAN", "HARM.KÖZÉP", 1, Many, "r", C, Stat(l => l.Exists(x => x <= 0) ? ErrorCode.Num : l.Count / Sum(l.Select(x => 1 / x)), ErrorCode.Num));
+        Add("HARMEAN", "HARM.KÖZÉP", 1, Many, "r", C, Stat(l => l.Exists(x => x <= 0) ? ErrorCode.Num : l.Count / Sum(l.Select(x => 1 / x)), ErrorCode.NA));
         Add("TRIMMEAN", "RÉSZÁTLAG", 2, 2, "rn", C, (e, a) => Ranked(e, a, (l, p) =>
         {
             if (p is < 0 or >= 1)
@@ -173,7 +176,7 @@ public static partial class FunctionTable
         Add("INTERCEPT", "METSZ", 2, 2, "aa", C, Pair((y, x) => Slope(x, y) is { IsNumber: true } b ? Mean(y) - b.Number * Mean(x) : ErrorCode.Div0));
         Add("STEYX", "STHIBAYX", 2, 2, "aa", C, Pair((y, x) => x.Count < 3 || SumSquares(x, Mean(x)) is 0 ? ErrorCode.Div0
             : Math.Sqrt(Math.Max(0, SumSquares(y, Mean(y)) - Cross(x, y) * Cross(x, y) / SumSquares(x, Mean(x))) / (x.Count - 2))));
-        Both("FORECAST", "ELŐREJELZÉS", "FORECAST.LINEAR", "ELŐREJELZÉS.LINEÁRIS", 3, 3, "naa", (e, a) =>
+        Both("FORECAST", "ELŐREJELZÉS", "FORECAST.LINEAR", "FORECAST.LINEAR/ELŐREJELZÉS.LINEÁRIS", 3, 3, "naa", (e, a) =>
         {
             List<double> x = [], y = [];
             return Pairs(e, a[1], a[2], y, x) is { } error ? error : x.Count == 0 ? ErrorCode.Div0 : Slope(x, y) is { IsNumber: true } b ? Mean(y) + b.Number * (N(a, 0) - Mean(x)) : ErrorCode.Div0;

@@ -172,6 +172,31 @@ public sealed record FreezeStep(int Rows, int Cols) : MacroStep
     internal override bool IsSound() => base.IsSound() && Rows is >= 0 and <= 1000 && Cols is >= 0 and <= 1000;
 }
 
+/// <summary>The window of the sheet is cut into parts; zeros make it whole again.</summary>
+public sealed record CutWindowStep(double Down, double Across) : MacroStep
+{
+    internal override bool NeedsPlace => false;
+
+    internal override void Play(Player p) => p.Editor.CutWindow(p.Sheet(this), new WindowCut(Down, Across));
+
+    internal override bool IsSound() => base.IsSound() && Down is >= 0 and <= WindowCut.Most && Across is >= 0 and <= WindowCut.Most;
+}
+
+/// <summary>The sheet is looked at in another way.</summary>
+public sealed record LookAtStep(ViewKind Kind) : MacroStep
+{
+    /// <summary>Rows that stay at the top again.</summary>
+    public int? Rows { get; init; }
+
+    public int? Cols { get; init; }
+
+    internal override bool NeedsPlace => false;
+
+    internal override void Play(Player p) => p.Editor.LookAt(p.Sheet(this), Kind, Rows ?? 0, Cols ?? 0);
+
+    internal override bool IsSound() => base.IsSound() && Enum.IsDefined(Kind) && Rows is null or (>= 0 and <= 1000) && Cols is null or (>= 0 and <= 1000);
+}
+
 public sealed record GridLinesStep(bool Shown) : MacroStep
 {
     internal override bool NeedsPlace => false;
@@ -251,6 +276,9 @@ public sealed record GoalStep(double Goal, string ChangingOn, CellPos Changing) 
     /// <summary>The user was content with the nearest value.</summary>
     public bool? Nearest { get; init; }
 
+    /// <summary>It was taken although the check of its cell was against it.</summary>
+    public bool? Accept { get; init; }
+
     internal override IEnumerable<(string On, Area Area)> Sources() => [(ChangingOn, Area.Of(Changing.Row, Changing.Col))];
 
     internal override void Play(Player p)
@@ -262,7 +290,7 @@ public sealed record GoalStep(double Goal, string ChangingOn, CellPos Changing) 
         {
             throw new EditRefusedException("refused.goalNone", target.TopLeft, changing.TopLeft);
         }
-        p.Editor.SetGoal(search);
+        p.Editor.SetGoal(search, Accept == true);
     }
 
     internal override bool IsSound() => base.IsSound() && double.IsFinite(Goal) && ChangingOn.Length is > 0 and <= 31 && Changing is { Row: >= 0 and < A1.MaxRows, Col: >= 0 and < A1.MaxCols };

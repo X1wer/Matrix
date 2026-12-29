@@ -115,9 +115,17 @@ internal static partial class VbaClasses
 
     static VbaClasses()
     {
-        foreach (var c in new[] { Library, Global, Application, WorksheetFunction, Workbook, Worksheet, Sheets, Range, Areas, Font, Interior, Border, Borders, Window, Collection, Err, Debug, Names, Name, Comment, Sort, SortFields, SortField, SortOnValue, Tab, Protection, Style, Characters, AutoFilter, Filters, Filter })
+        foreach (var c in new[] { Library, Global, Application, WorksheetFunction, Workbook, Worksheet, Sheets, Range, Areas, Font, Interior, Border, Borders, Window, Collection, Err, Debug, Names, Name, Comment, Sort, SortFields, SortField, SortOnValue, Tab, Protection, Style, Characters, AutoFilter, Filters, Filter, PageSetup, PaperPage, HeaderFooter, HPageBreaks, VPageBreaks, Shapes, Shape, ShapeRange, GroupShapes, ConnectorFormat, DrawingObject, DrawingObjects, FillFormat, LineFormat, ColorFormat, TextFrame, TextFrame2, TextRange2, ParagraphFormat, ShapeFont2,
+            ChartObjects, ChartObject, Chart, ChartTitle, AxisTitle, Axis, Legend, ChartArea, PlotArea, SeriesCollection, Series, Points, Point, Trendlines, Trendline, ChartFormat,
+            PivotCaches, PivotCache, PivotTables, PivotTable, PivotFields, PivotField, PivotItems, PivotItem })
         {
             All.Add(c.Name, c);
+        }
+        // Under names nobody can write: there are variables for a workbook, but none for the list of all of them; and what is called like something else in Excel.
+        foreach (var (name, c) in new[] { ("Workbooks", Workbooks), ("Windows", Windows), ("ShapeCharacters", ShapeCharacters), ("ShapeFont", ShapeFont), ("LettersFill", LettersFill), ("ChartFill", ChartFill), ("ChartStroke", ChartStroke), ("ChartInterior", ChartInterior),
+            ("ChartBorder", ChartBorder), ("DataPivotField", DataPivotField), ("CalculatedFields", CalculatedFields), ("ChartFillColor", ChartFillColor), ("ChartStrokeColor", ChartStrokeColor) })
+        {
+            All.Add("?" + name, c);
         }
         NameForms();
     }

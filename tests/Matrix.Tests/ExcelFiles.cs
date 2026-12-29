@@ -85,12 +85,15 @@ public class ExcelFilesTests(ITestOutputHelper output)
         {
             return;
         }
-        var c = new Calc();
+        // In the language of the Excel that is asked, where the folder names one: what TRUE and lists look like as texts depends on it.
+        var language = Path.Combine(ExcelFiles.Folder!, "language.txt") is var told && File.Exists(told) ? File.ReadAllText(told).Trim() : "en-US";
+        var c = new Calc(language);
+        string Typed(string formula, int row, int col) => language == "en-US" ? "=" + formula : "=" + Printer.Print(Parser.Parse(formula, FormulaSyntax.InFile, row, col), c.Book.Syntax, row, col);
         foreach (var (line, row) in File.ReadAllLines(Path.Combine(ExcelFiles.Folder!, "cells.txt")).Select((x, i) => (x, i)))
         {
             foreach (var (text, col) in line.Split('\t').Select((x, i) => (x, i)).Where(x => x.x.Length > 0))
             {
-                c.Ed.SetInput(c.S, row, col, text);
+                c.Ed.SetInput(c.S, row, col, text[0] == '=' ? Typed(text[1..], row, col) : double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n.ToString(c.Book.Culture) : text);
             }
         }
         using var ours = new StreamWriter(Path.Combine(ExcelFiles.Folder!, "ours.txt"));
@@ -99,7 +102,7 @@ public class ExcelFilesTests(ITestOutputHelper output)
             string said;
             try
             {
-                said = c.Run("=" + formula);
+                said = c.Run(Typed(formula, 200, 30));
             }
             catch (Exception e) when (e is FormulaException or EditRefusedException)
             {
@@ -543,6 +546,318 @@ public class ExcelFilesTests(ITestOutputHelper output)
                 book.Put(data, r, c, new Cell(value, null, data.StyleAt(r, c)));
             }
         });
+    }
+
+    /// <summary>
+    /// All of them arranged anew: with the plan they have they stay what they are, also when the list has changed (then as Excel has refreshed them); and changed in several ways they are understood
+    /// and written, for Excel to refresh ("piv-arranged"): there nothing may change.
+    /// </summary>
+    [ExcelFact]
+    public void PivotTablesOfExcelAreArranged()
+    {
+        var (all, same, asExcel, changed) = (0, 0, 0, 0);
+        var said = new List<string>();
+        var only = Environment.GetEnvironmentVariable("MATRIX_PIVOTS") ?? "*";
+        foreach (var path in Directory.GetFiles(Path.Combine(ExcelFiles.Folder!, "piv"), only + ".xlsx").Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var file = File.ReadAllBytes(path);
+            var made = DateTime.Parse(OoxmlPackage.Read(file).Xml("docProps/core.xml")!.Elements().Last(e => e.Name.LocalName is "created" or "modified").Value, CultureInfo.InvariantCulture);
+            var theirs = XlsxReader.Read(File.ReadAllBytes(Path.Combine(ExcelFiles.Folder!, "piv-after", name + ".xlsx")), Hu);
+            foreach (var (way, change) in PivotArranging.Ways)
+            {
+                var book = XlsxReader.Read(file, Hu);
+                book.Now = () => made;
+                var ed = new Editor(book);
+                var done = 0;
+                var arranged = new HashSet<Sheet>();
+                if (way == "changed")
+                {
+                    ChangeTheList(book);
+                }
+                foreach (var sheet in book.Sheets.Where(s => !s.Pivots.IsEmpty).ToList())
+                {
+                    PivotTable Now() => sheet.Pivots.All[0];
+                    if (ed.PivotProblem(Now()) is not null)
+                    {
+                        continue;
+                    }
+                    var what = $"{name}, {sheet.Name}, {way}: ";
+                    try
+                    {
+                        if (ed.PlanOf(Now(), ed.SourceOf(Now()), out var why) is not { } plan)
+                        {
+                            said.Add(what + "no plan, " + why!.Key + "(" + string.Join(",", why.Args) + ")");
+                            continue;
+                        }
+                        if (change(plan, ed.SourceOf(Now())) is not { } other)
+                        {
+                            continue;
+                        }
+                        var picture = PivotTests.Picture(sheet);
+                        ed.ChangePivot(Now(), other);
+                        arranged.Add(sheet);
+                        done++;
+                        if (way == "same")
+                        {
+                            all++;
+                            same += picture == PivotTests.Picture(sheet) ? 1 : 0;
+                            if (picture != PivotTests.Picture(sheet))
+                            {
+                                said.Add(what + "other cells");
+                            }
+                        }
+                        if (way == "changed")
+                        {
+                            var there = theirs.FindSheet(sheet.Name)!;
+                            var area = sheet.UsedArea.Union(there.UsedArea);
+                            var wrong = Enumerable.Range(area.Row1, area.Rows).SelectMany(r => Enumerable.Range(area.Col1, area.Cols).Select(c => (r, c))).Where(p => sheet.ValueAt(p.r, p.c) is var x && there.ValueAt(p.r, p.c) is var y
+                                && !(x.IsNumber && y.IsNumber ? Math.Abs(x.Number - y.Number) <= 1e-9 * Math.Max(1, Math.Abs(y.Number)) : x.IsText && y.IsText ? x.Text == y.Text : x.IsEmpty && y is { IsText: true, Text: "" } || x == y)).ToList();
+                            asExcel += wrong.Count == 0 ? 1 : 0;
+                            if (wrong.Count > 0)
+                            {
+                                said.Add($"{what}{wrong.Count} not as Excel: " + string.Join("; ", wrong.Take(4).Select(p => $"{A1.Cell(p.r, p.c)} {Calc.Text(sheet.ValueAt(p.r, p.c))} for {Calc.Text(there.ValueAt(p.r, p.c))}")));
+                            }
+                        }
+                    }
+                    catch (EditRefusedException e)
+                    {
+                        said.Add(what + "refused, " + e.Key + "(" + string.Join(",", e.Args) + ")");
+                    }
+                    catch (Exception e)
+                    {
+                        said.Add(what + e);
+                    }
+                }
+                changed += done;
+                if (done > 0)
+                {
+                    foreach (var sheet in book.Sheets.Where(s => !s.Pivots.IsEmpty && !arranged.Contains(s)).ToList())
+                    {
+                        // What was left as it is would only be in the way.
+                        ed.DeleteSheet(sheet);
+                    }
+                    var saved = XlsxWriter.Write(book);
+                    XlsxWriter.Verify(book, saved);
+                    PreservationTests.AssertValid(saved);
+                    ExcelFiles.Put("piv-arranged", $"{name}-{way}.xlsx", saved);
+                }
+            }
+        }
+        File.WriteAllLines(Path.Combine(ExcelFiles.Folder!, $"pivots-{only.Replace('*', '_')}.txt"), [$"{all} pivot tables arranged as they are, {same} stay the same, {asExcel} are as Excel's after a change of the list, {changed} arranged in all", .. said]);
+    }
+
+    /// <summary>Single questions about pivot tables: each is a file of its own in "piv-cases", for Excel to refresh ("excel.sh refresh piv-cases").</summary>
+    [ExcelFact]
+    public void PivotTablesOfCases()
+    {
+        const string Days = "Nap|Bolt|Darab|Ár|Súly/2026.01.05|Piac|20|10|1,5/2026.01.20|Kert|30|30|2/2026.02.10|Piac|50|20|3/2026.02.11|Gáz|10|40|1/2026.04.01|Sarki|20|60|5/2026.05.15|Gáz|40|50|4/2026.08.15|Sarki|60|70|6/2026.11.15|Kert|70|80|2,5";
+        PivotBy months = new(0, PivotUnit.Months) { Alone = true }, quarters = new(0, PivotUnit.Quarters) { Alone = true }, pieces = new(2, PivotUnit.Ranges, 25), hand = new(2) { Hand = "Darab csoportjai" };
+        PivotAsk own = new(-1) { Own = "Kétszer" }, sum = new(3);
+        IReadOnlyDictionary<PivotBy, IReadOnlySet<string>> Without(PivotBy by, params string[] names) => new Dictionary<PivotBy, IReadOnlySet<string>> { [by] = names.ToHashSet() };
+        void Made(string name, PivotPlan plan, PivotPlan? later = null, string formula = "Darab*2", Func<Editor, PivotTable, PivotTable>? more = null)
+        {
+            var c = new Calc("hu-HU").Fill("A1", Days);
+            try
+            {
+                var table = c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, Area.Of(1, 1))), plan, "K").Table;
+                table = c.Ed.SetPivotField(table, null, "Kétszer", formula).Table;
+                table = more?.Invoke(c.Ed, table) ?? table;
+                if (later is not null)
+                {
+                    c.Ed.ChangePivot(table, later);
+                }
+                ExcelFiles.Put("piv-cases", name + ".xlsx", XlsxWriter.Write(c.Book));
+            }
+            catch (EditRefusedException e)
+            {
+                ExcelFiles.Put("piv-cases", name + " - " + e.Key + ".txt", []);
+            }
+        }
+        static PivotTable InHand(Editor ed, PivotTable t) => ed.GroupPivot(t, "Darab", ["20", "30"], "Kevés").Table;
+        Made("formula plain", new PivotPlan { Rows = [new(1)], Values = [sum] });
+        Made("formula rows", new PivotPlan { Rows = [new(2)], Values = [sum] });
+        Made("formula ranges", new PivotPlan { Rows = [pieces], Values = [sum, new(2)] });
+        Made("formula ranges gone", new PivotPlan { Rows = [pieces], Values = [sum] }, new PivotPlan { Rows = [new(1)], Values = [sum, own] });
+        Made("formula hand", new PivotPlan { Rows = [new(2)], Values = [sum, new(2)] }, null, "Darab*2", InHand);
+        Made("formula hand alone", new PivotPlan { Rows = [new(2)], Values = [sum] }, new PivotPlan { Rows = [hand], Values = [sum, own, new(2)] }, "Darab*2", InHand);
+        Made("formula hand not shown", new PivotPlan { Rows = [new(2)], Values = [sum] }, new PivotPlan { Rows = [new(1)], Values = [sum, own, new(2)] }, "Darab*2", InHand);
+        Made("formula of months", new PivotPlan { Rows = [months], Values = [sum] }, null, "Nap*2");
+        Made("formula of days", new PivotPlan { Rows = [new(0)], Values = [sum] }, null, "Nap*2");
+        Made("months hidden", new PivotPlan { Rows = [months, new(1)], Values = [sum], Hidden = Without(months, "január", "május") });
+        Made("quarters hidden", new PivotPlan { Rows = [quarters, new(1)], Values = [sum], Hidden = Without(quarters, "1. negyedév") });
+        Made("months folded", new PivotPlan { Rows = [months, new(1)], Values = [sum] }, null, "Darab*2", (ed, t) => ed.FoldPivot(t, "Hónap", "január", true).Table);
+        Made("months of years hidden", new PivotPlan { Rows = [new(0, PivotUnit.Months), new(1)], Values = [sum], Hidden = Without(new(0, PivotUnit.Months), "február") });
+        Made("month above", new PivotPlan { Rows = [new(1)], Filters = [months], Values = [sum], Hidden = Without(months, "január", "február", "április", "május", "augusztus") });
+        PivotBy years = new(0, PivotUnit.Years), quartersOf = new(0, PivotUnit.Quarters), monthsOf = new(0, PivotUnit.Months);
+        Made("years then months", new PivotPlan { Rows = [years], Values = [sum] }, new PivotPlan { Rows = [years], Columns = [months], Values = [sum] });
+        Made("years then months of them", new PivotPlan { Rows = [years], Values = [sum] }, new PivotPlan { Rows = [monthsOf], Values = [sum] });
+        Made("years then quarters then months", new PivotPlan { Rows = [years], Values = [sum] }, new PivotPlan { Rows = [years], Filters = [months], Values = [sum] }, "Darab*2", (ed, t) => ed.ChangePivot(t, new PivotPlan { Rows = [quartersOf], Values = [sum] }).Table);
+        Made("months then years", new PivotPlan { Rows = [months], Values = [sum] }, new PivotPlan { Rows = [years], Columns = [months], Values = [sum] });
+        Made("months then days", new PivotPlan { Rows = [months], Values = [sum] }, new PivotPlan { Rows = [months, new(0)], Values = [sum] });
+        Made("days then years", new PivotPlan { Rows = [new(0)], Values = [sum] }, new PivotPlan { Rows = [years, new(0)], Values = [sum] });
+        // The largest first, by one result, while another one goes from item to item.
+        foreach (var show in new[] { PivotShow.DifferenceFrom, PivotShow.PercentDifferenceFrom, PivotShow.PercentOf, PivotShow.RunningTotal, PivotShow.PercentOfRunningTotal, PivotShow.RankDescending, PivotShow.PercentOfParentRow, PivotShow.PercentOfParent })
+        {
+            Made("sorted beside " + show, new PivotPlan { Rows = [new(4), new(1)], Values = [sum, new(2, PivotFunction.Sum, show)], LargestFirst = true });
+            Made("sorted above " + show, new PivotPlan { Rows = [new(1), new(0)], Values = [sum, new(2, PivotFunction.Sum, show)], LargestFirst = true });
+        }
+        Made("sorted beside an item", new PivotPlan { Rows = [new(1)], Values = [sum, new(2, PivotFunction.Sum, PivotShow.DifferenceFrom) { Base = new PivotBase(new(1), "Gáz") }], LargestFirst = true });
+        Made("top beside difference", new PivotPlan { Rows = [new(1)], Values = [sum, new(2, PivotFunction.Sum, PivotShow.DifferenceFrom)], Top = new PivotTop(2) });
+        Made("ranges hidden", new PivotPlan { Rows = [pieces, new(1)], Values = [sum], Hidden = Without(pieces, "10-34") });
+        Made("against a month", new PivotPlan { Rows = [months], Values = [sum, new(3, PivotFunction.Sum, PivotShow.DifferenceFrom) { Base = new PivotBase(months, "február") }] });
+        // A calculated field shown by parts, places and steps: its total is not the sum of its items.
+        foreach (var show in new[] { PivotShow.PercentOfRunningTotal, PivotShow.PercentOfTotal })
+        {
+            PivotAsk shown = own with { Show = show }, second = new(-1) { Own = "Másik", Show = show };
+            static PivotTable Two(Editor ed, PivotTable t) => ed.SetPivotField(t, null, "Másik", "1/(Darab-Kétszer)").Table;
+            foreach (var (name, top) in new[] { ("", (PivotTop?)null), (" top", new PivotTop(2)), (" smallest", new PivotTop(2, true)) })
+            {
+                Made($"own first{name} {show}", new PivotPlan { Rows = [new(1)], Values = [sum] }, new PivotPlan { Rows = [new(1)], Values = [shown, sum], Top = top }, "Ár/Darab");
+                Made($"own chained{name} {show}", new PivotPlan { Rows = [new(1)], Values = [sum] }, new PivotPlan { Rows = [new(1)], Values = [second, sum], Top = top }, "Ár/Darab", Two);
+                Made($"own left out{name} {show}", new PivotPlan { Rows = [new(1)], Values = [sum] }, new PivotPlan { Rows = [new(1)], Values = [shown, sum], Top = top, Hidden = Without(new(1), "Kert") }, "Ár/Darab");
+            }
+        }
+        // What a slicer has left out of a column the table does not show.
+        foreach (var (name, two, group, field, first) in new[] { ("sliced alone", false, false, false, 2), ("sliced two", true, false, false, 1), ("sliced two and a group", true, true, false, 1), ("sliced two and a field", true, false, true, 1), ("sliced two neither", true, false, false, 2) })
+        {
+            var c = new Calc("hu-HU").Fill("A1", Days);
+            PivotTable In(string sheet) => c.Book.FindSheet(sheet)!.Pivots.All.Single();
+            c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, Area.Of(1, 1))), new PivotPlan { Rows = [new(first)], Values = [sum] }, "K");
+            if (two)
+            {
+                c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, Area.Of(1, 1))), new PivotPlan { Rows = [new(2)], Values = [sum] }, "M");
+            }
+            c.Ed.AddSlicer(In("K"), "Bolt", false, new DrawingPlace(new CellPos(2, 7), default, new CellPos(12, 10), default, (300, 40), (150, 200)));
+            if (two)
+            {
+                c.Ed.ConnectSlicer(c.Book.Slicers.All.Single(), [In("K"), In("M")]);
+            }
+            if (group)
+            {
+                c.Ed.GroupPivot(In("K"), "Bolt", ["Kert", "Piac"], "Kint");
+            }
+            if (field)
+            {
+                c.Ed.SetPivotField(In("K"), null, "Kétszer", "Darab*2");
+            }
+            c.Ed.Slice(c.Book.Slicers.All.Single(), ["Kert", "Gáz"]);
+            ExcelFiles.Put("piv-cases", name + ".xlsx", XlsxWriter.Write(c.Book));
+        }
+        // Calculated items, and something put together beside them.
+        foreach (var (name, change) in new (string, Func<Editor, PivotTable, PivotPlan, PivotTable>)[]
+        {
+            ("items months", (ed, t, p) => ed.ChangePivot(t, p with { Rows = [.. p.Rows, months] }).Table), ("items months above", (ed, t, p) => ed.ChangePivot(t, p with { Filters = [months] }).Table),
+            ("items ranges", (ed, t, p) => ed.ChangePivot(t, p with { Rows = [.. p.Rows, new(4, PivotUnit.Ranges, 3)] }).Table), ("items hand", (ed, t, p) => ed.GroupPivot(ed.ChangePivot(t, p with { Rows = [.. p.Rows, new(4)] }).Table, "Pieces", ["1", "2"], "Few").Table),
+            ("items field", (ed, t, _) => ed.SetPivotField(t, null, "Twice", "Pieces*2").Table), ("items same", (ed, t, p) => ed.ChangePivot(t, p).Table),
+        })
+        {
+            var (book, ed) = PivotExcelTests.OpenSample("items");
+            foreach (var other in book.Sheets.Where(s => !s.Pivots.IsEmpty && s.Pivots.All[0].Name != "items").ToList())
+            {
+                ed.DeleteSheet(other);
+            }
+            try
+            {
+                var table = PivotExcelTests.Table(book, "items");
+                change(ed, table, ed.PlanOf(table, ed.SourceOf(table))!);
+                ExcelFiles.Put("piv-cases", name + ".xlsx", XlsxWriter.Write(book));
+            }
+            catch (EditRefusedException e)
+            {
+                ExcelFiles.Put("piv-cases", name + " - " + e.Key + ".txt", []);
+            }
+        }
+    }
+
+    /// <summary>New tables with everything the panel offers, each choice with every other ("piv-grid"): refreshed by Excel nothing may change. MATRIX_PIVOTS=part/parts makes a part of them.</summary>
+    [ExcelFact]
+    public void PivotTablesInEveryWay()
+    {
+        var (part, parts) = (Environment.GetEnvironmentVariable("MATRIX_PIVOTS") ?? "0/1").Split('/') is [var p, var n] ? (int.Parse(p, CultureInfo.InvariantCulture), int.Parse(n, CultureInfo.InvariantCulture)) : (0, 1);
+        var data = XlsxReader.Read(PivotExcelTests.Sample("pivots-by-excel.xlsx"), Hu);
+        var first = new Editor(data);
+        foreach (var other in data.Sheets.Where(s => s.Name != "Data").ToList())
+        {
+            first.DeleteSheet(other);
+        }
+        var plain = XlsxWriter.Write(data);
+        PivotBy group = new(1), shop = new(2), kind = new(5);
+        PivotFunction[]?[] totals = [null, [], [PivotFunction.Average], [PivotFunction.Sum, PivotFunction.Average], [PivotFunction.Count, PivotFunction.Max]];
+        var all = new List<(string Name, PivotPlan Plan)>();
+        foreach (var show in new[] { PivotShow.Plain, PivotShow.PercentOfTotal, PivotShow.PercentOfColumn, PivotShow.PercentOfRow, PivotShow.PercentOfParentRow, PivotShow.RunningTotal, PivotShow.PercentOfRunningTotal, PivotShow.DifferenceFrom, PivotShow.PercentDifferenceFrom, PivotShow.RankDescending })
+        {
+            foreach (var function in new[] { PivotFunction.Sum, PivotFunction.Average })
+            {
+                foreach (var rows in new PivotBy[][] { [group], [group, shop], [group, shop, kind], [group with { Hand = "x" }, group] })
+                {
+                    foreach (var across in new[] { false, true })
+                    {
+                        foreach (var (t, under) in totals.Select((x, i) => (x, i)))
+                        {
+                            foreach (var more in Enumerable.Range(0, 8))
+                            {
+                                if (rows.Length == 1 && under > 0 || across && rows.Length == 3 || across && more >= 4 && show != PivotShow.Plain)
+                                {
+                                    continue;
+                                }
+                                var plan = new PivotPlan
+                                {
+                                    Rows = rows, Columns = across ? [kind] : [], Values = more >= 4 ? [new(3, function, show), new(6)] : [new(3, function, show)], ValuesDown = more >= 4, LargestFirst = (more & 1) > 0, Top = (more & 2) > 0 ? new PivotTop(3) : null,
+                                    Totals = t is null ? null : rows.SkipLast(1).ToDictionary(b => b, _ => (IReadOnlyList<PivotFunction>)t),
+                                };
+                                all.Add(($"{show} {function} {(rows[0].Hand is null ? rows.Length.ToString(CultureInfo.InvariantCulture) : "x")}{(across ? "a" : "")} t{under} m{more}", plan));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var refused = new Dictionary<string, int>();
+        foreach (var some in all.Where((_, i) => i % parts == part).Chunk(24).Select((c, i) => (c, i)))
+        {
+            var book = XlsxReader.Read(plain, Hu);
+            var ed = new Editor(book);
+            foreach (var (name, plan) in some.c)
+            {
+                var source = ed.PivotSourceOf(ed.ListAt(book.Sheets[0], Area.Of(1, 1)));
+                try
+                {
+                    if (plan.Rows[0].Hand is null)
+                    {
+                        ed.AddPivot(source, plan, "T");
+                        book.Sheets[1].Pivots.All[0].GetType();
+                    }
+                    else
+                    {
+                        // The groups first: a new table has none.
+                        var table = ed.AddPivot(source, new PivotPlan { Rows = [group], Values = [new(3)] }, "T").Table;
+                        table = ed.GroupPivot(table, "Group", ["Food", "Fun"], "Joy").Table;
+                        table = ed.GroupPivot(table, "Group", ["Rent", "Hats"], "Must").Table;
+                        var by = group with { Hand = ed.PivotHandNames(table)[0].Name };
+                        try
+                        {
+                            ed.ChangePivot(table, plan with { Rows = [by, group], Totals = plan.Totals is { } t ? new Dictionary<PivotBy, IReadOnlyList<PivotFunction>> { [by] = t.Values.First() } : null });
+                        }
+                        catch (EditRefusedException)
+                        {
+                            ed.DeleteSheet(book.Sheets[1]);
+                            throw;
+                        }
+                    }
+                    // The name of the sheet tells which one it is.
+                    ed.RenameSheet(book.Sheets[1], name.Length > 31 ? name.Replace("Percent", "P").Replace("Difference", "Dif").Replace("RunningTotal", "Run")[..Math.Min(31, name.Replace("Percent", "P").Replace("Difference", "Dif").Replace("RunningTotal", "Run").Length)] : name);
+                }
+                catch (EditRefusedException e)
+                {
+                    refused[e.Key] = refused.GetValueOrDefault(e.Key) + 1;
+                }
+            }
+            var saved = XlsxWriter.Write(book);
+            PreservationTests.AssertValid(saved);
+            ExcelFiles.Put("piv-grid", $"grid-{part}-{some.i:D2}.xlsx", saved);
+        }
+        File.WriteAllLines(Path.Combine(ExcelFiles.Folder!, $"grid-{part}.txt"), [$"{all.Count(_ => true)} in all; refused here: " + string.Join(", ", refused.Select(r => r.Key + " " + r.Value))]);
     }
 
     /// <summary>To find the one Excel does not like: each table of the samples named by MATRIX_PIVOTS refreshed alone, in a file of its own ("piv-one").</summary>

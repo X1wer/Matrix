@@ -37,6 +37,8 @@ public sealed class TableChoice(int number, string? style = null) : ObservableOb
 /// </summary>
 public sealed class TablePanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private const int Colors = 7;
 
     /// <summary>The kinds, the most useful ones first, each with the name of its first colour.</summary>

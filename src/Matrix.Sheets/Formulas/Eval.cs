@@ -31,6 +31,15 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         return ErrorCode.Ref;
     }
 
+    /// <summary>The cells are those of another workbook. Only the ones formulas name are known, so nobody may go on from there to others, or ask what else there is about them.</summary>
+    internal bool IsElsewhere(RefVal r) => r.Areas.Any(a => a.Sheet.Book != Book);
+
+    /// <summary>Cells of another workbook have neither hidden rows nor sums of others among them.</summary>
+    internal bool IsEven(Sheet sheet, Area area) => Book.Others.All.Any(o => o?.IsEven(sheet, area) == true);
+
+    /// <summary>What stands in these cells is known: always here, of another workbook only where it has been read.</summary>
+    internal bool Knows(Sheet sheet, Area area) => sheet.Book == Book || Book.Others.All.Any(o => o?.Knows(sheet, area) == true);
+
     /// <summary>The function being worked out may give an array (array and dynamic formulas).</summary>
     public bool WantsArray { get; private set; }
 
@@ -77,33 +86,42 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         }
         if (v.Ref is not { } r)
         {
+            if (v.Functions is { } functions)
+            {
+                var texts = new ArrayVal(functions.Rows, functions.Cols);
+                for (var i = 0; i < texts.Data.Length; i++)
+                {
+                    texts.Data[i] = functions[i / texts.Cols, i % texts.Cols] is { Function: null } plain ? plain.Value : ErrorCode.Calc;
+                }
+                return texts;
+            }
             return new ArrayVal(1, 1, [v.Lambda is null ? v.Single : ErrorCode.Calc]);
         }
         if (!r.IsSimple)
         {
             return new ArrayVal(1, 1, [ErrorCode.Value]);
         }
-        var area = Bounded(r.Area);
+        var area = Bounded(r.Sheet, r.Area);
         var result = new ArrayVal(area.Rows, area.Cols);
         Book.Calculator.Fill(r.Sheet, area, result.Data);
         return result;
     }
 
     /// <summary>Whole columns end where the content of all sheets does, so those of different sheets fit together.</summary>
-    private Area Bounded(Area area)
+    private Area Bounded(Sheet sheet, Area area)
     {
         if (!area.IsWholeCols && !area.IsWholeRows && area.Count <= 1_000_000)
         {
             return area;
         }
-        var used = Book.Sheets.Where(s => s.IsWorksheet).Select(s => s.UsedArea).ToList();
+        var used = Book.Sheets.Where(s => s.IsWorksheet).Append(sheet).Select(s => s.UsedArea).ToList();
         return new Area(area.Row1, area.Col1, Math.Max(area.Row1, Math.Min(area.Row2, used.Max(u => u.Row2))), Math.Max(area.Col1, Math.Min(area.Col2, used.Max(u => u.Col2))));
     }
 
     /// <summary>The list a lookup goes through; long ones in the cells are kept for the next one that asks. Nobody may write into it.</summary>
     internal (ArrayVal Values, KnownRange? Known) ToList(Val v)
     {
-        if (v.Ref is { IsSimple: true } r && Bounded(r.Area) is var area && area.Count >= KnownRange.Worthwhile)
+        if (v.Ref is { IsSimple: true } r && Bounded(r.Sheet, r.Area) is var area && area.Count >= KnownRange.Worthwhile)
         {
             var known = Book.Calculator.Known(r.Sheet, area);
             return (new ArrayVal(area.Rows, area.Cols, known.Data), known);
@@ -179,6 +197,7 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         'p' or 'o' => v.IsBool ? ErrorCode.Value : ToNumber(v),
         's' => ToText(v),
         'b' or 'q' => ToBool(v),
+        'c' => v.IsBool ? ErrorCode.Value : v.IsText && ComplexNumber.Of(this, v) is null ? ErrorCode.Num : v,
         _ => v,
     };
 
@@ -231,6 +250,8 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 return Spill(Run(s.Arg, array, scope));
             case CallNode c:
                 return Call(c, array, scope);
+            case FunctionNode f:
+                return new Val(new LambdaVal(f.Function));
             case InvokeNode i:
                 var target = Run(i.Target, array, scope);
                 return target.Lambda is { } lambda ? Invoke(lambda, [.. i.Args.Select(x => Run(x, array, scope))], array) : One(target) is { IsError: true } err ? err : ErrorCode.Value;
@@ -249,11 +270,10 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         {
             return new RefVal(Sheet, area);
         }
-        if (spec.Book is not null)
+        if (spec.Book is { } other)
         {
-            // Another workbook: only Excel's stored result is known.
-            Unsupported = true;
-            return ErrorCode.Ref;
+            // What the file has kept of the other workbook; without that only the result that was stored is known.
+            return Book.Others.Of(other)?.Answer(new OtherWish(spec.Name, spec.Last, area)) ?? Keep();
         }
         if (Book.FindSheet(spec.Name) is not { } first)
         {
@@ -322,14 +342,19 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         {
             return bound;
         }
-        if (n.Sheet?.Book is not null)
+        if (n.Sheet?.Book is { } other)
         {
-            Unsupported = true;
-            return ErrorCode.Ref;
+            return Book.Others.Of(other)?.Answer(new OtherWish(n.Sheet.Name, null, null, n.Name)) ?? Keep();
         }
         var home = n.Sheet is null ? Sheet : Book.FindSheet(n.Sheet.Name);
         if (Book.FindName(n.Name, home) is not { } name)
         {
+            if (n.Name.StartsWith(FunctionTable.GivenOn, StringComparison.OrdinalIgnoreCase))
+            {
+                // A function this program does not know, given on to another one: only Excel can say what comes out.
+                Unsupported = true;
+                return ErrorCode.Name;
+            }
             // A table's own name means its rows.
             return Book.FindTable(n.Name) is { } table ? new RefVal(table.Sheet, table.DataArea) : ErrorCode.Name;
         }
@@ -338,22 +363,32 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             Unsupported = true;
             return ErrorCode.Name;
         }
-        if (++_nameDepth > 60)
+        _meant ??= new(ReferenceEqualityComparer.Instance);
+        if (_meant.TryGetValue(name, out var known))
         {
-            _nameDepth--;
+            // Null: it is being worked out, and asks for itself.
+            return known ?? ErrorCode.Circular;
+        }
+        if (_meant.Count > 60 && _meant.Count(m => m.Value is null) > 60)
+        {
             return ErrorCode.Circular;
         }
-        try
+        _meant[name] = null;
+        var v = Run(tree, true);
+        if (Rewriter.Any(tree, x => x is CallNode { Function.Volatile: true }))
         {
-            return Run(tree, true);
+            // Another random number every time.
+            _meant.Remove(name);
         }
-        finally
+        else
         {
-            _nameDepth--;
+            _meant[name] = v;
         }
+        return v;
     }
 
-    private int _nameDepth;
+    /// <summary>What the names in this formula stand for: made of each other two at a time, they would be worked out a million times.</summary>
+    private Dictionary<DefinedName, Val?>? _meant;
 
     private Val Table(TableNode t) => Book.Resolve(t, Sheet, Row, Col) is { } r ? r : ErrorCode.Ref;
 
@@ -362,6 +397,10 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         if (v.Ref is not { IsSingle: true } r)
         {
             return One(v) is { IsError: true } e ? e : ErrorCode.Ref;
+        }
+        if (IsElsewhere(r))
+        {
+            return Keep();
         }
         _ = At(r.Sheet, r.Area.Row1, r.Area.Col1);
         return r.Sheet.Cells.Get(r.Area.Row1, r.Area.Col1)?.Formula is { Filled: { } filled } ? new RefVal(r.Sheet, filled) : ErrorCode.Ref;
@@ -398,6 +437,10 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             case Op.Range:
                 if (left.Ref is { IsSimple: true } x && right.Ref is { IsSimple: true } y)
                 {
+                    if (IsElsewhere(x))
+                    {
+                        return Keep();
+                    }
                     return x.Sheet == y.Sheet ? new RefVal(x.Sheet, x.Area.Union(y.Area)) : ErrorCode.Value;
                 }
                 return NotReference(left, right);
@@ -411,8 +454,34 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 var shared = (from i in l.Areas from j in r.Areas where i.Sheet == j.Sheet let a = i.Area.Intersect(j.Area) where a is not null select (i.Sheet, a.Value)).ToList();
                 return shared.Count > 0 ? new RefVal(shared) : ErrorCode.Null;
         }
+        if (op >= Op.Eq && (IsMany(left, array) || left.IsListed) is var isList && (IsMany(right, array) || right.IsListed) != isList)
+        {
+            // A whole list against one text: the same few words come again and again, and a language takes its time to compare two of them.
+            Dictionary<string, CellValue>? known = null;
+            return Map2(left, right, array, (v, w) =>
+            {
+                if (!v.IsText || !w.IsText)
+                {
+                    return Apply(op, v, w);
+                }
+                var word = isList ? v.Text : w.Text;
+                known ??= new(StringComparer.Ordinal);
+                if (!known.TryGetValue(word, out var told))
+                {
+                    told = Apply(op, v, w);
+                    if (known.Count < MostWords)
+                    {
+                        known[word] = told;
+                    }
+                }
+                return told;
+            });
+        }
         return Map2(left, right, array, (v, w) => Apply(op, v, w));
     }
+
+    // Of a list of nothing but different texts not each of them is worth keeping.
+    private const int MostWords = 500;
 
     private Val NotReference(Val a, Val b) =>
         a.Ref is null && One(a) is { IsError: true } e ? e : b.Ref is null && One(b) is { IsError: true } f ? f : ErrorCode.Value;
@@ -556,7 +625,7 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
     {
         if (v.IsSingle)
         {
-            return f(v.Single);
+            return Val.Like(v, f(v.Single));
         }
         if (!array && v.Array is null)
         {
@@ -577,15 +646,16 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         if (!array)
         {
             // In an ordinary formula ranges mean one cell; constant arrays are still arrays.
-            v = v.Array is null ? One(v) : v;
-            w = w.Array is null ? One(w) : w;
+            v = v.Array is null && !v.IsListed ? One(v) : v;
+            w = w.Array is null && !w.IsListed ? One(w) : w;
         }
         if (v.IsSingle && w.IsSingle)
         {
-            return f(v.Single, w.Single);
+            return Val.Like(v.IsListed ? v : w, f(v.Single, w.Single));
         }
-        var a = ToArray(v);
-        var b = ToArray(w);
+        // They are only read: a hundred formulas over the same long lists need not take them out of the cells a hundred times.
+        var a = ToList(v).Values;
+        var b = ToList(w).Values;
         var result = new ArrayVal(Math.Max(a.Rows, b.Rows), Math.Max(a.Cols, b.Cols));
         for (var r = 0; r < result.Rows; r++)
         {
@@ -649,26 +719,26 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             return Special(c, array, scope);
         }
         var args = new Val[c.Args.Count];
-        var spread = false;
+        var (spread, listed) = (false, default(Val));
         for (var i = 0; i < args.Length; i++)
         {
             var kind = f.Kind(i);
             var v = Run(c.Args[i], array || kind == 'a', scope);
-            if (kind is 'r' or 'a' || v.Lambda is not null)
+            if (kind is 'r' or 'a' || v.Lambda is not null || v.Functions is not null)
             {
                 args[i] = v;
                 continue;
             }
             if (c.Args[i] is MissingNode)
             {
-                if (kind is 'p' or 'q' && i < f.Min)
+                if (kind is 'p' or 'q' or 'c' && i < f.Min)
                 {
                     return ErrorCode.NA;
                 }
                 args[i] = CellValue.Empty;
                 continue;
             }
-            if (kind is 'p' or 'q' or 'o' && v.Ref is { IsSingle: false })
+            if (kind is 'p' or 'q' or 'o' or 'c' && v.Ref is { IsSingle: false })
             {
                 return ErrorCode.Value;
             }
@@ -676,6 +746,7 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             {
                 v = At(cells.Sheet, cells.Area.Row1, cells.Area.Col1);
             }
+            listed = v.IsListed ? v : listed;
             if (!v.IsSingle && (array && !(v.Ref?.IsSingle ?? false) || v.Array is not null))
             {
                 args[i] = ToArray(v);
@@ -696,7 +767,8 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
         WantsArray = array;
         if (!spread)
         {
-            return Fitting(Done(f, args));
+            var given = Fitting(Done(f, args));
+            return listed.IsListed && given.IsSingle ? Val.Like(listed, given.Single) : given;
         }
         // A function of single values got arrays: it is worked out for each of them.
         int rows = 1, cols = 1;
@@ -732,17 +804,24 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                     }
                 }
                 WorkGuard.Tick(256);
-                result[r, k] = error ?? One(Fitting(Done(f, one2)));
+                result[r, k] = error ?? First(Fitting(Done(f, one2)));
             }
         }
         return result;
     }
+
+    /// <summary>Where every place of a list has room for one value, the first of several is taken.</summary>
+    private CellValue First(Val v) => v.Ref is { IsSimple: true } r ? At(r.Sheet, r.Area.Row1, r.Area.Col1) : One(v);
 
     /// <summary>A text longer than a cell can hold is no result.</summary>
     private static Val Fitting(Val v) => v.IsSingle && v.Single.IsText && v.Single.Text.Length > FunctionTable.MaxText ? ErrorCode.Value : v;
 
     public Val Invoke(LambdaVal l, Val[] args, bool array)
     {
+        if (l.Known is { } f)
+        {
+            return Call(new CallNode(f.Name, [.. args.Select(a => new KnownNode(a))]) { Function = f }, array, null);
+        }
         if (args.Length > l.Parameters.Count)
         {
             return ErrorCode.Value;
@@ -764,14 +843,15 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             case "IF":
             {
                 var test = Run(a[0], array, scope);
-                if (!test.IsSingle && (array || test.Array is not null) && !(test.Ref?.IsSingle ?? false))
+                if (IsMany(test, array) || test.IsListed)
                 {
-                    var tests = ToArray(test);
-                    var yes = ToArray(Run(a[1], array, scope));
-                    var no = ToArray(a.Count > 2 ? Run(a[2], array, scope) : false);
+                    var tests = ToList(test).Values;
+                    var yes = ToList(Run(a[1], array, scope)).Values;
+                    var no = ToList(a.Count > 2 ? Run(a[2], array, scope) : false).Values;
                     var result = new ArrayVal(Math.Max(tests.Rows, Math.Max(yes.Rows, no.Rows)), Math.Max(tests.Cols, Math.Max(yes.Cols, no.Cols)));
                     for (var r = 0; r < result.Rows; r++)
                     {
+                        WorkGuard.Tick(result.Cols);
                         for (var k = 0; k < result.Cols; k++)
                         {
                             var t = ToBool(tests.Spread(r, k));
@@ -791,7 +871,12 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             case "IFS":
                 for (var i = 0; i + 1 < a.Count; i += 2)
                 {
-                    var b = ToBool(One(Run(a[i], array, scope)));
+                    var test = Run(a[i], array, scope);
+                    if (IsMany(test, array) || test.IsListed)
+                    {
+                        return IfsOfMany(a, i, test, array, scope);
+                    }
+                    var b = ToBool(One(test));
                     if (b.IsError || b.Bool)
                     {
                         return b.IsError ? b : Branch(a[i + 1], array, scope);
@@ -800,7 +885,12 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 return ErrorCode.NA;
             case "SWITCH":
             {
-                var key = One(Run(a[0], array, scope));
+                var given = Run(a[0], array, scope);
+                if (IsMany(given, array) || given.IsListed)
+                {
+                    return SwitchOfMany(a, 1, given, null, array, scope);
+                }
+                var key = Zero(One(given));
                 if (key.IsError)
                 {
                     return key;
@@ -808,7 +898,12 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 var i = 1;
                 for (; i + 1 < a.Count; i += 2)
                 {
-                    var option = One(Run(a[i], array, scope));
+                    var choice = Run(a[i], array, scope);
+                    if (IsMany(choice, array) || choice.IsListed)
+                    {
+                        return SwitchOfMany(a, i, key, choice, array, scope);
+                    }
+                    var option = One(choice);
                     if (option.IsError)
                     {
                         return option;
@@ -825,43 +920,39 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
             {
                 bool Wrong(CellValue v) => v.IsError && (c.Name == "IFERROR" || v.Error == ErrorCode.NA);
                 var v = Run(a[0], array, scope);
-                if (!v.IsSingle && (array || v.Array is not null) && !(v.Ref?.IsSingle ?? false))
+                if (IsMany(v, array) || v.IsListed)
                 {
                     var values = ToArray(v);
-                    if (!values.Data.Any(Wrong))
-                    {
-                        return v;
-                    }
-                    var other = ToArray(Run(a[1], array, scope));
+                    ArrayVal? other = null;
                     var result = new ArrayVal(values.Rows, values.Cols);
                     for (var r = 0; r < values.Rows; r++)
                     {
+                        WorkGuard.Tick(values.Cols);
                         for (var k = 0; k < values.Cols; k++)
                         {
-                            result[r, k] = Wrong(values[r, k]) ? other.Spread(r, k) : values[r, k];
+                            result[r, k] = Zero(Wrong(values[r, k]) ? (other ??= ToArray(Run(a[1], array, scope))).Spread(r, k) : values[r, k]);
                         }
                     }
                     return result;
                 }
                 var one = One(v);
-                return Wrong(one) ? Branch(a[1], array, scope) : one.IsEmpty ? 0.0 : one;
+                return Wrong(one) ? Branch(a[1], array, scope) : one;
             }
             case "CHOOSE":
             {
                 var index = Run(a[0], array, scope);
-                if (index.Array is { } many)
+                if (IsMany(index, array) || index.IsListed)
                 {
                     // CHOOSE({1,2},A1:A9,C1:C9) puts columns beside each other.
-                    var columns = many.Data.Select(v => ToNumber(v) is { IsNumber: true, Number: var n } && n >= 1 && n < a.Count ? ToArray(Run(a[(int)n], array, scope)) : new ArrayVal(1, 1, [ErrorCode.Value])).ToList();
-                    var result = new ArrayVal(columns.Max(x => x.Rows), columns.Count);
-                    for (var r = 0; r < result.Rows; r++)
+                    var many = ToArray(index);
+                    var choices = new ArrayVal?[a.Count];
+                    ArrayVal? Choice(CellValue v) => ToNumber(v) is { IsNumber: true, Number: var n } && n >= 1 && n < a.Count ? choices[(int)n] ??= ToArray(Run(a[(int)n], array, scope)) : null;
+                    var (rows, cols) = (many.Rows, many.Cols);
+                    foreach (var v in many.Data)
                     {
-                        for (var k = 0; k < result.Cols; k++)
-                        {
-                            result[r, k] = columns[k].Spread(r, 0);
-                        }
+                        (rows, cols) = Choice(v) is { } c1 ? (Math.Max(rows, c1.Rows), Math.Max(cols, c1.Cols)) : (rows, cols);
                     }
-                    return result;
+                    return Each(rows, cols, (r, k) => many.Spread(r, k) is var v && v.IsError ? v : Choice(v)?.Spread(r, k) ?? ErrorCode.Value);
                 }
                 var at = ToNumber(One(index));
                 return at.IsError ? at : at.Number >= 1 && at.Number < a.Count ? Branch(a[(int)at.Number], array, scope) : ErrorCode.Value;
@@ -904,21 +995,100 @@ public sealed class Eval(Workbook book, Sheet sheet, int row, int col)
                 {
                     return ErrorCode.NA;
                 }
+                if (IsElsewhere(r))
+                {
+                    // Only the values of other workbooks are known, not how they come about.
+                    return Keep();
+                }
                 var cell = r.Sheet.Cells.Get(r.Area.Row1, r.Area.Col1);
+                // An array formula that was entered as one, and a "what if" table, stand in each of their cells; a result that has only spilled there does not.
+                var f = cell?.Formula ?? (r.Sheet.Spills.GetValueOrDefault(Sheet.Key(r.Area.Row1, r.Area.Col1)) is { Kind: not FormulaKind.Dynamic } whole ? whole : null);
                 if (c.Name == "ISFORMULA")
                 {
-                    return cell?.Formula is not null;
+                    return f is not null;
                 }
                 if (r.Sheet.IsProtected && cell is not null && r.Sheet.Book.Styles[cell.Style].HidesFormula)
                 {
                     return ErrorCode.NA;
                 }
-                return cell?.Formula is { } f ? f.Display(r.Area.Row1, r.Area.Col1, FormulaSyntax.For(Culture.TwoLetterISOLanguageName)) : ErrorCode.NA;
+                return f is null || r.Sheet.IsProtected && r.Sheet.Book.Styles[r.Sheet.StyleAt(f.Row, f.Col)].HidesFormula ? ErrorCode.NA : f.Display(f.Row, f.Col, Book.Syntax);
             }
             default:
                 Unsupported = true;
                 return ErrorCode.Name;
         }
+    }
+
+    // ---- The same for whole lists: every place has its own answer. An empty cell becomes 0 there. ----
+
+    private static bool IsMany(Val v, bool array) => !v.IsSingle && v.Lambda is null && (array || v.Array is not null) && !(v.Ref?.IsSingle ?? false);
+
+    private static CellValue Zero(CellValue v) => v.IsEmpty ? 0.0 : v;
+
+    private static ArrayVal Each(int rows, int cols, Func<int, int, CellValue> f)
+    {
+        var result = new ArrayVal(rows, cols);
+        for (var r = 0; r < rows; r++)
+        {
+            WorkGuard.Tick(cols * 4);
+            for (var k = 0; k < cols; k++)
+            {
+                result[r, k] = Zero(f(r, k));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>IFS from the first test on that is a list.</summary>
+    private Val IfsOfMany(IReadOnlyList<Node> a, int from, Val first, bool array, Scope? scope)
+    {
+        var parts = new List<(ArrayVal Test, ArrayVal Value)>();
+        for (var i = from; i + 1 < a.Count; i += 2)
+        {
+            parts.Add((ToArray(i == from ? first : Run(a[i], array, scope)), ToArray(Branch(a[i + 1], array, scope))));
+        }
+        return Each(parts.Max(p => Math.Max(p.Test.Rows, p.Value.Rows)), parts.Max(p => Math.Max(p.Test.Cols, p.Value.Cols)), (r, k) =>
+        {
+            foreach (var (test, value) in parts)
+            {
+                var t = ToBool(test.Spread(r, k));
+                if (t.IsError || t.Bool)
+                {
+                    return t.IsError ? t : value.Spread(r, k);
+                }
+            }
+            return ErrorCode.NA;
+        });
+    }
+
+    /// <summary>SWITCH where the value looked at or one of the choices is a list; the choices before <paramref name="from"/> have not been met.</summary>
+    private Val SwitchOfMany(IReadOnlyList<Node> a, int from, Val key, Val? first, bool array, Scope? scope)
+    {
+        var keys = ToArray(key);
+        var parts = new List<(ArrayVal Choice, ArrayVal Value)>();
+        var i = from;
+        for (; i + 1 < a.Count; i += 2)
+        {
+            parts.Add((ToArray(i == from && first is { } given ? given : Run(a[i], array, scope)), ToArray(Branch(a[i + 1], array, scope))));
+        }
+        var other = i < a.Count ? ToArray(Branch(a[i], array, scope)) : new ArrayVal(1, 1, [ErrorCode.NA]);
+        return Each(Math.Max(Math.Max(keys.Rows, other.Rows), parts.Count == 0 ? 1 : parts.Max(p => Math.Max(p.Choice.Rows, p.Value.Rows))), Math.Max(Math.Max(keys.Cols, other.Cols), parts.Count == 0 ? 1 : parts.Max(p => Math.Max(p.Choice.Cols, p.Value.Cols))), (r, k) =>
+        {
+            var v = Zero(keys.Spread(r, k));
+            if (v.IsError)
+            {
+                return v;
+            }
+            foreach (var (choice, value) in parts)
+            {
+                var c = choice.Spread(r, k);
+                if (c.IsError || Compare(v, c) == 0)
+                {
+                    return c.IsError ? c : value.Spread(r, k);
+                }
+            }
+            return other.Spread(r, k);
+        });
     }
 
     /// <summary>The chosen branch; an argument left out counts as 0.</summary>

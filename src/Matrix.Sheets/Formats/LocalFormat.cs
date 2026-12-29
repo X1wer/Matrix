@@ -32,6 +32,8 @@ public static class LocalFormat
             'p' or 'P' when hungarian => 'm',
             'm' or 'M' when hungarian => 's',
             ',' when !englishNumber && !hungarian && !english => '.',
+            // Parts of a second: "pp:mm,0".
+            ',' when hungarian && before is 'm' or 'M' or ']' && after == '0' => '.',
             ' ' or (char)0xA0 when !englishNumber && before is '#' or '0' && after is '#' or '0' => ',',
             _ => c,
         });
@@ -63,6 +65,7 @@ public static class LocalFormat
             }
             switch (c)
             {
+                case '.' when before is 's' or 'S' or ']' && after == '0': return ',';
                 case 'y' or 'Y': return 'é';
                 case 'd' or 'D': return 'n';
                 case 'h' or 'H': lastHour = true; return 'ó';

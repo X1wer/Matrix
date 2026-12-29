@@ -89,11 +89,36 @@ public sealed class RefVal(IReadOnlyList<(Sheet Sheet, Area Area)> areas)
 /// <summary>A function the user wrote with LAMBDA, with the names it could see where it was written.</summary>
 public sealed class LambdaVal(IReadOnlyList<string> parameters, Node body, Scope? scope)
 {
+    /// <summary>A function of the program, given on by its name alone: BYROW(A1:C9,SUM).</summary>
+    public LambdaVal(FunctionInfo known)
+        : this([], MissingNode.Instance, null) => Known = known;
+
+    public FunctionInfo? Known { get; }
+
+    /// <summary>It asks for two things: a part and the whole (GROUPBY gives it both).</summary>
+    public bool WantsTwo => Known is { } f ? f.Min >= 2 : Parameters.Count >= 2;
+
     public IReadOnlyList<string> Parameters { get; } = parameters;
 
     public Node Body { get; } = body;
 
     public Scope? Scope { get; } = scope;
+}
+
+/// <summary>Several functions beside or below each other: HSTACK(SUM,AVERAGE). There may be texts among them, which are their names then.</summary>
+public sealed class FunctionTableVal(int rows, int cols)
+{
+    private readonly (LambdaVal? Function, CellValue Value)[] _items = [.. Enumerable.Repeat(((LambdaVal?)null, CellValue.Of(ErrorCode.NA)), rows * cols)];
+
+    public int Rows { get; } = rows;
+
+    public int Cols { get; } = cols;
+
+    public (LambdaVal? Function, CellValue Value) this[int r, int c]
+    {
+        get => _items[(r * Cols) + c];
+        set => _items[(r * Cols) + c] = value;
+    }
 }
 
 /// <summary>The names LET and LAMBDA have given values to, innermost first.</summary>
@@ -124,6 +149,9 @@ public sealed class Scope(string name, Val value, Scope? outer)
 /// <summary>What a part of a formula gives: one value, an array, a reference or a function.</summary>
 public readonly struct Val
 {
+    /// <summary>Stands in the place of the array when it has a single item.</summary>
+    private static readonly object OneItem = new();
+
     private readonly object? _object;
 
     public Val(CellValue single)
@@ -135,8 +163,8 @@ public readonly struct Val
     public Val(ArrayVal array)
     {
         Single = default;
-        _object = array.Rows == 1 && array.Cols == 1 ? null : array;
-        if (_object is null)
+        _object = array.Rows == 1 && array.Cols == 1 ? OneItem : array;
+        if (_object == OneItem)
         {
             Single = array[0, 0];
         }
@@ -154,6 +182,12 @@ public readonly struct Val
         _object = lambda;
     }
 
+    public Val(FunctionTableVal functions)
+    {
+        Single = default;
+        _object = functions;
+    }
+
     /// <summary>The value when it is a single one.</summary>
     public CellValue Single { get; }
 
@@ -163,7 +197,18 @@ public readonly struct Val
 
     public LambdaVal? Lambda => _object as LambdaVal;
 
-    public bool IsSingle => _object is null;
+    public FunctionTableVal? Functions => _object as FunctionTableVal;
+
+    public bool IsSingle => _object is null || _object == OneItem;
+
+    /// <summary>
+    /// A single value that is the only item of a list. For most purposes that is a value like any other, but SUM and its relatives take it the way they take lists:
+    /// SUM("5") is 5, SUM({"5"}) is nothing.
+    /// </summary>
+    public bool IsListed => _object == OneItem;
+
+    /// <summary>The value as the only item of a list, when it has come out of one.</summary>
+    internal static Val Like(Val from, CellValue v) => from.IsListed ? new Val(new ArrayVal(1, 1, [v])) : new Val(v);
 
     public static implicit operator Val(CellValue v) => new(v);
 

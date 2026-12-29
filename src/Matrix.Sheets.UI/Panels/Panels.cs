@@ -72,6 +72,15 @@ public abstract class PanelViewModel(WorkbookViewModel book, string titleKey) : 
     {
     }
 
+    /// <summary>
+    /// It can be used while several sheets are together: it changes all of them, or only shows something. Any other does not open then, and is closed when sheets come together: what somebody
+    /// fills in there could not be entered in the end.
+    /// </summary>
+    public virtual bool WorksTogether => false;
+
+    /// <summary>What is set or typed there counts at once: nothing is lost when it is closed. In any other panel something may have been filled in that waits for its button.</summary>
+    public virtual bool IsEntered => false;
+
     /// <summary>The keyboard stays in the sheet when the panel opens: one goes on typing there.</summary>
     public bool LeavesKeyboard { get; init; }
 
@@ -101,6 +110,8 @@ public abstract class PanelViewModel(WorkbookViewModel book, string titleKey) : 
 /// <summary>Find and replace.</summary>
 public sealed class FindPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private static string _lastText = "";
     private string _text = "";
@@ -300,6 +311,8 @@ public sealed class FindPanel : PanelViewModel
 /// <summary>Row height or column width in numbers.</summary>
 public sealed class SizePanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private string _text = "";
 
     public SizePanel(WorkbookViewModel book, bool rows)
@@ -372,6 +385,8 @@ public sealed class SizePanel : PanelViewModel
 /// <summary>Name and colour of the sheet.</summary>
 public sealed class SheetPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private string _name;
     private string _kept;
     private string? _problem;
@@ -381,7 +396,7 @@ public sealed class SheetPanel : PanelViewModel
     {
         _name = _kept = book.Sheet.Name;
         RenameCommand = new RelayCommand(Rename);
-        ColorCommand = new RelayCommand(c => Book.Do(() => Editor.SetTabColor(Book.Sheet, Convert.ToInt32(c, CultureInfo.InvariantCulture) is >= 0 and var v ? new Rgb(v) : null)));
+        ColorCommand = new RelayCommand(c => Book.DoEach(sheet => Editor.SetTabColor(sheet, Convert.ToInt32(c, CultureInfo.InvariantCulture) is >= 0 and var v ? new Rgb(v) : null)));
     }
 
     public ICommand RenameCommand { get; }
@@ -435,6 +450,8 @@ public sealed class SheetPanel : PanelViewModel
 /// <summary>All functions, to be searched by name or by what they do.</summary>
 public sealed class FunctionsPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private string _search = "";
     private Option<FunctionCategory?> _category;
     private Suggestion? _chosen;
@@ -515,6 +532,8 @@ public sealed record DifferenceItem(Sheet Sheet, int Row, int Col, string Where,
 /// <summary>Compares this program's results with those Excel stored in the file.</summary>
 public sealed class ComparePanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private readonly int _total;
     private readonly int _compared;
 
@@ -546,6 +565,8 @@ public sealed class ComparePanel : PanelViewModel
 /// <summary>The format of the selected cells in detail; every choice applies at once.</summary>
 public sealed class FormatPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private FormatChoice _choice = new(FormatKind.General);
     private LineStyle _line = LineStyle.Thin;
     private int _lineColor = -1;
@@ -557,7 +578,7 @@ public sealed class FormatPanel : PanelViewModel
         FewerCommand = new RelayCommand(() => Decimals--, () => Decimals > 0);
         MoreCommand = new RelayCommand(() => Decimals++, () => Decimals < 15);
         ApplyCodeCommand = new RelayCommand(ApplyCode);
-        BorderCommand = new RelayCommand(k => Book.Do(() => Editor.SetBorders(Book.Sheet, Book.Place.Areas, (BorderKind)k!, _line, _lineColor < 0 ? null : new Rgb(_lineColor))));
+        BorderCommand = new RelayCommand(k => Book.DoEach(sheet => Editor.SetBorders(sheet, Book.Place.Areas, (BorderKind)k!, _line, _lineColor < 0 ? null : new Rgb(_lineColor))));
         LineColorCommand = new RelayCommand(c =>
         {
             _lineColor = Convert.ToInt32(c, CultureInfo.InvariantCulture);
@@ -744,7 +765,18 @@ public sealed class FormatPanel : PanelViewModel
         set => Set(ref _code, value);
     }
 
-    private void ApplyCode() => Apply(new FormatChoice(FormatKind.Custom) { Code = LocalFormat.ToFile(Code, Book.Book.Culture) });
+    private void ApplyCode()
+    {
+        var typed = Code;
+        var code = string.IsNullOrWhiteSpace(typed) ? "General" : FormatRules.FromUser(typed, Book.Book.Culture);
+        Apply(new FormatChoice(FormatKind.Custom) { Code = code ?? LocalFormat.ToFile(typed, Book.Book.Culture) });
+        if (code is null && Book.Look.Format is var stays && LocalFormat.FromFile(stays, Book.Book.Culture) != typed)
+        {
+            // It was refused: what was typed stays in the field, to be put right.
+            (_choice, _code) = (new FormatChoice(FormatKind.Custom) { Code = stays }, typed);
+            RaiseAll();
+        }
+    }
 
     public string Sample
     {

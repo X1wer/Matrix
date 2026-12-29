@@ -19,6 +19,9 @@ public sealed record ChartItems(IReadOnlyList<CellValue> Values, IReadOnlyList<s
     /// <summary>Categories in groups: the names of the groups, the innermost first; an empty value continues the group before it.</summary>
     public IReadOnlyList<IReadOnlyList<CellValue>> Outer { get; init; } = [];
 
+    /// <summary>They stand beside each other in one row.</summary>
+    public bool IsAcross { get; init; }
+
     /// <summary>They are the filled part of whole columns or rows, or the first ones of too many.</summary>
     public bool IsPartial { get; init; }
 
@@ -48,6 +51,18 @@ public sealed record SeriesData(ChartGroup Group, ChartSeries Series, string Nam
     /// <summary>The steps of a histogram: from where to where each of them goes; an end that is open is infinite.</summary>
     public IReadOnlyList<(double From, double To)> Steps { get; init; } = [];
 
+    /// <summary>The boxes of a box chart, one for every name; null where a name has no values.</summary>
+    public IReadOnlyList<BoxStats?> Boxes { get; init; } = [];
+
+    /// <summary>The groups and items of a treemap or a sunburst.</summary>
+    public ChartTree? Tree { get; init; }
+
+    /// <summary>How far the values may be off.</summary>
+    public IReadOnlyList<ErrorBars> Errors { get; init; } = [];
+
+    /// <summary>In kinds where only what is above zero can be seen: how many cells hold something else, a number below zero or a text.</summary>
+    public int Unseen { get; init; }
+
     /// <summary>Places a line passes over instead of breaking: the "not available" error means this.</summary>
     public IReadOnlySet<int> Passed { get; init; } = new HashSet<int>();
 
@@ -63,6 +78,9 @@ public sealed class ChartData
 {
     /// <summary>More than any chart can show; protects from a chart of whole columns.</summary>
     private const int MaxItems = 200_000;
+
+    /// <summary>The name of a series or a heading is put together from so many cells at most.</summary>
+    private const int MostNames = 100;
 
     /// <summary>The same for all series together: a small file may name a whole column hundreds of times.</summary>
     internal const long MostInAll = 2_000_000;
@@ -91,7 +109,7 @@ public sealed class ChartData
         long read = 0;
         ChartItems Next(XElement? holder)
         {
-            var items = read > MostInAll ? ChartItems.None : Read(holder, home, chart.VisibleOnly);
+            var items = read > MostInAll ? ChartItems.None : Read(holder, home, chart.VisibleOnly, chart.IsTied);
             read += items.Count;
             return items;
         }
@@ -99,7 +117,7 @@ public sealed class ChartData
         {
             foreach (var s in g.Series)
             {
-                var name = data.TextOf(s.NameXml, home);
+                var name = data.TextOf(s.NameXml, home, chart.IsTied);
                 if (g.IsShare)
                 {
                     if (series is [.., var bars])
@@ -109,7 +127,7 @@ public sealed class ChartData
                     continue;
                 }
                 var values = Next(s.ValueXml);
-                var categories = Levels(Next(s.CategoryXml), values.Count);
+                var categories = Levels(Next(s.CategoryXml), values.Count, values.IsAcross);
                 var across = g.Kind is ChartKind.Scatter or ChartKind.Bubble;
                 var sizes = g.Kind == ChartKind.Bubble ? Next(s.SizeXml) : ChartItems.None;
                 var made = new SeriesData(g, s, name ?? (data.IsHungarian ? "Adatsor" : "Series") + (s.Index + 1).ToString(CultureInfo.InvariantCulture))
@@ -123,8 +141,25 @@ public sealed class ChartData
                     // A text is no size, and one that is missing is none either.
                     Sizes = [.. sizes.Values.Select(v => v.IsNumber && double.IsFinite(v.Number) ? v.Number : (double?)null)],
                     SizeItems = sizes,
+                    Unseen = g.IsTree || g.Kind == ChartKind.Funnel ? values.Values.Count(v => !v.IsEmpty && !(v.IsNumber && v.Number > 0)) : 0,
                 };
-                series.Add(g.Bins is { } bins ? ChartSteps.Of(made, bins, data) : made);
+                if (s.Errors.Count > 0 && g.CanHaveErrors)
+                {
+                    IReadOnlyList<double?> Own(XElement? holder)
+                    {
+                        var own = read > MostInAll ? [] : ErrorBars.Read(holder, home, chart.VisibleOnly);
+                        read += own.Count;
+                        return own;
+                    }
+                    made = made with { Errors = [.. s.Errors.Where(e => !e.Across || across).Select(e => ErrorBars.Of(e, e.Across ? made.X : made.Values, Own))] };
+                }
+                series.Add(g.Bins is { } bins ? ChartSteps.Of(made, bins, data) : g.IsTree ? ChartTree.Of(made, data) : made);
+            }
+            if (g.Kind == ChartKind.Box)
+            {
+                // The names of all of them together: every name has one place.
+                var names = BoxStats.NamesOf(series);
+                series = [.. series.Select(s => BoxStats.Of(s, names))];
             }
         }
         data.Series = series;
@@ -166,10 +201,22 @@ public sealed class ChartData
         _ => NumberFormat.For(format).Format(v, Culture, Book.Date1904).Text.Trim(),
     };
 
+    /// <summary>A quarter, an average or an end of an error bar: as the cells show their numbers, but with the figures such a number has behind the point.</summary>
+    public string SpreadText(SeriesData s, double v) => SpreadText(s.Items.Format, v);
+
+    /// <param name="like">The format of the numbers it was worked out from.</param>
+    /// <param name="v">The number.</param>
+    public string SpreadText(string like, double v)
+    {
+        var format = NumberFormat.For(like);
+        return format.IsDate || v == Math.Floor(v) && like != "General" ? Text(v, like) : format.IsPercent ? Text(v, Math.Round(v * 100, 2) is var p && p == Math.Floor(p) ? "0%" : p * 10 == Math.Floor(p * 10) ? "0.0%" : "0.00%") : Text(Math.Abs(v) is > 0 and < 1 ? double.Parse(v.ToString("G3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : Math.Round(v, 2), "General");
+    }
+
     public string CategoryText(ChartItems items, int i) => i < items.Count ? Text(items.Values[i], items.Formats[i]) : (i + 1).ToString(Culture);
 
     /// <summary>A text typed for the chart or taken from cells; null when there is none.</summary>
-    public string? TextOf(XElement? tx, Sheet home)
+    /// <param name="isTied">It belongs to a pivot table: what is remembered counts, not what the cells hold.</param>
+    public string? TextOf(XElement? tx, Sheet home, bool isTied = false)
     {
         if (tx is null)
         {
@@ -189,7 +236,8 @@ public sealed class ChartData
         {
             return Files.XText.Decode(v.Value);
         }
-        var items = Read(tx, home, visibleOnly: false);
+        // A name stands in a cell or two; a file that takes it from a whole column gets the beginning of it.
+        var items = Read(tx, home, visibleOnly: false, isTied, MostNames);
         var text = string.Join(" ", items.Values.Select((x, i) => Text(x, items.Formats[i])).Where(s => s.Length > 0));
         return text.Length > 0 ? text : null;
     }
@@ -199,21 +247,31 @@ public sealed class ChartData
     /// <summary>The element that holds the address and what the file remembers of the cells.</summary>
     internal static XElement? Source(XElement? holder) => holder?.Elements().FirstOrDefault(e => e.Name.LocalName is "numRef" or "strRef" or "multiLvlStrRef" or "numLit" or "strLit");
 
-    internal static ChartItems Read(XElement? holder, Sheet home, bool visibleOnly)
+    /// <param name="isTied">Of a pivot table the file remembers the items and results, and the cells have totals between them.</param>
+    internal static ChartItems Read(XElement? holder, Sheet home, bool visibleOnly, bool isTied = false, int most = MaxItems)
     {
         if (Source(holder) is not { } source)
         {
             return ChartItems.None;
         }
-        if (Chart.Child(source, "f") is { } f && FromCells(f.Value, home, visibleOnly) is { } now)
+        if (isTied && source.Elements().Any(e => e.Name.LocalName is "numCache" or "strCache" or "multiLvlStrCache"))
+        {
+            // Also when it is nothing at all: then nothing is shown in the table.
+            return Remembered(holder!);
+        }
+        if (Chart.Child(source, "f") is { } f && FromCells(f.Value, home, visibleOnly, most) is { } now)
         {
             return now;
         }
-        return Remembered(source.Name.LocalName is "numLit" or "strLit" ? source : source.Elements().FirstOrDefault(e => e.Name.LocalName is "numCache" or "strCache" or "multiLvlStrCache"));
+        return Remembered(holder!);
     }
 
+    /// <summary>What the file remembers of the cells, or has instead of them.</summary>
+    internal static ChartItems Remembered(XElement holder) => Source(holder) is not { } source ? ChartItems.None
+        : Known(source.Name.LocalName is "numLit" or "strLit" ? source : source.Elements().FirstOrDefault(e => e.Name.LocalName is "numCache" or "strCache" or "multiLvlStrCache"));
+
     /// <summary>What the cells hold now; null when they are in another file or cannot be found any more.</summary>
-    internal static ChartItems? FromCells(string formula, Sheet home, bool visibleOnly)
+    internal static ChartItems? FromCells(string formula, Sheet home, bool visibleOnly, int most = MaxItems)
     {
         formula = formula.Trim().Replace("[0]!", "", StringComparison.Ordinal);
         Val value;
@@ -242,18 +300,19 @@ public sealed class ChartData
         var values = new List<CellValue>();
         var formats = new List<string>();
         List<IReadOnlyList<CellValue>> outer = [];
-        var partial = false;
+        bool partial = false, isAcross = true;
         foreach (var (sheet, whole) in reference.Areas)
         {
             var area = Eval.Trim(sheet, whole);
             partial |= whole.IsWholeCols || whole.IsWholeRows;
-            List<int> rows = [.. Enumerable.Range(area.Row1, area.Rows).Where(r => !visibleOnly || !sheet.Cells.Props(r).Hidden).Take(MaxItems)];
+            isAcross &= whole.Rows == 1 && (whole.Cols > 1 || reference.Areas.Count > 1);
+            List<int> rows = [.. Enumerable.Range(area.Row1, area.Rows).Where(r => !visibleOnly || !sheet.Cells.Props(r).Hidden).Take(most)];
             List<int> cols = [.. Enumerable.Range(area.Col1, area.Cols).Where(c => !visibleOnly || sheet.ColumnAt(c) is not { Hidden: true })];
             foreach (var r in rows)
             {
                 foreach (var c in cols)
                 {
-                    if (values.Count >= MaxItems)
+                    if (values.Count >= most)
                     {
                         break;
                     }
@@ -261,12 +320,12 @@ public sealed class ChartData
                     formats.Add(home.Book.Styles[sheet.StyleAt(r, c)].Format);
                 }
             }
-            if (reference.IsSimple && rows.Count > 1 && cols.Count > 1 && rows.Count * (long)cols.Count <= MaxItems)
+            if (reference.IsSimple && area.Rows > 1 && area.Cols > 1 && rows.Count > 0 && cols.Count > 0 && rows.Count * (long)cols.Count <= MaxItems)
             {
                 outer = [new Grouped(rows.Count, cols.Count)];
             }
         }
-        return new ChartItems(values, formats, true) { Outer = outer, IsPartial = partial || values.Count >= MaxItems };
+        return new ChartItems(values, formats, true) { Outer = outer, IsAcross = isAcross, IsPartial = partial || values.Count >= MaxItems };
     }
 
     /// <summary>Marks values that came from an area of several rows and columns, until it is known in which direction the data goes.</summary>
@@ -277,7 +336,7 @@ public sealed class ChartData
         public int Cols { get; } = cols;
     }
 
-    private static ChartItems Remembered(XElement? cache)
+    private static ChartItems Known(XElement? cache)
     {
         if (cache is null)
         {
@@ -310,13 +369,13 @@ public sealed class ChartData
     }
 
     /// <summary>Categories standing in several columns (or rows): the last one names the points, the ones before it their groups.</summary>
-    internal static ChartItems Levels(ChartItems items, int points)
+    internal static ChartItems Levels(ChartItems items, int points, bool isAcross = false)
     {
         if (items.Outer is not [Grouped g])
         {
             return items;
         }
-        var down = g.Rows == points || g.Cols != points && g.Rows >= g.Cols;
+        var down = g.Rows == points && !(isAcross && g.Cols == points) || g.Cols != points && g.Rows >= g.Cols;
         var (count, levels) = down ? (g.Rows, g.Cols) : (g.Cols, g.Rows);
         CellValue At(int level, int i) => items.Values[down ? (i * g.Cols) + level : (level * g.Cols) + i];
         return new ChartItems([.. Enumerable.Range(0, count).Select(i => At(levels - 1, i))], [.. Enumerable.Range(0, count).Select(i => items.Formats[down ? (i * g.Cols) + levels - 1 : ((levels - 1) * g.Cols) + i])], items.FromCells)

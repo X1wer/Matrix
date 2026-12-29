@@ -10,7 +10,14 @@ using Matrix.Sheets.Pivots;
 namespace Matrix.Sheets.UI.Panels;
 
 /// <summary>How days or numbers are put together.</summary>
-public readonly record struct PivotWay(PivotUnit? Unit, double Step = 0);
+public readonly record struct PivotWay(PivotUnit? Unit, double Step = 0, bool Alone = false);
+
+/// <summary>Something to arrange by or to work out: a column of the list, or what the user has made of it: groups put together by hand, a calculated field.</summary>
+/// <param name="Column">Its number; -1 for nothing, or for a calculated field.</param>
+public readonly record struct PivotPick(int Column, string? Own = null);
+
+/// <summary>What stands under the groups: the usual total, none, or totals of other kinds.</summary>
+public enum PivotUnder { Usual, None, Own }
 
 /// <summary>Where a new pivot table goes; without a sheet a new one is made.</summary>
 public readonly record struct PivotGoal(Sheet? Sheet, CellPos Cell, bool IsBeside = false);
@@ -34,28 +41,33 @@ public sealed class PivotByLine : ObservableObject
 
     public string Label => Loc.Get(_across ? _index == 0 ? "Pivot_Across" : "Pivot_AcrossWithin" : _index == 0 ? "Pivot_By" : "Pivot_Within");
 
-    public string RemoveLabel => Loc.F("Pivot_Remove", Column?.Text ?? "");
+    public string RemoveLabel => Loc.F("Pivot_Remove", OwnName);
+
+    /// <summary>What the line is called where several are of the same column.</summary>
+    private string OwnName => By is { } by && _panel.PartsBeside(_across, _index, by.Column).Count > 0 ? _panel.NameOf(by) : Column?.Text ?? "";
 
     /// <summary>The first line down must be there; the one across says so itself when there is none.</summary>
     public bool CanRemove => _index > 0;
 
-    public IReadOnlyList<Option<int>> Columns => [.. _across && _index == 0 ? [new Option<int>(-1, Loc.Get("Pivot_NoColumn"))] : (Option<int>[])[], .. _panel.Names];
+    private PivotPick Pick => By is { } by ? new(by.Column, by.Hand) : new(-1);
 
-    public Option<int>? Column
+    public IReadOnlyList<Option<PivotPick>> Columns => [.. _across && _index == 0 ? [new Option<PivotPick>(new(-1), Loc.Get("Pivot_NoColumn"))] : (Option<PivotPick>[])[], .. _panel.Names, .. _panel.Hands];
+
+    public Option<PivotPick>? Column
     {
-        get => Columns.FirstOrDefault(c => c.Value == (By?.Column ?? -1));
+        get => Columns.FirstOrDefault(c => c.Value == Pick);
         set
         {
-            if (value is not null && value.Value != (By?.Column ?? -1))
+            if (value is not null && value.Value != Pick)
             {
-                _panel.PutBy(_across, _index, value.Value < 0 ? null : value.Value);
+                _panel.PutBy(_across, _index, value.Value.Column < 0 ? null : value.Value);
             }
         }
     }
 
-    private bool IsOfDays => By is { } by && _panel.HoldsDates(by.Column);
+    private bool IsOfDays => By is { Hand: null } by && _panel.HoldsDates(by.Column);
 
-    public bool HasUnits => IsOfDays || By is { } by && _panel.StepsOf(by.Column).Count > 0;
+    public bool HasUnits => IsOfDays || By is { Hand: null } by && _panel.StepsOf(by.Column).Count > 0;
 
     /// <summary>How days or numbers are put together: the unit and, for ranges, how much belongs to one.</summary>
     public IReadOnlyList<Option<PivotWay>> Units
@@ -68,7 +80,11 @@ public sealed class PivotByLine : ObservableObject
             }
             if (IsOfDays)
             {
-                return [new(new(PivotUnit.Months), Loc.Get("List_ByMonth")), new(new(PivotUnit.Quarters), Loc.Get("Pivot_ByQuarter")), new(new(PivotUnit.Years), Loc.Get("List_ByYear")), new(new(PivotUnit.Days, 7), Loc.Get("Pivot_ByWeek")), new(new(null), Loc.Get("List_ByDay"))];
+                // The same column may stand in several lines, each with a way of its own: years, and in them quarters, and in them months.
+                var others = _panel.PartsBeside(_across, _index, by.Column);
+                PivotWay[] ways = [new(PivotUnit.Months), new(PivotUnit.Quarters), new(PivotUnit.Years), new(PivotUnit.Days, 7), new(null)];
+                PivotWay[] alone = [new(PivotUnit.Months, 0, true), new(PivotUnit.Quarters, 0, true)];
+                return [.. ways.Concat(alone).Append(Way).Distinct().Where(w => w == Way || !new PivotBy(by.Column, w.Unit, w.Step) { Alone = w.Alone }.Parts.Any(p => others.Contains(p with { Alone = false }))).Select(w => new Option<PivotWay>(w, Say(w)))];
             }
             // The ranges a table from Excel has are offered, too.
             var steps = _panel.StepsOf(by.Column);
@@ -76,16 +92,103 @@ public sealed class PivotByLine : ObservableObject
         }
     }
 
+    private PivotWay Way => By is { } by ? new(by.Unit, by.Step, by.Alone) : default;
+
+    private static string Say(PivotWay w) => w switch
+    {
+        { Unit: PivotUnit.Months, Alone: true } => Loc.Get("Pivot_ByMonthAlone"),
+        { Unit: PivotUnit.Quarters, Alone: true } => Loc.Get("Pivot_ByQuarterAlone"),
+        { Unit: PivotUnit.Months } => Loc.Get("List_ByMonth"),
+        { Unit: PivotUnit.Quarters } => Loc.Get("Pivot_ByQuarter"),
+        { Unit: PivotUnit.Years } => Loc.Get("List_ByYear"),
+        { Unit: PivotUnit.Days, Step: 7 } => Loc.Get("Pivot_ByWeek"),
+        { Unit: PivotUnit.Days, Step: > 1 } => Loc.F("Pivot_ByDays", w.Step),
+        { Unit: PivotUnit.Days } => Loc.Get("Pivot_ByDayOfYear"),
+        { Unit: PivotUnit.Hours } => Loc.Get("Pivot_ByHour"),
+        { Unit: PivotUnit.Minutes } => Loc.Get("Pivot_ByMinute"),
+        { Unit: PivotUnit.Seconds } => Loc.Get("Pivot_BySecond"),
+        _ => Loc.Get("List_ByDay"),
+    };
+
     public string UnitLabel => Loc.Get(IsOfDays ? "List_Unit" : "Pivot_RangeLabel");
 
     public Option<PivotWay>? Unit
     {
-        get => HasUnits ? Units.FirstOrDefault(u => u.Value == new PivotWay(By!.Unit, By.Step)) : null;
+        get => HasUnits ? Units.FirstOrDefault(u => u.Value == Way) : null;
         set
         {
-            if (value is not null && By is { } by && value.Value != new PivotWay(by.Unit, by.Step))
+            if (value is not null && By is not null && value.Value != Way)
             {
                 _panel.PutUnit(_across, _index, value.Value);
+            }
+        }
+    }
+
+    // ---- What stands under its groups ----
+
+    /// <summary>The parts with something below them: those have groups with totals.</summary>
+    private IReadOnlyList<PivotBy> Groups => _panel.GroupsOf(_across, _index);
+
+    private IReadOnlyList<PivotFunction>? Kinds => Groups.Select(g => _panel.Plan.Totals?.GetValueOrDefault(g)).FirstOrDefault(k => k is not null);
+
+    public bool HasTotals => Groups.Count > 0;
+
+    public string TotalsLabel => Loc.F("Pivot_Totals", OwnName);
+
+    public IReadOnlyList<Option<PivotUnder>> Unders => [new(PivotUnder.Usual, Loc.Get("PivotUnder_Usual")), new(PivotUnder.None, Loc.Get("PivotUnder_None")), new(PivotUnder.Own, Loc.Get("PivotUnder_Own"))];
+
+    public Option<PivotUnder>? Under
+    {
+        get => Unders.First(u => u.Value == (Kinds is not { } k ? PivotUnder.Usual : k.Count == 0 ? PivotUnder.None : PivotUnder.Own));
+        set
+        {
+            if (value is not null && value.Value != Under!.Value)
+            {
+                _panel.PutTotals(Groups, value.Value switch { PivotUnder.Usual => null, PivotUnder.None => [], _ => _panel.AddsUp ? [PivotFunction.Sum, PivotFunction.Average] : [PivotFunction.Count] });
+            }
+        }
+    }
+
+    public bool HasOwnTotals => HasTotals && Kinds is { Count: > 0 };
+
+    private static readonly PivotFunction[] UsualKinds = [PivotFunction.Sum, PivotFunction.Count, PivotFunction.Average, PivotFunction.Max, PivotFunction.Min];
+
+    /// <summary>A box for each kind of total. The last one that is ticked cannot be taken away: for that there is "none".</summary>
+    public IReadOnlyList<ColumnTick> Ticks
+    {
+        get
+        {
+            var now = Kinds ?? [];
+            var all = UsualKinds.Concat(now.Where(k => !UsualKinds.Contains(k))).ToList();
+            if (_ticks.Count != all.Count || !_ticks.Select(t => t.Text).SequenceEqual(all.Select(k => Loc.Get("PivotFn_" + k))))
+            {
+                _ticks = [.. all.Select(k => new ColumnTick((int)k, Loc.Get("PivotFn_" + k), now.Contains(k), TicksChanged))];
+            }
+            _busy = true;
+            foreach (var t in _ticks)
+            {
+                t.IsOn = now.Contains((PivotFunction)t.Column);
+            }
+            _busy = false;
+            return _ticks;
+        }
+    }
+
+    private List<ColumnTick> _ticks = [];
+    private bool _busy;
+
+    private void TicksChanged()
+    {
+        if (!_busy)
+        {
+            var kinds = _ticks.Where(t => t.IsOn).Select(t => (PivotFunction)t.Column).ToList();
+            if (kinds.Count > 0)
+            {
+                _panel.PutTotals(Groups, kinds);
+            }
+            else
+            {
+                Raise(nameof(Ticks));
             }
         }
     }
@@ -109,25 +212,39 @@ public sealed class PivotValueLine : ObservableObject
 
     public ICommand RemoveCommand { get; }
 
-    public string RemoveLabel => Loc.F("Pivot_Remove", (Function?.Text + " – " + Column?.Text).Trim(' ', '–'));
+    public string RemoveLabel => Loc.F("Pivot_Remove", ((HasFunctions ? Function?.Text : null) + " – " + Column?.Text).Trim(' ', '–'));
 
     public bool CanRemove => _panel.Plan.Values.Count > 1;
 
-    public IReadOnlyList<Option<int>> Columns => _panel.Names;
+    private PivotPick Pick => Ask is { } ask ? new(ask.Column, ask.Own) : new(-1);
 
-    public Option<int>? Column
+    public IReadOnlyList<Option<PivotPick>> Columns => [.. _panel.Names, .. _panel.OwnFields];
+
+    public Option<PivotPick>? Column
     {
-        get => Columns.FirstOrDefault(c => c.Value == Ask?.Column);
+        get => Columns.FirstOrDefault(c => c.Value == Pick);
         set
         {
-            if (value is not null && Ask is { } ask && value.Value != ask.Column)
+            if (value is not null && Ask is { } ask && value.Value != Pick)
             {
+                if (value.Value.Own is { } own)
+                {
+                    // It is always worked out from sums.
+                    _panel.PutValue(_index, new PivotAsk(-1, PivotFunction.Sum, ask.Show) { Own = own, Base = ask.Base });
+                    return;
+                }
                 // Texts can only be counted; whoever goes from texts to numbers wants their sum.
-                bool now = _panel.HoldsNumbers(value.Value), before = _panel.HoldsNumbers(ask.Column);
-                _panel.PutValue(_index, new PivotAsk(value.Value, !now ? PivotFunction.Count : !before && ask.Function == PivotFunction.Count ? PivotFunction.Sum : ask.Function, ask.Show));
+                bool now = _panel.HoldsNumbers(value.Value.Column), before = ask.Own is not null || _panel.HoldsNumbers(ask.Column);
+                _panel.PutValue(_index, new PivotAsk(value.Value.Column, !now ? PivotFunction.Count : !before && ask.Function == PivotFunction.Count ? PivotFunction.Sum : ask.Function, ask.Show) { Base = ask.Base });
             }
         }
     }
+
+    /// <summary>A calculated field is worked out in its own way.</summary>
+    public bool HasFunctions => Ask is { Own: null };
+
+    /// <summary>What it is held against, where that is not the usual.</summary>
+    public string? AgainstText => Ask is { Base: { } b, Show: not PivotShow.Plain } ? b.Item is null && !b.Next ? Loc.F("Pivot_Along", _panel.NameOf(b.Along)) : Loc.F("Pivot_Against", _panel.NameOf(b.Along), b.Item ?? Loc.Get("Pivot_NextItem")) : null;
 
     public IReadOnlyList<Option<PivotFunction>> Functions
     {
@@ -172,7 +289,7 @@ public sealed class PivotValueLine : ObservableObject
         {
             if (value is not null && Ask is { } ask && value.Value != ask.Show)
             {
-                _panel.PutValue(_index, ask with { Show = value.Value });
+                _panel.PutValue(_index, ask with { Show = value.Value, Base = null });
             }
         }
     }
@@ -211,13 +328,23 @@ public sealed class PivotPanel : PanelViewModel
     {
         MakeCommand = new RelayCommand(Make, () => IsNew && Problem is null);
         RefreshCommand = new RelayCommand(() => Book.RefreshPivots([_table!]), () => IsTable && Reason is null);
-        AddRowCommand = new RelayCommand(() => PutBy(false, Plan.Rows.Count, Unused(false)), () => CanAddRow);
+        AddRowCommand = new RelayCommand(() => PutBy(false, Plan.Rows.Count, Unused(false) is { } free ? new PivotPick(free) : null), () => CanAddRow);
         AddValueCommand = new RelayCommand(() => PutValue(Plan.Values.Count, NextValue()), () => CanAddValue);
         AllCommand = new RelayCommand(on => TickAll((bool)on!));
         NoFilterCommand = new RelayCommand(RemoveFilter, () => IsPageFilter);
         SourceCommand = new RelayCommand(() => Book.GoTo(_source!.Sheet, _source.Area), () => IsTable && _source is not null);
         PlainCommand = new RelayCommand(MakePlain, () => IsTable);
         DeleteCommand = new RelayCommand(() => Book.DeletePivot(_table!), () => IsTable);
+        GroupsCommand = new RelayCommand(() => Book.Open(new PivotGroupsPanel(Book, _table!)), () => IsTable && CanArrange);
+        FieldsCommand = new RelayCommand(() => Book.Open(new PivotFieldPanel(Book, _table!)), () => IsTable && CanArrange);
+        ChartCommand = new RelayCommand(() =>
+        {
+            if (!_table!.Has(Book.Place.Active.Row, Book.Place.Active.Col))
+            {
+                Book.Place.Go(_table.Body.Row1, _table.Body.Col1);
+            }
+            Book.Open(new NewChartPanel(Book));
+        }, () => _table is { IsUnderstood: true });
         Look(true);
     }
 
@@ -238,6 +365,18 @@ public sealed class PivotPanel : PanelViewModel
     public ICommand PlainCommand { get; }
 
     public ICommand DeleteCommand { get; }
+
+    /// <summary>Putting entries together by hand.</summary>
+    public ICommand GroupsCommand { get; }
+
+    /// <summary>Calculated fields.</summary>
+    public ICommand FieldsCommand { get; }
+
+    /// <summary>A chart that shows the table.</summary>
+    public ICommand ChartCommand { get; }
+
+    /// <summary>A chart is made together with a new table.</summary>
+    public bool WithChart { get; set => Set(ref field, value); }
 
     public override bool StartsAtTop => true;
 
@@ -272,6 +411,12 @@ public sealed class PivotPanel : PanelViewModel
 
     private bool _canArrange;
 
+    /// <summary>Why it cannot be arranged anew.</summary>
+    public string? ArrangeReason { get; private set; }
+
+    /// <summary>It can be arranged, and groups and calculated fields can be added.</summary>
+    public bool CanAdd => IsTable && CanArrange;
+
     public bool CanArrange => IsNew || IsTable && Reason is null && _canArrange;
 
     public bool HasPlace => _source is not null;
@@ -281,7 +426,22 @@ public sealed class PivotPanel : PanelViewModel
         : _list is null ? "" : Loc.F("List_Area", A1.Range(_list.Area));
 
     /// <summary>The columns of the list, by their names.</summary>
-    internal IReadOnlyList<Option<int>> Names => _source is null ? [] : [.. _source.Names.Take(200).Select((n, i) => new Option<int>(i, n.ReplaceLineEndings(" ").Trim()))];
+    internal IReadOnlyList<Option<PivotPick>> Names => _source is null ? [] : [.. _source.Names.Take(200).Select((n, i) => new Option<PivotPick>(new(i), n.ReplaceLineEndings(" ").Trim()))];
+
+    /// <summary>The fields with groups the table has.</summary>
+    internal IReadOnlyList<Option<PivotPick>> Hands { get; private set; } = [];
+
+    /// <summary>The calculated fields the table has.</summary>
+    internal IReadOnlyList<Option<PivotPick>> OwnFields { get; private set; } = [];
+
+    /// <summary>What a column, its groups or its months are called.</summary>
+    internal string NameOf(PivotBy by)
+    {
+        var name = by.Hand ?? _source?.Names.ElementAtOrDefault(by.Column) ?? "";
+        return by.Unit is null ? name : Loc.F("Pivot_FilterUnit", name, UnitWord(by));
+    }
+
+    private static string UnitWord(PivotBy by) => Loc.Get(by is { Unit: PivotUnit.Days, Step: not 7 } ? "PivotUnit_Day" : "PivotUnit_" + by.Unit);
 
     private ListPlace? DataPlace => _source is { } s ? new ListPlace(s.Sheet, s.Area, true) : null;
 
@@ -332,15 +492,24 @@ public sealed class PivotPanel : PanelViewModel
         {
             return;
         }
-        (_table, _list, _source, Reason, IsOld, _canArrange) = (table, list, null, null, false, false);
+        (_table, _list, _source, Reason, IsOld, _canArrange, ArrangeReason, Hands, OwnFields) = (table, list, null, null, false, false, null, [], []);
         try
         {
             if (table is not null)
             {
                 (_source, IsOld) = Book.FindOut(() => (Editor.PivotProblem(table) is { } e ? throw e : Editor.SourceOf(table), Editor.IsPivotOld(table)));
-                if (_source is not null && Editor.PlanOf(table, _source) is { } plan)
+                if (_source is { } from)
                 {
-                    (Plan, _canArrange) = (plan, true);
+                    if (Editor.PlanOf(table, from, out var why) is { } plan)
+                    {
+                        (Plan, _canArrange) = (plan, true);
+                        Hands = [.. Editor.PivotHandNames(table).Select(h => (h.Name, At: from.Names.ToList().FindIndex(n => string.Equals(n, h.Column, StringComparison.OrdinalIgnoreCase)))).Where(h => h.At >= 0).Select(h => new Option<PivotPick>(new(h.At, h.Name), h.Name))];
+                        OwnFields = [.. Editor.PivotOwnFields(table).Select(f => new Option<PivotPick>(new(-1, f.Name), Loc.F("Pivot_OwnField", f.Name)))];
+                    }
+                    else
+                    {
+                        ArrangeReason = Loc.F(why!.Key, why.Args);
+                    }
                 }
             }
             else if (list is not null)
@@ -414,12 +583,19 @@ public sealed class PivotPanel : PanelViewModel
     /// <summary>Days go by month at once; numbers, when there are many different ones, by ranges.</summary>
     private PivotBy By(int column)
     {
+        if (HasHands(column))
+        {
+            // What is in groups made by hand cannot be put together by month as well.
+            return new(column);
+        }
         if (HoldsDates(column))
         {
             return new(column, PivotUnit.Months);
         }
         return StepsOf(column) is { Count: > 0 } steps && _ranges[column] is { Different: > ManyNumbers } range ? new(column, PivotUnit.Ranges, steps.FirstOrDefault(s => (range.Most - range.Least) / s <= 12, steps[^1])) : new(column);
     }
+
+    private bool HasHands(int column) => Hands.Any(h => h.Value.Column == column);
 
     private const int ManyNumbers = 20;
     private readonly Dictionary<int, (double Least, double Most, int Different)?> _ranges = [];
@@ -461,23 +637,64 @@ public sealed class PivotPanel : PanelViewModel
 
     internal PivotBy? By(bool across, int index) => (across ? Plan.Columns : Plan.Rows).ElementAtOrDefault(index);
 
+    /// <summary>What other lines take of the same column, months and quarters whether they stand alone or not.</summary>
+    internal HashSet<PivotBy> PartsBeside(bool across, int index, int column) => [.. Plan.Rows.Where((_, i) => across || i != index).Concat(Plan.Columns.Where((_, i) => !across || i != index)).Concat(Plan.Filters).Where(b => b.Column == column && b.Hand is null).SelectMany(b => b.Parts).Select(b => b with { Alone = false })];
+
+    /// <summary>The parts of a line with something below them; and those with totals of their own, wherever they stand.</summary>
+    internal IReadOnlyList<PivotBy> GroupsOf(bool across, int index)
+    {
+        var here = across ? Plan.Columns : Plan.Rows;
+        if (here.ElementAtOrDefault(index) is not { } by)
+        {
+            return [];
+        }
+        var parts = by.Parts.ToList();
+        return [.. parts.Where((p, i) => index < here.Count - 1 || i < parts.Count - 1 || Plan.Totals?.GetValueOrDefault(p) is { Count: > 0 })];
+    }
+
+    /// <summary>There are numbers to add up, not only entries to count.</summary>
+    internal bool AddsUp => Plan.Values.Any(v => v.Own is not null || DataPlace is { } p && v.Column < p.Area.Cols && Editor.HoldsNumbers(p, v.Column));
+
+    internal void PutTotals(IReadOnlyList<PivotBy> groups, IReadOnlyList<PivotFunction>? kinds)
+    {
+        if (_isTelling)
+        {
+            return;
+        }
+        var all = new Dictionary<PivotBy, IReadOnlyList<PivotFunction>>(Plan.Totals ?? new Dictionary<PivotBy, IReadOnlyList<PivotFunction>>());
+        foreach (var g in groups)
+        {
+            all.Remove(g);
+            if (kinds is not null)
+            {
+                all[g] = kinds;
+            }
+        }
+        Change(Plan with { Totals = all });
+    }
+
     /// <summary>The first column nothing is done with yet; those with few different entries are the better ones.</summary>
     private int? Unused(bool numbers)
     {
-        var free = Names.Select(n => n.Value).Where(c => !Plan.Uses(c) && Plan.Values.All(v => v.Column != c)).ToList();
+        var free = Names.Select(n => n.Value.Column).Where(c => !Plan.Uses(c) && Plan.Values.All(v => v.Column != c)).ToList();
         return free.Where(c => Editor.HoldsNumbers(DataPlace!, c) == numbers).Concat(free).Select(c => (int?)c).FirstOrDefault();
     }
 
     public bool CanAddRow => CanArrange && Plan.Rows.Count < MostRows && Unused(false) is not null;
 
     /// <summary>Puts a column into a place. The one that was there goes where the other comes from, so they change places.</summary>
-    internal void PutBy(bool across, int index, int? column)
+    internal void PutBy(bool across, int index, PivotPick? pick)
     {
+        if (_isTelling)
+        {
+            return;
+        }
+        bool Is(PivotBy b) => new PivotPick(b.Column, b.Hand) == pick;
         List<PivotBy> rows = [.. Plan.Rows], columns = [.. Plan.Columns];
-        var filters = Plan.Filters.Where(f => f.Column != column).ToList();
+        var filters = Plan.Filters.Where(f => !Is(f)).ToList();
         var here = across ? columns : rows;
         var old = here.ElementAtOrDefault(index);
-        if (column is not { } c)
+        if (pick is not { } c)
         {
             if (index < here.Count)
             {
@@ -486,10 +703,11 @@ public sealed class PivotPanel : PanelViewModel
         }
         else
         {
-            var by = rows.Concat(columns).FirstOrDefault(b => b.Column == c) ?? By(c);
-            foreach (var list in new[] { rows, columns })
+            var by = rows.Concat(columns).FirstOrDefault(Is) ?? (c.Own is { } hand ? new PivotBy(c.Column) { Hand = hand } : By(c.Column));
+            // The first line that has it: a column of days may have several, and only one of them comes here.
+            foreach (var list in new[] { rows, columns }.Where(l => l.Exists(Is)).Take(1))
             {
-                if (list.FindIndex(b => b.Column == c) is >= 0 and var at)
+                if (list.FindIndex(Is) is >= 0 and var at)
                 {
                     if (old is not null)
                     {
@@ -525,8 +743,12 @@ public sealed class PivotPanel : PanelViewModel
 
     internal void PutUnit(bool across, int index, PivotWay way)
     {
+        if (_isTelling)
+        {
+            return;
+        }
         List<PivotBy> here = [.. across ? Plan.Columns : Plan.Rows];
-        here[index] = here[index] with { Unit = way.Unit, Step = way.Step };
+        here[index] = here[index] with { Unit = way.Unit, Step = way.Step, Alone = way.Alone };
         Change(across ? Plan with { Columns = here } : Plan with { Rows = here });
     }
 
@@ -545,14 +767,18 @@ public sealed class PivotPanel : PanelViewModel
         {
             return new PivotAsk(c);
         }
-        var last = Plan.Values[^1].Column;
+        var last = Plan.Values.LastOrDefault(v => v.Own is null)?.Column ?? Names[0].Value.Column;
         var ways = HoldsNumbers(last) ? (PivotFunction[])[PivotFunction.Sum, PivotFunction.Count, PivotFunction.Average, PivotFunction.Max, PivotFunction.Min] : [PivotFunction.Count];
         return ways.Select(f => new PivotAsk(last, f)).FirstOrDefault(a => !Plan.Values.Contains(a))
-            ?? Names.Select(n => new PivotAsk(n.Value, PivotFunction.Count)).FirstOrDefault(a => !Plan.Values.Contains(a)) ?? new PivotAsk(last, PivotFunction.Count);
+            ?? Names.Select(n => new PivotAsk(n.Value.Column, PivotFunction.Count)).FirstOrDefault(a => !Plan.Values.Contains(a)) ?? new PivotAsk(last, PivotFunction.Count);
     }
 
     internal void PutValue(int index, PivotAsk? ask)
     {
+        if (_isTelling)
+        {
+            return;
+        }
         List<PivotAsk> values = [.. Plan.Values];
         if (ask is null)
         {
@@ -584,10 +810,34 @@ public sealed class PivotPanel : PanelViewModel
         {
             if (value != Plan.LargestFirst)
             {
-                Change(Plan with { LargestFirst = value });
+                Change(Plan with { LargestFirst = value, KeepsOrder = false });
             }
         }
     }
+
+    /// <summary>The table has an order this panel has no words for.</summary>
+    public bool KeepsOrder => Plan.KeepsOrder;
+
+    public bool HasSeveral => Plan.Values.Count > 1;
+
+    /// <summary>The names of the results stand before some of the groups: this panel has no choice for that.</summary>
+    public bool KeepsNames => Plan.ValuesAt is not null;
+
+    /// <summary>The results stand one below the other.</summary>
+    public bool ValuesDown
+    {
+        get => Plan.ValuesDown;
+        set
+        {
+            if (value != Plan.ValuesDown)
+            {
+                Change(Plan with { ValuesDown = value, ValuesAt = null });
+            }
+        }
+    }
+
+    /// <summary>Stands for conditions this panel has no words for.</summary>
+    private static readonly PivotTop KeptTop = new(0);
 
     /// <summary>How many of the first groups are shown: all, or only the largest or smallest ones.</summary>
     public IReadOnlyList<Option<PivotTop?>> Tops
@@ -595,18 +845,18 @@ public sealed class PivotPanel : PanelViewModel
         get
         {
             PivotTop?[] usual = [null, new(3), new(5), new(10), new(20), new(3, true), new(5, true), new(10, true)];
-            return [.. usual.Concat(usual.Contains(Plan.Top) ? [] : [Plan.Top]).Select(t => new Option<PivotTop?>(t, t is null ? Loc.Get("Pivot_TopAll") : Loc.F(t.Smallest ? "Pivot_TopSmallest" : "Pivot_TopLargest", t.Count)))];
+            return [.. Plan.KeepsFilters ? [new Option<PivotTop?>(KeptTop, Loc.Get("Pivot_TopKept"))] : (Option<PivotTop?>[])[], .. usual.Concat(usual.Contains(Plan.Top) ? [] : [Plan.Top]).Select(t => new Option<PivotTop?>(t, t is null ? Loc.Get("Pivot_TopAll") : Loc.F(t.Smallest ? "Pivot_TopSmallest" : "Pivot_TopLargest", t.Count)))];
         }
     }
 
     public Option<PivotTop?>? Top
     {
-        get => Tops.FirstOrDefault(t => t.Value == Plan.Top);
+        get => Tops.FirstOrDefault(t => t.Value == (Plan.KeepsFilters ? KeptTop : Plan.Top));
         set
         {
-            if (value is not null && value.Value != Plan.Top)
+            if (value is not null && value.Value != KeptTop && (Plan.KeepsFilters || value.Value != Plan.Top))
             {
-                Change(Plan with { Top = value.Value });
+                Change(Plan with { Top = value.Value, KeepsFilters = false });
             }
         }
     }
@@ -656,13 +906,17 @@ public sealed class PivotPanel : PanelViewModel
         get
         {
             var all = new List<Option<PivotBy?>> { new(null, Loc.Get("Pivot_NoFilter")) };
-            foreach (var n in Names)
+            foreach (var n in Names.Concat(Hands))
             {
-                var used = Plan.Rows.Concat(Plan.Columns).FirstOrDefault(b => b.Column == n.Value);
-                IEnumerable<PivotBy> ways = used is null ? HoldsDates(n.Value) ? [new(n.Value, PivotUnit.Years), new(n.Value, PivotUnit.Months)] : [new(n.Value)]
-                    : used.Unit is PivotUnit.Months or PivotUnit.Quarters ? [used with { Unit = PivotUnit.Years }, used] : [used];
-                ways = ways.Concat(Plan.Filters.Where(f => f.Column == n.Value && !ways.Contains(f)));
-                all.AddRange(ways.Select(b => new Option<PivotBy?>(b, (b.Unit is { } u ? Loc.F("Pivot_FilterUnit", n.Text, Loc.Get("PivotUnit_" + u)) : n.Text) + (IsFiltered(b) ? " " + Loc.Get("Pivot_Filtered") : ""))));
+                var c = n.Value.Column;
+                bool IsHere(PivotBy b) => new PivotPick(b.Column, b.Hand) == n.Value;
+                List<PivotBy> ways = [.. Plan.Rows.Concat(Plan.Columns).Where(IsHere).SelectMany(b => b.Parts)];
+                if (ways.Count == 0)
+                {
+                    ways = n.Value.Own is { } hand ? [new(c) { Hand = hand }] : HoldsDates(c) && !HasHands(c) ? [new(c, PivotUnit.Years), new(c, PivotUnit.Months)] : [new(c)];
+                }
+                ways.AddRange(Plan.Filters.Where(f => IsHere(f) && !ways.Contains(f)));
+                all.AddRange(ways.Select(b => new Option<PivotBy?>(b, (b.Unit is null ? n.Text : Loc.F("Pivot_FilterUnit", n.Text, UnitWord(b))) + (IsFiltered(b) ? " " + Loc.Get("Pivot_Filtered") : ""))));
             }
             return all;
         }
@@ -688,7 +942,7 @@ public sealed class PivotPanel : PanelViewModel
     public IReadOnlyList<ColumnTick> Items { get; private set; } = [];
 
     /// <summary>The filter stands above the table, with a column nothing else is done with.</summary>
-    public bool IsPageFilter => _filter is { } f && Plan.Filters.Any(x => x.Column == f.Column);
+    public bool IsPageFilter => _filter is { } f && Plan.Filters.Any(x => Covers(x, f));
 
     /// <summary>At least one has to stay.</summary>
     public string? ItemsProblem { get; private set; }
@@ -702,7 +956,8 @@ public sealed class PivotPanel : PanelViewModel
             try
             {
                 var (t, plan) = (IsOld ? null : _table, WithFilter(f));
-                choices = Book.FindOut(() => t is not null && Editor.PivotChoices(t, s.Names[f.Column], f.Unit, f.Step) is { Count: > 0 } known ? known : Editor.PivotChoices(s, plan, f)) ?? [];
+                var table = _table;
+                choices = Book.FindOut(() => t is not null && Editor.ChoicesOf(t, s.Names[f.Column], f) is { Count: > 0 } known ? known : table is not null ? Editor.ChoicesAfter(table, plan, f) : Editor.PivotChoices(s, plan, f)) ?? [];
             }
             catch (EditRefusedException e)
             {
@@ -730,10 +985,19 @@ public sealed class PivotPanel : PanelViewModel
     }
 
     /// <summary>The plan with a column to choose from; when nothing else is done with the column, it stands above the table.</summary>
-    private PivotPlan WithFilter(PivotBy by) => Plan.Uses(by.Column) ? Plan.Filters.Any(f => f.Column == by.Column && !Covers(f, by)) ? Plan with { Filters = [.. Plan.Filters.Select(f => f.Column == by.Column ? by : f)] } : Plan : Plan with { Filters = [.. Plan.Filters, by] };
+    private PivotPlan WithFilter(PivotBy by)
+    {
+        if (Plan.Rows.Concat(Plan.Columns).Concat(Plan.Filters).Any(b => Covers(b, by)))
+        {
+            return Plan;
+        }
+        // One filter for a column: another way to take it comes in its place.
+        var same = Plan.Filters.FirstOrDefault(f => f.Column == by.Column && f.Hand == by.Hand);
+        return Plan with { Filters = same is null ? [.. Plan.Filters, by] : [.. Plan.Filters.Select(f => f == same ? by : f)] };
+    }
 
     /// <summary>Months come with their years.</summary>
-    private static bool Covers(PivotBy filter, PivotBy by) => filter == by || filter.Unit is PivotUnit.Months or PivotUnit.Quarters && by.Unit == PivotUnit.Years;
+    private static bool Covers(PivotBy filter, PivotBy by) => filter.Parts.Contains(by);
 
     private void ItemsChanged()
     {
@@ -770,9 +1034,9 @@ public sealed class PivotPanel : PanelViewModel
 
     private void RemoveFilter()
     {
-        var column = _filter!.Column;
+        var by = _filter!;
         _filter = null;
-        Change(Plan with { Filters = [.. Plan.Filters.Where(f => f.Column != column)] });
+        Change(Plan with { Filters = [.. Plan.Filters.Where(f => !Covers(f, by))] });
     }
 
     // ---- Changing ----
@@ -781,7 +1045,7 @@ public sealed class PivotPanel : PanelViewModel
     private static PivotPlan Tidy(PivotPlan plan)
     {
         var used = plan.Rows.Concat(plan.Columns).Concat(plan.Filters).ToList();
-        return plan with { Hidden = plan.Hidden.Where(h => used.Any(b => b.Column == h.Key.Column && Covers(b, h.Key))).ToDictionary(h => h.Key, h => h.Value) };
+        return plan with { Hidden = plan.Hidden.Where(h => used.Any(b => Covers(b, h.Key))).ToDictionary(h => h.Key, h => h.Value), Totals = plan.Totals?.Where(t => used.Any(b => Covers(b, t.Key))).ToDictionary(t => t.Key, t => t.Value) };
     }
 
     private void Change(PivotPlan plan)
@@ -795,10 +1059,7 @@ public sealed class PivotPanel : PanelViewModel
             {
                 _table = done!.Table;
                 Book.WidenFor([_table.Part]);
-                if (Book.OfCharts() is { Length: > 0 } charts)
-                {
-                    Book.Shell.ShowToast(charts.Trim());
-                }
+                Book.TellOfPivot(done, null);
             }
             _busy = false;
             Look(true);
@@ -860,17 +1121,30 @@ public sealed class PivotPanel : PanelViewModel
         Fit(Rows, show ? Plan.Rows.Count : 0, i => new PivotByLine(this, false, i));
         Fit(Across, show ? Math.Max(1, Plan.Columns.Count) : 0, i => new PivotByLine(this, true, i));
         Fit(Values, show ? Plan.Values.Count : 0, i => new PivotValueLine(this, i));
-        foreach (var line in Rows.Concat(Across))
+        _isTelling = true;
+        try
         {
-            line.Refresh();
+            foreach (var line in Rows.Concat(Across))
+            {
+                line.Refresh();
+            }
+            foreach (var line in Values)
+            {
+                line.Refresh();
+            }
+            RaiseAll();
         }
-        foreach (var line in Values)
+        finally
         {
-            line.Refresh();
+            _isTelling = false;
         }
-        RaiseAll();
         CommandManager.InvalidateRequerySuggested();
     }
+
+    /// <summary>
+    /// The lists are being filled anew. What stays chosen in one of them is told as if the user had chosen it once more: after a choice that was refused that would try it again, and again, without an end.
+    /// </summary>
+    private bool _isTelling;
 
     // ---- The buttons at the bottom ----
 
@@ -890,6 +1164,10 @@ public sealed class PivotPanel : PanelViewModel
             Book.Show(table.Sheet);
             Book.Place.Go(table.Body.Row1, table.Body.Col1);
             Book.WidenFor([table.Part]);
+            if (WithChart)
+            {
+                Book.AddChartWith(table);
+            }
             Look(true);
             if (IsOverSheet)
             {
@@ -904,10 +1182,11 @@ public sealed class PivotPanel : PanelViewModel
 
     private void MakePlain()
     {
+        var hasCharts = Editor.ChartsOf(_table!).Count > 0;
         if (Book.Do(() => Editor.MakePivotPlain(_table!)))
         {
             Book.ClosePanel();
-            Book.Shell.ShowToast(Loc.Get("Pivot_PlainDone"));
+            Book.Shell.ShowToast(Loc.Get("Pivot_PlainDone") + (hasCharts ? " " + Loc.Get("Pivot_PlainChart") : ""));
         }
     }
 }

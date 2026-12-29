@@ -319,6 +319,11 @@ public sealed partial class VbaRunner
     /// <summary>Somebody does not hold this any more.</summary>
     internal void Dropped(object? value)
     {
+        if (value is VbaForgotten { HasEnd: true } forgotten)
+        {
+            // In Excel its end would come now.
+            throw forgotten.Gone();
+        }
         if (_program.Ends && CanHold(value) && Matters(value!))
         {
             _dropped.Add(value!);
@@ -326,7 +331,7 @@ public sealed partial class VbaRunner
     }
 
     /// <summary>Whether there is anything in it, or in what it holds, whose end has to be told: most things are gone without anybody noticing.</summary>
-    private static bool Matters(object value)
+    internal static bool Matters(object value)
     {
         const int Many = 5_000;
         if (value is VbaInstance { HasEnded: false, Of.Terminate: >= 0 })

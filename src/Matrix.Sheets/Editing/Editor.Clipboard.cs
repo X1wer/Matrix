@@ -36,6 +36,18 @@ public sealed class Clip
             Cells[new CellPos(r - area.Row1, c - area.Col1)] = cell.Formula is not null && hides?.Invoke(r, c) == true ? new Cell(cell.Value, null, cell.Style) : cell;
         }
         Values = sheet.Book.Calculator.ValuesIn(sheet, used).ToDictionary(v => new CellPos(v.Row - area.Row1, v.Col - area.Col1), v => v.Value);
+        // Of a "what if" table only the numbers can be copied, as in Excel: it belongs to the values beside it. Cut, it moves.
+        foreach (var a in cut ? [] : DataTables.In(sheet).Select(f => f.ArrayArea!.Value.Intersect(used)).OfType<Area>())
+        {
+            for (var r = a.Row1; r <= a.Row2; r++)
+            {
+                for (var c = a.Col1; c <= a.Col2; c++)
+                {
+                    var p = new CellPos(r - area.Row1, c - area.Col1);
+                    Cells[p] = new Cell(Values.GetValueOrDefault(p), null, sheet.StyleAt(r, c));
+                }
+            }
+        }
         Merges = [.. sheet.Merges.Where(area.Contains).Select(m => m.Move(-area.Row1, -area.Col1))];
         Arrays = [.. sheet.Cells.In(used).Where(c => c.Cell.Formula is { Kind: FormulaKind.Array } && hides?.Invoke(c.Row, c.Col) != true).Select(c => c.Cell.Formula!)];
         Notes = [.. Editor.TakeNotes(sheet, area).Select(n => (new CellPos(n.At.Row - area.Row1, n.At.Col - area.Col1), n.Note, sheet.Notes.At(n.At.Row, n.At.Col)!))];
@@ -56,6 +68,7 @@ public sealed class Clip
         Xml = other.Xml;
         Filled = other.Filled;
         Area = other.Area.IsWholeCols || other.Area.IsWholeRows ? other.Filled : other.Area;
+        (WereWholeCols, WereWholeRows) = (other.Area.IsWholeCols, other.Area.IsWholeRows);
         int down = Area.Row1 - other.Area.Row1, right = Area.Col1 - other.Area.Col1;
         Hidden = other.Hidden;
         Widths = other.Widths;
@@ -74,7 +87,7 @@ public sealed class Clip
                 styles[cell.Style] = style = cell.Style == 0 ? 0 : book.Styles.With(0, StyleChange.Of(Sheet.Book.Styles[cell.Style]));
             }
             var keep = cell.Formula is { Tree: { } tree, Kind: FormulaKind.Normal or FormulaKind.Dynamic } && !Rewriter.Any(tree, n => n is NameNode or TableNode or AreaNode { Sheet: not null });
-            Cells[at] = new Cell(cell.Formula is null ? cell.Constant : keep ? CellValue.Empty : value, keep ? cell.Formula!.With(cell.Formula.Tree, null, false) : null, style,
+            Cells[at] = new Cell(cell.Formula is null ? cell.Constant : keep ? CellValue.Empty : value, keep ? cell.Formula!.Copy(cell.Formula.Tree!, null) : null, style,
                 cell.Extra?.Rich is { } rich ? new CellExtra { Rich = rich } : null);
         }
         Merges = other.Merges;
@@ -95,6 +108,11 @@ public sealed class Clip
     public Area Area { get; }
 
     public bool IsCut { get; }
+
+    /// <summary>Whole columns or rows of another workbook, of which only the filled part is here: they are never repeated within a column or a row.</summary>
+    internal bool WereWholeCols { get; }
+
+    internal bool WereWholeRows { get; }
 
     internal Area Filled { get; }
 
@@ -228,6 +246,14 @@ public sealed partial class Editor
         int height = rows?.Count ?? source.Rows, width = source.Cols;
         (int down, int across) = transpose ? (width, height) : (height, width);
         int times = !clip.IsCut && selection.Rows % down == 0 && selection.Rows > down ? selection.Rows / down : 1, beside = !clip.IsCut && selection.Cols % across == 0 && selection.Cols > across ? selection.Cols / across : 1;
+        if (transpose ? clip.WereWholeRows : clip.WereWholeCols)
+        {
+            times = 1;
+        }
+        if (transpose ? clip.WereWholeCols : clip.WereWholeRows)
+        {
+            beside = 1;
+        }
         if (selection.Row1 + (long)down * times > A1.MaxRows || selection.Col1 + (long)across * beside > A1.MaxCols)
         {
             throw new EditRefusedException("refused.pasteEdge");
@@ -248,8 +274,16 @@ public sealed partial class Editor
             Do("undo.width", sheet, target, () => PasteWidths(clip, sheet, target, beside));
             return target;
         }
-        CheckCells(sheet, target, how.HasContents || how.Linked);
-        if (sheet.Merges.Any(m => m.Overlaps(target) && !target.Contains(m)))
+        // Of a whole column of another workbook only the filled part is here, but the rest of it is empty, and takes the place of what was there.
+        var reach = clip is { WereWholeCols: false, WereWholeRows: false } || how is not { HasContents: true, SkipBlanks: false, Sum: PasteSum.None, Linked: false } ? target
+            : clip.WereWholeCols != transpose ? target.Row1 == 0 ? target with { Row2 = A1.MaxRows - 1 } : target : target.Col1 == 0 ? target with { Col2 = A1.MaxCols - 1 } : target;
+        CheckCells(sheet, reach, how.HasContents || how.Linked);
+        if ((how.SkipBlanks || how.Sum != PasteSum.None) && how.HasContents && !how.Linked && ArraysIn(sheet, target).FirstOrDefault(f => f.ArrayArea is { IsSingle: false }) is { } block)
+        {
+            // Cells that are left out or added to would lie under the results, or take the formula of all of them for their own.
+            throw new EditRefusedException(block.Kind == FormulaKind.DataTable ? "refused.dataTable" : "refused.array", A1.Range(block.ArrayArea!.Value));
+        }
+        if (sheet.Merges.Any(m => m.Overlaps(reach) && !reach.Contains(m)))
         {
             throw new EditRefusedException("refused.mergeOverlap");
         }
@@ -283,9 +317,16 @@ public sealed partial class Editor
             {
                 GrowFor(sheet, target);
             }
-            if (how is { IsWhole: true, SkipBlanks: false, Sum: PasteSum.None } && sheet.Merges.Any(target.Contains))
+            if (how is { IsWhole: true, SkipBlanks: false, Sum: PasteSum.None } && sheet.Merges.Any(reach.Contains))
             {
-                Book.SetMerges(sheet, [.. sheet.Merges.Where(m => !target.Contains(m))]);
+                Book.SetMerges(sheet, [.. sheet.Merges.Where(m => !reach.Contains(m))]);
+            }
+            if (reach != target)
+            {
+                foreach (var (r, c, old) in sheet.Cells.In(reach).Where(x => !target.Contains(x.Row, x.Col)).ToList())
+                {
+                    Book.Put(sheet, r, c, LookFor(null, old.Style, what) is var look && look == 0 && how.IsWhole ? null : new Cell(CellValue.Empty, null, look));
+                }
             }
             for (var t = 0; t < times; t++)
             {
@@ -418,6 +459,10 @@ public sealed partial class Editor
                 for (var c = part.Col1; c <= part.Col2; c++)
                 {
                     WorkGuard.Tick(4);
+                    if (IsCovered(sheet, r, c))
+                    {
+                        continue;
+                    }
                     int row = from.IsSingle ? from.Row1 : from.Row1 + r - target.Row1, col = from.IsSingle ? from.Col1 : from.Col1 + c - target.Col1;
                     if (row >= A1.MaxRows || col >= A1.MaxCols)
                     {
@@ -452,7 +497,7 @@ public sealed partial class Editor
                 var (down, across) = transpose ? (c - block.Col1, r - block.Row1) : (r - block.Row1, c - block.Col1);
                 var from = new CellPos(rows is null ? down : rows[down], across);
                 var blank = IsBlank(clip, from);
-                if (blank && how.SkipBlanks)
+                if (blank && how.SkipBlanks || IsCovered(sheet, r, c))
                 {
                     continue;
                 }
@@ -577,6 +622,10 @@ public sealed partial class Editor
 
     private void PasteOne(Clip clip, CellPos from, Sheet sheet, int row, int col, PasteWhat what, bool transpose)
     {
+        if (IsCovered(sheet, row, col))
+        {
+            return;
+        }
         var cell = clip.Cells.GetValueOrDefault(from);
         var here = sheet.StyleAt(row, col);
         var look = LookFor(cell, here, what);
@@ -613,7 +662,7 @@ public sealed partial class Editor
             Book.Put(sheet, row, col, new Cell(cell.Formula is null ? cell.Constant : value, null, look, whole ? cell.Extra : null));
             return;
         }
-        if (f.Kind is FormulaKind.Array or FormulaKind.DataTable && f.ArrayArea is not { IsSingle: true })
+        if (f.Kind == FormulaKind.DataTable || f.Kind == FormulaKind.Array && f.ArrayArea is not { IsSingle: true })
         {
             Book.Put(sheet, row, col, new Cell(value, null, look));
             return;
@@ -622,7 +671,7 @@ public sealed partial class Editor
         {
             tree = TurnOver(tree);
         }
-        Book.Put(sheet, row, col, new Cell(CellValue.Empty, f.With(tree, f.Kind == FormulaKind.Array ? Area.Of(row, col) : null, false), look, whole ? cell.Extra : null));
+        Book.Put(sheet, row, col, new Cell(CellValue.Empty, f.Copy(tree, f.Kind == FormulaKind.Array ? Area.Of(row, col) : null), look, whole ? cell.Extra : null));
     }
 
     /// <summary>Turned over, a reference to the row beside becomes one to the column above.</summary>
@@ -657,7 +706,7 @@ public sealed partial class Editor
                 for (var c = to.Col1; c <= to.Col2; c++)
                 {
                     var style = sheet.StyleAt(r, c);
-                    Book.Put(sheet, r, c, r == to.Row1 && c == to.Col1 ? new Cell(CellValue.Empty, f.With(f.Tree, to, false), style) : new Cell(CellValue.Empty, null, style));
+                    Book.Put(sheet, r, c, r == to.Row1 && c == to.Col1 ? new Cell(CellValue.Empty, f.Copy(f.Tree, to), style) : new Cell(CellValue.Empty, null, style));
                 }
             }
         }
@@ -690,10 +739,17 @@ public sealed partial class Editor
         }
         CheckCells(from, source);
         CheckReadable(from, from.Name);
+        // The results of a "what if" table mean nothing without the values and formulas above them and to their left, and in the first row or column there is no room for those.
+        if (DataTables.In(from).Select(f => f.ArrayArea!.Value).FirstOrDefault(a => source.Contains(a) && !source.Contains(DataTables.Whole(a))) is { Row1: > 0 } without)
+        {
+            throw new EditRefusedException("refused.dataTable", A1.Range(without));
+        }
         int down = target.Row1 - source.Row1, right = target.Col1 - source.Col1;
         (Sheet, Area)? Map(Sheet s, Area a) => s == from && source.Contains(a) ? (sheet, a.Move(down, right)) : s == sheet && target.Contains(a) && !(s == from && source.Overlaps(a)) ? null : (s, a);
         Do("undo.move", sheet, target, () =>
         {
+            Tell(from, [source]);
+            Tell(sheet, [target]);
             var moved = new List<(int Row, int Col, Cell Cell)>();
             foreach (var (r, c, cell) in from.Cells.In(source).ToList())
             {
@@ -747,6 +803,7 @@ public sealed partial class Editor
             }
             MoveRules(from, source, sheet, target, Map);
             MoveSources(from, source, sheet, target, Map);
+            MoveCases(from, source, sheet, target, down, right);
             if (from == sheet)
             {
                 DropNotes(sheet, p => target.Contains(p) && !source.Contains(p));
@@ -870,6 +927,10 @@ public sealed partial class Editor
             throw new EditRefusedException("refused.pasteEdge");
         }
         CheckCells(sheet, target);
+        if (_isOnEach && sheet != _front && sheet.Merges.Any(m => m.Overlaps(target) && !target.Contains(m.Row1, m.Col1)))
+        {
+            throw new EditRefusedException("refused.mergeOverlap");
+        }
         Do("undo.paste", sheet, target, () =>
         {
             var locks = LocksOf(sheet, [target]);
@@ -878,6 +939,10 @@ public sealed partial class Editor
             {
                 for (var c = 0; c < rows[r].Count; c++)
                 {
+                    if (IsCovered(sheet, at.Row + r, at.Col + c))
+                    {
+                        continue;
+                    }
                     // Pasted text is never taken for a formula: it may come from anywhere.
                     var cell = Read(sheet, at.Row + r, at.Col + c, rows[r][c], false);
                     Book.Put(sheet, at.Row + r, at.Col + c, cell);

@@ -55,7 +55,7 @@ internal sealed partial class UiTest
         Book.Show(Book.Book.FindSheet("Diagramok")!);
         await Settle();
         var all = Book.PicturesOf(Sheet);
-        Same("22|Felület", $"{all.Count}|{string.Join(", ", all.Where(p => p.Chart is null).Select(p => p.Name))}", "every chart but one can be drawn");
+        Same("27|Kör a körből", $"{all.Count}|{string.Join(", ", all.Where(p => p.Chart is null).Select(p => p.Name))}", "every chart but one can be drawn");
 
         // The exact value under the mouse, and the button that enlarges.
         var first = ChartCalled("Oszlop");
@@ -212,7 +212,7 @@ internal sealed partial class UiTest
                 var chart = charts[i];
                 await RevealChart(chart);
                 await Shot($"charts-{name}-{i + 1:D2}", View.Grid);
-                foreach (var c in percent == 100 ? [chart, charts[i + 1]] : new[] { chart })
+                foreach (var c in percent == 100 ? charts.Skip(i).Take(2) : [chart])
                 {
                     if (c.Chart is not null && View.Grid.RectOf(c) is not null)
                     {

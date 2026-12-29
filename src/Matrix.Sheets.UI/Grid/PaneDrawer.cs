@@ -12,6 +12,23 @@ namespace Matrix.Sheets.UI.Grid;
 /// <summary>A part of the sheet as it is drawn: which of the rows and columns laid out, and where.</summary>
 public readonly record struct Pane(int Rows, int RowCount, int Cols, int ColCount, Rect Clip);
 
+/// <summary>A text of a cell as it was drawn.</summary>
+/// <param name="Pane">In which part of the sheet.</param>
+/// <param name="Row">The row.</param>
+/// <param name="Col">The column.</param>
+/// <param name="Text">The text.</param>
+/// <param name="Style">Its look.</param>
+/// <param name="Cell">Its cell.</param>
+/// <param name="Clip">What it can be seen in.</param>
+public sealed record PlacedText(Pane Pane, int Row, int Col, ReadyText Text, CellStyle Style, Rect Cell, Rect Clip)
+{
+    /// <summary>The lines under its words, once they have been laid out.</summary>
+    public WordLinesDrawn? Marks { get; set; }
+}
+
+/// <summary>The lines under some words of a text, and where each of the words is.</summary>
+public sealed record WordLinesDrawn(IReadOnlyList<WordMark> Words, DrawingGroup Picture, Rect[] Places);
+
 /// <param name="Lines">Null when no grid lines are drawn.</param>
 /// <param name="Card">Background of the box standing for a drawing that cannot be shown.</param>
 public sealed record PaneColors(Brush Paper, Brush? Lines, Brush Card, Brush Border, Brush Label);
@@ -82,36 +99,42 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
     /// <summary>The whole rectangle of an area although its beginning may be scrolled out.</summary>
     public Rect TrueRect(Area a, Pane p)
     {
-        double At(List<Strip> list, int from, int first, Func<int, double> size)
+        // Larger than any window and any paper: what is further away does not matter.
+        const double Enough = 40_000;
+        const int Most = 3_000;
+        static double At(List<Strip> list, int from, int count, int index, Func<int, double> size)
         {
-            var strip = list[from];
-            var at = strip.At;
-            if (first >= strip.Index)
+            var (first, last) = (list[from], list[from + count - 1]);
+            if (index < first.Index)
             {
-                for (var i = strip.Index; i < first && i < strip.Index + 3000; i++)
+                var at = first.At;
+                for (var i = first.Index - 1; i >= index && i > first.Index - Most; i--)
+                {
+                    at -= size(i);
+                }
+                return at;
+            }
+            if (index > last.Index)
+            {
+                var at = last.End;
+                for (var i = last.Index + 1; i < index && at < last.End + Enough; i++)
                 {
                     at += size(i);
                 }
                 return at;
             }
-            for (var i = strip.Index - 1; i >= first && i > strip.Index - 3000; i--)
+            // Where it is drawn, and not where it would be if nothing had been put on whole pixels; a hidden one is where the next one begins.
+            int lo = from, hi = from + count - 1;
+            while (lo < hi)
             {
-                at -= size(i);
+                var mid = (lo + hi) / 2;
+                (lo, hi) = list[mid].Index < index ? (mid + 1, hi) : (lo, mid);
             }
-            return at;
+            return list[lo].At;
         }
-        var x = At(cols, p.Cols, a.Col1, m.ColWidth);
-        var y = At(rows, p.Rows, a.Row1, m.RowHeight);
-        double w = 0, h = 0;
-        for (var c = a.Col1; c <= a.Col2 && w < 40000; c++)
-        {
-            w += m.ColWidth(c);
-        }
-        for (var r = a.Row1; r <= a.Row2 && h < 40000; r++)
-        {
-            h += m.RowHeight(r);
-        }
-        return new Rect(x, y, w, h);
+        var x = At(cols, p.Cols, p.ColCount, a.Col1, m.ColWidth);
+        var y = At(rows, p.Rows, p.RowCount, a.Row1, m.RowHeight);
+        return new Rect(x, y, Math.Clamp(At(cols, p.Cols, p.ColCount, a.Col2 + 1, m.ColWidth) - x, 0, 2 * Enough), Math.Clamp(At(rows, p.Rows, p.RowCount, a.Row2 + 1, m.RowHeight) - y, 0, 2 * Enough));
     }
 
     public void Draw(DrawingContext dc, Pane p)
@@ -244,14 +267,16 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
             {
                 continue;
             }
-            if (sheet.BoxAt(x.Row1, x.Col1) is { } on)
+            if (sheet.BoxAt(x.Row1, x.Col1) is { } on && painter.Instead?.Invoke(sheet, x.Row1, x.Col1) is null)
             {
                 painter.DrawBox(dc, on, s, rect, pixel, zoom);
                 continue;
             }
             if (painter.Prepare(sheet, x.Row1, x.Col1, s, rect.Width, zoom, digit) is { } t)
             {
-                painter.Draw(dc, t, s, rect, new Rect(rect.Left, rect.Top, Math.Max(0, rect.Width - pixel), Math.Max(0, rect.Height - pixel)), zoom);
+                var clip = new Rect(rect.Left, rect.Top, Math.Max(0, rect.Width - pixel), Math.Max(0, rect.Height - pixel));
+                painter.Draw(dc, t, s, rect, clip, zoom);
+                Keep(p, x.Row1, x.Col1, t, s, rect, clip);
             }
         }
 
@@ -291,6 +316,20 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
         }
     }
 
+    /// <summary>What was drawn is kept with its place, for the lines under words: nothing has to be laid out twice for them. Only the window needs that.</summary>
+    public bool KeepsTexts { get; init; }
+
+    /// <summary>The texts that were drawn, without numbers and formulas, pane by pane.</summary>
+    public List<PlacedText> Texts { get; } = [];
+
+    private void Keep(Pane p, int row, int col, ReadyText t, CellStyle s, Rect cell, Rect clip)
+    {
+        if (KeepsTexts && !t.Cell.IsNumber && sheet.Cells.Get(row, col) is { Formula: null, Constant.IsText: true })
+        {
+            Texts.Add(new PlacedText(p, row, col, t, s, cell, clip));
+        }
+    }
+
     private static int LastFilledBefore(RowData data, int col)
     {
         for (var i = data.IndexFrom(col) - 1; i >= 0; i--)
@@ -308,7 +347,7 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
     /// <summary>Draws the icon a rule gives a cell, and leaves the rest of the cell to the text; false when the value is not shown.</summary>
     private bool Icon(DrawingContext dc, int row, int col, CellStyle s, ref Rect cell)
     {
-        if (RuleAt(row, col) is not { } look)
+        if (RuleAt(row, col) is not { } look || painter.Instead?.Invoke(sheet, row, col) is not null)
         {
             return true;
         }
@@ -336,7 +375,7 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
         {
             return;
         }
-        if (sheet.BoxAt(row.Index, index) is { } on)
+        if (sheet.BoxAt(row.Index, index) is { } on && painter.Instead?.Invoke(sheet, row.Index, index) is null)
         {
             if (col is not null)
             {
@@ -358,7 +397,7 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
             }
             cell = new Rect(from, cell.Top, to - from, cell.Height);
         }
-        else if (!t.Wraps && !t.Cell.IsNumber && t.Width > width && s.Rotation == 0 && t.Cell.Align != HAlign.Fill && !s.Shrink)
+        else if (!t.Wraps && !t.Cell.IsNumber && t.Width > width && s.Rotation == 0 && t.Cell.Align != HAlign.Fill && (!s.Shrink || painter.Instead is not null))
         {
             // A long text runs over the empty cells beside it.
             var more = t.Width - width;
@@ -382,7 +421,9 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
         {
             return;
         }
-        painter.Draw(dc, t, s, cell, new Rect(from, cell.Top, Math.Max(0, to - from - pixel), Math.Max(0, cell.Height - pixel)), zoom);
+        var clip = new Rect(from, cell.Top, Math.Max(0, to - from - pixel), Math.Max(0, cell.Height - pixel));
+        painter.Draw(dc, t, s, cell, clip, zoom);
+        Keep(p, row.Index, index, t, s, cell, clip);
     }
 
     /// <summary>Hides the grid line a text runs across.</summary>
@@ -417,7 +458,16 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
             }
             if (d.Chart is { } chart)
             {
-                painter.Charts.Draw(dc, chart, OnPixels(r), zoom, onPaper ? 0 : pixel);
+                var (at, boxes) = RoomOf(chart, r);
+                if (boxes.Count > 0)
+                {
+                    LeverBar.DrawGround(dc, OnPixels(r));
+                }
+                painter.Charts.Draw(dc, chart, at, zoom, onPaper ? 0 : pixel);
+                foreach (var box in boxes)
+                {
+                    LeverBar.Draw(dc, box, false, painter.Texts.PixelsPerDip);
+                }
                 continue;
             }
             if (d.Slicer is { } slicer)
@@ -469,6 +519,10 @@ public sealed class PaneDrawer(CellPainter painter, Metrics m, double zoom, List
 
     /// <summary>Between whole pixels, so that the lines of a chart are sharp.</summary>
     public Rect OnPixels(Rect r) => onPaper ? r : new Rect(new Point(m.Snap(r.Left), m.Snap(r.Top)), new Point(m.Snap(r.Right), m.Snap(r.Bottom)));
+
+    /// <summary>Where the picture of a chart is, and the buttons under it; on paper there are none.</summary>
+    /// <param name="r">The place of all of it.</param>
+    public (Rect Chart, IReadOnlyList<LeverBox> Boxes) RoomOf(ChartInfo chart, Rect r) => onPaper ? (OnPixels(r), []) : LeverBar.Split(chart, OnPixels(r), zoom, painter.Texts.PixelsPerDip);
 
     public Rect PictureRect(Drawing d, Pane p)
     {

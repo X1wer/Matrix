@@ -18,6 +18,13 @@
     <EmbeddedResource Include="Samples\*" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <!-- What asks the disks belongs to the window, which the tests do not know; this one file of it needs no window. -->
+    <Compile Include="..\..\src\Matrix.Shell\LocalDisk.cs" Link="LocalDisk.cs" />
+    <!-- Neither does asking the dictionary. -->
+    <Compile Include="..\..\src\Matrix.Shell\Spelling.cs" Link="Spelling.cs" />
+    <Compile Include="..\..\src\Matrix.Shell\SpellWatch.cs" Link="SpellWatch.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Matrix.Sheets\Matrix.Sheets.csproj" />
   </ItemGroup>
 </Project>

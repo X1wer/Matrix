@@ -62,11 +62,12 @@ internal static partial class VbaClasses
     {
         string Row(int r) => (rows ? "$" : "") + (r + 1).ToString(CultureInfo.InvariantCulture);
         string Col(int c) => (cols ? "$" : "") + A1.Col(c);
-        return a.IsWholeCols ? Col(a.Col1) + ":" + Col(a.Col2) : a.IsWholeRows ? Row(a.Row1) + ":" + Row(a.Row2) : Col(a.Col1) + Row(a.Row1) + (a.IsSingle ? "" : ":" + Col(a.Col2) + Row(a.Row2));
+        return a.IsWholeCols && a.IsWholeRows ? Row(a.Row1) + ":" + Row(a.Row2) : a.IsWholeCols ? Col(a.Col1) + ":" + Col(a.Col2) : a.IsWholeRows ? Row(a.Row1) + ":" + Row(a.Row2) : Col(a.Col1) + Row(a.Row1) + (a.IsSingle ? "" : ":" + Col(a.Col2) + Row(a.Row2));
     }
 
     private static void MergeAll(VbaRunner r, VbaRange c, bool across)
     {
+        r.ForgetClip();
         foreach (var a in c.Areas)
         {
             for (var row = a.Row1; row <= (across ? a.Row2 : a.Row1); row++)
@@ -81,6 +82,7 @@ internal static partial class VbaClasses
 
     private static void Unmerge(VbaRunner r, VbaRange c)
     {
+        r.ForgetClip();
         foreach (var a in c.Areas)
         {
             r.Editor.Unmerge(c.Sheet, a);
@@ -90,8 +92,15 @@ internal static partial class VbaClasses
 
     private static void Clear(VbaRunner r, VbaRange c, bool contents, bool formats)
     {
+        r.ForgetClip();
+        if (contents && c.Sheet.Pivots.All.Count > 0)
+        {
+            r.ClearPivots(c);
+        }
         r.Editor.Clear(c.Sheet, c.Areas, contents, formats);
         r.Touch(c.Sheet, c.Area);
+        // Also when only their looks were cleared: Excel makes no difference there.
+        r.Changed(c.Sheet, c.Areas);
     }
 
     private static void Fit(VbaRunner r, VbaRange c)
@@ -131,8 +140,8 @@ internal static partial class VbaClasses
         OfCells("HasFormula", (r, c) => r.Read(c, (s, y, x) => s.Cells.Get(y, x)?.Formula is not null) is var v && v is VbaArray a ? a.Data.All(d => d is true) ? true : a.Data.All(d => d is not true) ? false : VbaNull.Value : v),
         Do("Clear", (r, o, _) =>
         {
-            Clear(r, Cells(o), true, true);
             r.Editor.DeleteNotes(Cells(o).Sheet, Cells(o).Areas);
+            Clear(r, Cells(o), true, true);
         }),
         Do("ClearContents", (r, o, _) => Clear(r, Cells(o), true, false)),
         Do("ClearFormats", (r, o, _) => Clear(r, Cells(o), false, true)),
@@ -170,7 +179,7 @@ internal static partial class VbaClasses
             Or(r, a[2], 1) != 1 || OrNo(r, a[3]) || !IsLeft(a[4]) ? throw VbaRunner.Unsupported("Address") : string.Join(',', Cells(o).Areas.Select(x => AddressOf(x, IsLeft(a[0]) || r.Bool(a[0]), IsLeft(a[1]) || r.Bool(a[1])))), VbaType.String),
         Do("Select", (r, o, _) => r.Select(Cells(o))),
         Do("Activate", (r, o, _) => r.Select(Cells(o), true)),
-        Property("Name", (r, o) => r.NameOf(Cells(o)) is { } name ? new VbaPart(Name!, name) : throw new VbaError(1004), (r, o, v) => r.DefineName(r.Convert.ToText(v), Cells(o))),
+        Property("Name", (r, o) => r.NameOf(Cells(o)) is { } name ? new VbaPart(Name!, name) { In = r.Book } : throw new VbaError(1004), (r, o, v) => r.DefineName(r.Convert.ToText(v), Cells(o))),
 
         // ---- Moving ----
         Call("Copy Destination?", (r, o, a) =>
@@ -254,7 +263,7 @@ internal static partial class VbaClasses
                 r.Border(Cells(o), side, _ => new Edge(line, color));
             }
         }),
-        OfCells("NumberFormat", (r, c) => r.Look(c, s => r.Formats.ToMacro(s.Format)), (r, c, v) => r.Dress(c, r.Convert.ToText(v) is { Length: > 0 and < 256 } f && NumberFormat.IsWellFormed(f) ? new StyleChange { Format = r.Formats.FromMacro(f) } : throw new VbaError(1004))),
+        OfCells("NumberFormat", (r, c) => r.Look(c, s => r.Formats.ToMacro(s.Format)), (r, c, v) => r.Dress(c, r.Convert.ToText(v) is { Length: > 0 and < 256 } f && FormatRules.FromMacro(f) is { } taken ? new StyleChange { Format = r.Formats.FromMacro(taken) } : throw new VbaError(1004))),
         OfLook("HorizontalAlignment", s => Across.First(x => x.Align == s.HAlign).Vba, (r, v) => new StyleChange { HAlign = Known(Across, r.Convert.ToInt(v)) }),
         OfLook("VerticalAlignment", s => Upright.First(x => x.Align == s.VAlign).Vba, (r, v) => new StyleChange { VAlign = Known(Upright, r.Convert.ToInt(v)) }),
         OfLook("WrapText", s => s.Wrap, (r, v) => new StyleChange { Wrap = r.Convert.ToBool(v) }),
@@ -329,6 +338,9 @@ internal static partial class VbaClasses
         Do("Group Start? End? By? Periods?", (r, o, _) => Group(r, Cells(o), true)),
         Do("Ungroup", (r, o, _) => Group(r, Cells(o), false)),
 
+        PageBreakOfCells(),
+        PivotOfCells(),
+
         // ---- Notes ----
         OfCells("Comment", (_, c) => c.Sheet.Notes.At(c.Area.Row1, c.Area.Col1) is null ? VbaObject.Nothing : new VbaPart(Comment!, c), gives: "Comment"),
         Call("AddComment Text?", (r, o, a) =>
@@ -341,10 +353,11 @@ internal static partial class VbaClasses
             r.Editor.SetNote(c.Sheet, c.Area.TopLeft, IsLeft(a[0]) ? " " : r.Text(a[0]));
             return new VbaPart(Comment!, c);
         }, gives: "Comment"),
-    ]).Stands("Value");
+    ]).With(PlacesOfCells()).Stands("Value");
 
     private static void Group(VbaRunner r, VbaRange c, bool group)
     {
+        r.ForgetClip();
         var rows = c.By == VbaBy.Rows || c.Area.IsWholeRows;
         var a = Lines(c, c.Area, rows);
         var (first, last) = rows ? (a.Row1, a.Row2) : (a.Col1, a.Col2);
@@ -371,7 +384,7 @@ internal static partial class VbaClasses
     private static bool ToBool(VbaRunner r, object? v) => v is not VbaNull && r.Convert.ToBool(v);
 
     public static readonly VbaClass Font = new VbaClass("Font").With(
-        OfPart("Name", s => s.FontName, (r, v) => new StyleChange { FontName = r.Convert.ToText(v) is { Length: > 0 and < 32 } n ? n : throw new VbaError(1004) }),
+        OfPart("Name", s => s.FontName, (r, v) => new StyleChange { FontName = r.Convert.ToText(v) is { Length: > 0 and < 32 } n && Matrix.Common.Ooxml.OoxmlPackage.Proper(n) == n ? n : throw new VbaError(1004) }),
         OfPart("Size", s => s.FontSize, (r, v) => new StyleChange { FontSize = r.Convert.ToDouble(v) is >= 1 and <= 409 and var n ? n : throw new VbaError(1004) }),
         OfPart("Bold", s => s.Bold, (r, v) => new StyleChange { Bold = ToBool(r, v) }),
         OfPart("Italic", s => s.Italic, (r, v) => new StyleChange { Italic = ToBool(r, v) }),
@@ -437,23 +450,23 @@ internal static partial class VbaClasses
         Property("Color", (r, o) => OfLines(r, o, e => (double)VbaRunner.FromColor(e.Color ?? Rgb.Black)), (r, o, v) =>
         {
             var color = VbaRunner.ToColor(r.Convert.ToInt(v));
-            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(e.Visible ? e.Style : LineStyle.Thin, color));
+            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(e.Visible ? e.Style : LineStyle.Thin, color), onlyColor: true);
         }),
         Property("ColorIndex", (r, o) => OfLines(r, o, e => e.Visible ? e.Color is { } c ? r.NumberOf(c) : VbaConstants.Automatic : VbaConstants.None), (r, o, v) =>
         {
             var n = r.Convert.ToInt(v);
             Rgb? color = n is VbaConstants.Automatic or 0 or VbaConstants.None ? null : r.Numbered(n);
-            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => n == VbaConstants.None ? default : new Edge(e.Visible ? e.Style : LineStyle.Thin, color));
+            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => n == VbaConstants.None ? default : new Edge(e.Visible ? e.Style : LineStyle.Thin, color), onlyColor: true);
         }),
         Make("ThemeColor", null, (r, o, _, v) =>
         {
             var color = r.Themed(r.Convert.ToInt(v));
-            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(e.Visible ? e.Style : LineStyle.Thin, color));
+            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => new Edge(e.Visible ? e.Style : LineStyle.Thin, color), onlyColor: true);
         }, VbaType.Variant, null),
         Make("TintAndShade", null, (r, o, _, v) =>
         {
             var tint = r.Convert.ToDouble(v) is >= -1 and <= 1 and var t ? t : throw new VbaError(1004);
-            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => tint == 0 || e.Color is null ? e : e with { Color = e.Color.Value.Tint(tint) });
+            r.Border(((VbaPart)o).Range, ((VbaPart)o).Number, e => tint == 0 || e.Color is null ? e : e with { Color = e.Color.Value.Tint(tint) }, onlyColor: true);
         }, VbaType.Variant, null),
     ];
 

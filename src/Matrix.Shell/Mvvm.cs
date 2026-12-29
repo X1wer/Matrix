@@ -23,14 +23,56 @@ public abstract class ObservableObject : INotifyPropertyChanged
 
     protected void Raise([CallerMemberName] string? name = null)
     {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        Tell(name);
         RequeryCommands();
     }
 
     protected void RaiseAll()
     {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        Tell(string.Empty);
         RequeryCommands();
+    }
+
+    /// <summary>Deeper than any honest change goes, and far from the end of the stack.</summary>
+    private const int Deepest = 40;
+
+    [ThreadStatic]
+    private static int s_depth;
+
+    [ThreadStatic]
+    private static bool s_isCut;
+
+    /// <summary>For tests: something went round in a circle, and this is where it was cut.</summary>
+    public static event Action<string>? Circled;
+
+    /// <summary>
+    /// A list that is filled anew tells what stays chosen in it as if somebody had chosen it. When that changes something again, there is no end: the stack runs over, and the program is gone with everything in it, for no
+    /// handler can catch that. So a circle is cut here: nothing more is told until all of them have come back.
+    /// </summary>
+    private void Tell(string? name)
+    {
+        if (s_isCut || PropertyChanged is not { } heard)
+        {
+            return;
+        }
+        if (s_depth >= Deepest)
+        {
+            s_isCut = true;
+            Circled?.Invoke($"{GetType().Name}.{name}");
+            return;
+        }
+        s_depth++;
+        try
+        {
+            heard(this, new PropertyChangedEventArgs(name));
+        }
+        finally
+        {
+            if (--s_depth == 0)
+            {
+                s_isCut = false;
+            }
+        }
     }
 
     /// <summary>
@@ -105,7 +147,17 @@ public sealed class RelayCommand : ICommand
 
     public bool CanExecute(object? parameter) => IsHeldFor(_owner) ? _could : _could = _can?.Invoke(parameter) ?? true;
 
-    public void Execute(object? parameter) => _run(parameter);
+    public void Execute(object? parameter)
+    {
+        if (_owner is null)
+        {
+            _run(parameter);
+        }
+        else
+        {
+            _owner.Carry(() => _run(parameter));
+        }
+    }
 }
 
 /// <summary>A command running an async action; it cannot run twice at the same time.</summary>

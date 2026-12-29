@@ -13,7 +13,7 @@ internal static partial class VbaClasses
 
     private static VbaObject One(ref VbaPlain? there, VbaClass of) => there ??= new VbaPlain(of);
 
-    private static VbaPlain? s_app, s_book, s_sheets, s_window, s_functions, s_names, s_debug, s_forms;
+    private static VbaPlain? s_app, s_functions, s_debug, s_forms, s_books, s_windows;
 
     private static VbaRange OfActive(VbaRunner r, VbaBy by) => r.Cells(r.Active, Area.Whole, by);
 
@@ -22,22 +22,27 @@ internal static partial class VbaClasses
     [
         Get("ActiveSheet", (r, _) => new VbaSheet(r.Active), gives: "Worksheet"),
         Get("ActiveCell", (r, _) => r.SelectionOn(r.Active).Active, gives: "Range"),
-        Get("Selection", (r, _) => r.SelectionOn(r.Active).Cells, gives: "Range"),
-        Get("ActiveWorkbook", (_, _) => One(ref s_book, Workbook!), gives: "Workbook"),
-        Get("ThisWorkbook", (_, _) => One(ref s_book, Workbook!), gives: "Workbook"),
-        Get("ActiveWindow", (_, _) => One(ref s_window, Window!), gives: "Window"),
+        // Cells most of the time, but it can be a drawing: what it has is only known when the macro runs.
+        Get("Selection", (r, _) => r.Selected, VbaType.Object),
+        Get("ActiveChart", (r, _) => r.ActiveChart, gives: "Chart"),
+        Get("ActiveWorkbook", (r, _) => r.InFront.Thing, gives: "Workbook"),
+        Get("ThisWorkbook", (r, _) => r.Home.Thing, gives: "Workbook"),
+        Get("ActiveWindow", (r, _) => r.InFront.Window, gives: "Window"),
+        // Only by their names, and only after the user has said yes to each: no list of them, no way to open or to close one.
+        Get("Workbooks", (_, _) => One(ref s_books, Workbooks!), gives: "?Workbooks"),
+        Get("Windows", (_, _) => One(ref s_windows, Windows!), gives: "?Windows"),
         Get("Application", (_, _) => One(ref s_app, Application!), gives: "Application"),
         Get("WorksheetFunction", (_, _) => One(ref s_functions, WorksheetFunction!), gives: "WorksheetFunction"),
-        Get("Worksheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
-        Get("Sheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
-        Get("Names", (_, _) => One(ref s_names, Names!), gives: "Names"),
+        Get("Worksheets", (r, _) => r.Hand.Sheets, gives: "Sheets"),
+        Get("Sheets", (r, _) => r.Hand.Sheets, gives: "Sheets"),
+        Get("Names", (r, _) => r.Hand.Names, gives: "Names"),
         Call("Range Cell1 Cell2?", (r, _, a) => r.RangeOf(a[0], a[1], r.Active), gives: "Range"),
         Get("Cells", (r, _) => OfActive(r, VbaBy.Cells), gives: "Range"),
         Get("Rows", (r, _) => OfActive(r, VbaBy.Rows), gives: "Range"),
         Get("Columns", (r, _) => OfActive(r, VbaBy.Columns), gives: "Range"),
         Call("Intersect a b c? d? e? f? g? h?", (_, _, a) => VbaRunner.Common([.. Ranges(a)]), gives: "Range"),
         Call("Union a b c? d? e? f? g? h?", (r, _, a) => r.Together(Ranges(a)), gives: "Range"),
-        Do("Calculate", (r, _, _) => r.Refresh()),
+        Do("Calculate", (r, _, _) => r.CalculateNow()),
     ];
 
     private static IEnumerable<VbaRange> Ranges(object?[] all) => all.Where(x => !IsLeft(x)).Select(x => VbaRunner.Thing(x) as VbaRange ?? throw new VbaError(VbaRunner.Thing(x).IsNothing ? 5 : 13));
@@ -69,7 +74,7 @@ internal static partial class VbaClasses
     {
         var app = new VbaClass("Application").With([
             .. Everywhere(),
-            Setting("ScreenUpdating", true), Setting("EnableEvents", true), Setting("DisplayAlerts", true), Setting("Calculation", VbaConstants.Automatic), Setting("StatusBar", false), Setting("DisplayStatusBar", true), Setting("Cursor", -4143), Setting("Interactive", true),
+            Setting("ScreenUpdating", true), Property("EnableEvents", (r, _) => r.EventsAreOn, (r, _, v) => r.EventsAreOn = r.Convert.ToBool(v), VbaType.Boolean), Setting("DisplayAlerts", true), Setting("Calculation", VbaConstants.Automatic), Setting("StatusBar", false), Setting("DisplayStatusBar", true), Setting("Cursor", -4143), Setting("Interactive", true),
             Property("CutCopyMode", (r, _) => r.HasClip ? 1 : 0, (r, _, v) =>
             {
                 if (r.Convert.ToInt(v) == 0)
@@ -92,7 +97,8 @@ internal static partial class VbaClasses
             Do("Goto Reference? Scroll?", (r, _, a) =>
             {
                 var to = a[0] as VbaRange ?? r.RangeOf(r.Text(a[0]), r.Active);
-                r.Active = to.Sheet;
+                r.InBook(to.Sheet, () => r.Active = to.Sheet);
+                r.BringToFront(to.Sheet.Book);
                 r.Select(to);
             }),
             Call("InputBox Prompt Title? Default? Left? Top? HelpFile? HelpContextID? Type?", (r, _, a) =>
@@ -102,7 +108,7 @@ internal static partial class VbaClasses
                     : r.Ask(new VbaQuestion(Shortened(r.Text(a[0])), IsLeft(a[1]) ? "" : Shortened(r.Text(a[1]), 200), [], 0, 0, IsLeft(a[2]) ? "" : Shortened(r.Text(a[2]), 1024)) { WantsNumber = type == 1, WantsBool = type == 4, GivesFalse = true });
             }),
         ]);
-        app.With(WhenWrong);
+        app.With(WhenWrong).With(OfMeasures());
         foreach (var f in ForMacros())
         {
             // Asked for in this way they give an error as a value, and do not stop the macro.
@@ -127,12 +133,20 @@ internal static partial class VbaClasses
     // ---- The workbook ----
 
     public static readonly VbaClass Workbook = new VbaClass("Workbook").With(
-        Get("Worksheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
-        Get("Sheets", (_, _) => One(ref s_sheets, Sheets!), gives: "Sheets"),
+        Get("Worksheets", (r, _) => r.Hand.Sheets, gives: "Sheets"),
+        Get("Sheets", (r, _) => r.Hand.Sheets, gives: "Sheets"),
         Get("ActiveSheet", (r, _) => new VbaSheet(r.Active), gives: "Worksheet"),
-        Get("Names", (_, _) => One(ref s_names, Names!), gives: "Names"),
+        Get("Names", (r, _) => r.Hand.Names, gives: "Names"),
+        Get("PivotCaches", (r, _) => r.Hand.Caches, gives: "PivotCaches"),
         Get("Application", (_, _) => One(ref s_app, Application), gives: "Application"),
-        Do("Activate", (_, _, _) => { })).With(OfBookGuard());
+        // Only the name itself: where the file is would say more about the computer than about the workbook.
+        Get("Name", (r, _) => r.Hand.Name ?? throw VbaRunner.Unsupported("Workbook.Name"), VbaType.String),
+        Do("Activate", (r, _, _) => r.BringToFront(r.Book))).With(OfBookGuard());
+
+    // Nobody can name these two: "Dim w As Workbooks" stays refused.
+    public static readonly VbaClass Workbooks = new VbaClass("Workbooks").With(Call("Item Index", (r, _, a) => r.BookNamed(a[0], false), gives: "Workbook"));
+
+    public static readonly VbaClass Windows = new VbaClass("Windows").With(Call("Item Index", (r, _, a) => r.BookNamed(a[0], true), gives: "Window"));
 
     public static readonly VbaClass Names = new VbaClass("Names").With(
         Get("Count", (r, _) => r.SeenNames.Count, VbaType.Long),
@@ -140,20 +154,25 @@ internal static partial class VbaClasses
         {
             var all = r.SeenNames;
             var found = r.Plain(a[0]) is string s ? all.Find(n => n.Name.Equals(s, StringComparison.OrdinalIgnoreCase)) : r.Int(a[0]) is >= 1 and var i && i <= all.Count ? all[i - 1] : null;
-            return new VbaPart(Name!, found?.Name ?? throw new VbaError(1004));
+            return new VbaPart(Name!, found?.Name ?? throw new VbaError(1004)) { In = r.Book };
         }, gives: "Name"),
         Call("Add Name RefersTo?", (r, _, a) =>
         {
             var name = r.Text(a[0]);
             if (a[1] is VbaRange cells)
             {
+                if (cells.On != r.Book)
+                {
+                    // Excel would link the two files by it.
+                    throw VbaRunner.Unsupported("Names.Add … Workbooks");
+                }
                 r.DefineName(name, cells);
             }
             else
             {
                 r.DefineName(null, name, r.Plain(a[1]));
             }
-            return new VbaPart(Name!, name);
+            return new VbaPart(Name!, name) { In = r.Book };
         }, gives: "Name"));
 
     /// <summary>What a name stands for, the way a formula says it.</summary>
@@ -185,7 +204,7 @@ internal static partial class VbaClasses
     // ---- Sheets ----
 
     /// <summary>Before or behind which sheet; null when it was not said.</summary>
-    private static int? PlaceOf(VbaRunner r, object? before, object? after) => !IsLeft(before) && VbaRunner.Thing(before) is VbaSheet b ? r.Book.Sheets.IndexOf(b.Sheet) : !IsLeft(after) && VbaRunner.Thing(after) is VbaSheet a ? r.Book.Sheets.IndexOf(a.Sheet) + 1
+    private static int? PlaceOf(VbaRunner r, object? before, object? after) => (IsLeft(before) ? IsLeft(after) ? null : after : before) is VbaSheet { On: var book } && book != r.Book ? throw VbaRunner.Unsupported("Before:=Workbooks") : !IsLeft(before) && VbaRunner.Thing(before) is VbaSheet b ? r.Book.Sheets.IndexOf(b.Sheet) : !IsLeft(after) && VbaRunner.Thing(after) is VbaSheet a ? r.Book.Sheets.IndexOf(a.Sheet) + 1
         : IsLeft(before) && IsLeft(after) ? null : throw new VbaError(1004);
 
     public static readonly VbaClass Sheets = new VbaClass("Sheets").With(
@@ -234,16 +253,20 @@ internal static partial class VbaClasses
         Get("Index", (r, o) => r.Book.Sheets.Where(s => s.IsWorksheet).ToList().IndexOf(On(o)) + 1, VbaType.Long),
         Get("CodeName", (_, o) => (string?)On(o).Element("sheetPr")?.Attribute("codeName") ?? "", VbaType.String),
         Get("Type", (_, _) => -4167, VbaType.Long),
-        Get("Parent", (_, _) => One(ref s_book, Workbook), gives: "Workbook"),
+        Get("Parent", (r, _) => r.Hand.Thing, gives: "Workbook"),
         Get("Application", (_, _) => One(ref s_app, Application), gives: "Application"),
         Call("Range Cell1 Cell2?", (r, o, a) => r.RangeOf(a[0], a[1], On(o)), gives: "Range"),
         Get("Cells", (r, o) => r.Cells(On(o), Area.Whole), gives: "Range"),
         Get("Rows", (r, o) => r.Cells(On(o), Area.Whole, VbaBy.Rows), gives: "Range"),
         Get("Columns", (r, o) => r.Cells(On(o), Area.Whole, VbaBy.Columns), gives: "Range"),
         Get("UsedRange", (r, o) => r.Cells(On(o), r.FilledArea(On(o))), gives: "Range"),
-        Do("Activate", (r, o, _) => r.Active = On(o)),
-        Do("Select Replace?", (r, o, _) => r.Active = On(o)),
-        Do("Calculate", (r, _, _) => r.Refresh()),
+        Do("Activate", (r, o, _) =>
+        {
+            r.Active = On(o);
+            r.BringToFront(On(o).Book);
+        }),
+        Do("Select Replace?", (r, o, _) => r.Active = r.InFront.Book == On(o).Book ? On(o) : throw new VbaError(1004)),
+        Do("Calculate", (r, _, _) => r.CalculateNow()),
         Do("Delete", (r, o, _) => r.DeleteSheet(On(o))),
         Do("Copy Before? After?", (r, o, a) =>
         {
@@ -263,6 +286,10 @@ internal static partial class VbaClasses
         {
             var to = PlaceOf(r, a[0], a[1]) ?? throw VbaRunner.Unsupported("Worksheet.Move");
             r.Editor.MoveSheet(On(o), to > r.Book.Sheets.IndexOf(On(o)) ? to - 1 : to);
+            if (On(o).State == SheetState.Visible)
+            {
+                r.Active = On(o);
+            }
             r.Touch(On(o), Area.Of(0, 0));
         }),
         Property("Visible", (_, o) => On(o).State switch { SheetState.Visible => -1, SheetState.Hidden => 0, _ => 2 }, (r, o, v) =>
@@ -319,7 +346,7 @@ internal static partial class VbaClasses
             }
             r.PasteOn(On(o), a[0], link);
         }),
-        Get("Sort", (r, o) => r.SortingOf(On(o)), gives: "Sort")).With(OfGuard());
+        Get("Sort", (r, o) => r.SortingOf(On(o)), gives: "Sort")).With(OfGuard()).With(OfPaper()).With(OfDrawings()).With(OfPivots());
 
     public static readonly VbaClass AutoFilter = new VbaClass("AutoFilter").With(
         Get("Range", (r, o) => r.Cells(((VbaPart)o).Sheet, ((VbaPart)o).Sheet.FilterArea ?? throw new VbaError(424)), gives: "Range"),
@@ -361,7 +388,7 @@ internal static partial class VbaClasses
             // The third is the one for icons.
             throw VbaRunner.Unsupported("SortFields.Add");
         }
-        var field = new VbaSortField(((VbaPart)o).Sorting, a[0] as VbaRange ?? throw new VbaError(1004)) { SortOn = on, Descending = Or(r, a[2], 1) == 2, CustomOrder = IsLeft(a[3]) ? null : r.Plain(a[3]), TextAsNumbers = data == 1 };
+        var field = new VbaSortField(((VbaPart)o).Sorting, a[0] is VbaRange key && key.Sheet == ((VbaPart)o).Sorting.Sheet ? key : throw new VbaError(1004)) { SortOn = on, Descending = Or(r, a[2], 1) == 2, CustomOrder = IsLeft(a[3]) ? null : r.Plain(a[3]), TextAsNumbers = data == 1 };
         field.Of.Keys.Add(field);
         return field;
     }
@@ -369,7 +396,7 @@ internal static partial class VbaClasses
     private static VbaSortField Field(VbaObject o) => (VbaSortField)o;
 
     public static readonly VbaClass SortField = new VbaClass("SortField").With(
-        Property("Key", (_, o) => Field(o).Key, (_, o, v) => Field(o).Key = v as VbaRange ?? throw new VbaError(1004)),
+        Property("Key", (_, o) => Field(o).Key, (_, o, v) => Field(o).Key = v is VbaRange key && key.Sheet == Field(o).Of.Sheet ? key : throw new VbaError(1004)),
         Property("Order", (_, o) => Field(o).Descending ? 2 : 1, (r, o, v) => Field(o).Descending = r.Convert.ToInt(v) == 2),
         Property("SortOn", (_, o) => Field(o).SortOn, (r, o, v) => Field(o).SortOn = r.Convert.ToInt(v) is >= 0 and <= 2 and var on ? on : throw VbaRunner.Unsupported("SortOn")),
         Property("CustomOrder", (_, o) => Field(o).CustomOrder ?? "", (r, o, v) => Field(o).CustomOrder = r.Plain(v)),
@@ -383,7 +410,7 @@ internal static partial class VbaClasses
 
     public static readonly VbaClass Sort = new VbaClass("Sort").With(
         Get("SortFields", (_, o) => new VbaPart(SortFields!, o), gives: "SortFields"),
-        Do("SetRange Rng", (_, o, a) => ((VbaSorting)o).Range = a[0] as VbaRange ?? throw new VbaError(1004)),
+        Do("SetRange Rng", (_, o, a) => ((VbaSorting)o).Range = a[0] is VbaRange r && r.Sheet == ((VbaSorting)o).Sheet ? r : throw new VbaError(1004)),
         Property("Header", (_, o) => ((VbaSorting)o).Header, (r, o, v) => ((VbaSorting)o).Header = r.Convert.ToInt(v)),
         Property("MatchCase", (_, o) => ((VbaSorting)o).MatchCase, (r, o, v) => ((VbaSorting)o).MatchCase = ToBool(r, v)),
         Property("Orientation", (_, o) => ((VbaSorting)o).IsAcross ? 2 : 1, (r, o, v) => ((VbaSorting)o).IsAcross = r.Convert.ToInt(v) switch { 1 => false, 2 => true, _ => throw new VbaError(1004) }),
@@ -403,30 +430,6 @@ internal static partial class VbaClasses
         Call("Add Key SortOn? Order? CustomOrder? DataOption?", AddKey, gives: "SortField"),
         Call("Add2 Key SortOn? Order? CustomOrder? DataOption? SubField?", AddKey, gives: "SortField"),
         Call("Item Index", (r, o, a) => ((VbaPart)o).Sorting.Keys is var keys && r.Int(a[0]) is >= 1 and var n && n <= keys.Count ? keys[n - 1] : throw new VbaError(9), gives: "SortField"));
-
-    // ---- The window ----
-
-    /// <summary>Where the user looks is left to them.</summary>
-    private static VbaMember View(string name, object usual) => Property(name, (_, _) => usual, (_, _, _) => { });
-
-    public static readonly VbaClass Window = new VbaClass("Window").With(
-        Property("FreezePanes", (r, _) => r.Active is { FrozenRows: 0, FrozenCols: 0 } ? false : true, (r, _, v) =>
-        {
-            var at = r.SelectionOn(r.Active).Active.Area;
-            var (rows, cols) = !r.Convert.ToBool(v) ? (0, 0) : r.Splits is { } s && s != (0, 0) ? s : (at.Row1, at.Col1);
-            r.Editor.Freeze(r.Active, rows, cols);
-            r.Splits = null;
-            r.Touch(r.Active, Area.Of(0, 0));
-        }),
-        Property("SplitRow", (r, _) => r.Active.FrozenRows, (r, _, v) => r.Splits = (Lines(r, v), r.Splits?.Cols ?? 0)),
-        Property("SplitColumn", (r, _) => r.Active.FrozenCols, (r, _, v) => r.Splits = (r.Splits?.Rows ?? 0, Lines(r, v))),
-        Property("DisplayGridlines", (r, _) => r.Active.ShowGridLines, (r, _, v) => r.Editor.ShowGridLines(r.Active, r.Convert.ToBool(v))),
-        View("ScrollRow", 1), View("ScrollColumn", 1), View("Zoom", 100),
-        Do("SmallScroll Down? Up? ToRight? ToLeft?", (_, _, _) => { }),
-        Do("LargeScroll Down? Up? ToRight? ToLeft?", (_, _, _) => { }),
-        Do("Activate", (_, _, _) => { }));
-
-    private static int Lines(VbaRunner r, object? v) => r.Convert.ToInt(v) is >= 0 and < 1000 and var n ? n : throw new VbaError(1004);
 
     // ---- What belongs to the language ----
 

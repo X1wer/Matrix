@@ -228,7 +228,7 @@ public class HtmlTests
     [InlineData("", false)]
     public void OnlyProperNumberFormatsAreTakenFromOutside(string code, bool ok)
     {
-        Assert.Equal(ok, NumberFormat.IsWellFormed(code));
+        Assert.Equal(ok, FormatRules.IsTaken(code));
         if (code.Length == 0)
         {
             return;
@@ -236,7 +236,8 @@ public class HtmlTests
         var css = "\"" + System.Text.RegularExpressions.Regex.Replace(code, "[^A-Za-z0-9 ]", m => m.Value == "\"" ? "\\0022" : "\\" + m.Value) + "\"";
         var c = new Calc("hu-HU");
         c.Ed.PasteTable(c.S, new CellPos(0, 0), HtmlTable.Read($"<table><tr><td x:num=\"5\" style='mso-number-format:{css}'>5</td></tr></table>")!);
-        Assert.Equal(ok ? code : "General", c.Book.Styles[c.S.StyleAt(0, 0)].Format);
+        // Words get the quotation marks they need; what is wrong altogether is left out.
+        Assert.Equal(ok ? code : FormatRules.Mended(code) ?? "General", c.Book.Styles[c.S.StyleAt(0, 0)].Format);
         PreservationTests.AssertValid(XlsxWriter.Write(c.Book));
     }
 
@@ -246,7 +247,7 @@ public class HtmlTests
         foreach (var id in Enumerable.Range(0, 50))
         {
             var code = BuiltInFormats.Code(id);
-            Assert.True(NumberFormat.IsWellFormed(code), code);
+            Assert.True(FormatRules.IsTaken(code), code);
         }
     }
 }

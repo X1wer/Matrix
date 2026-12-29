@@ -62,7 +62,8 @@ internal static class XText
     public static string TextOf(XElement si)
     {
         var n = si.Name.Namespace;
-        return Decode(string.Concat(si.Elements().Select(e => e.Name == n + "t" ? e.Value : e.Name == n + "r" ? e.Element(n + "t")?.Value ?? "" : "")));
+        // Each piece by itself: "_x00" and "41_" are not "A", only because one of them is bold.
+        return string.Concat(si.Elements().Select(e => Decode(e.Name == n + "t" ? e.Value : e.Name == n + "r" ? e.Element(n + "t")?.Value ?? "" : "")));
     }
 
     /// <summary>Whether a text holds more than its letters.</summary>

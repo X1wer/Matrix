@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System.Globalization;
 using System.Text;
+using Matrix.Sheets.Charts;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
+using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.Pivots;
@@ -33,6 +35,50 @@ public class SpeedTests(ITestOutputHelper output)
         var s = Csv.Read(Encoding.UTF8.GetBytes(sb.ToString()), CultureInfo.GetCultureInfo("hu-HU"), "Lap").Sheets[0];
         Assert.Equal(100_001, s.UsedArea.Rows);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), watch.Elapsed.ToString());
+    }
+
+    /// <summary>Groups, calculated fields and another arrangement for a pivot table of a long list, also by a column where every row has an entry of its own.</summary>
+    [Fact]
+    public void PivotTablesOfALongListAreArrangedQuickly()
+    {
+        const int rows = 60_000;
+        var sb = new StringBuilder("Nap;Bolt;Sorszám;Összeg;Darab\n");
+        for (var i = 0; i < rows; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"2026.{i % 12 + 1:00}.{i % 28 + 1:00}.;Bolt {i % 97};S-{i:000000};{i % 9000};{i % 7 + 1}\n");
+        }
+        var book = Csv.Read(Encoding.UTF8.GetBytes(sb.ToString()), CultureInfo.GetCultureInfo("hu-HU"), "Lap");
+        var ed = new Editor(book);
+        PivotTable Now() => book.Sheets.SelectMany(s => s.Pivots.All).Single();
+        void Took(string what, double most, Action act)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            act();
+            _ = ed.PivotProblem(Now());
+            output.WriteLine($"{what}: {watch.ElapsedMilliseconds} ms");
+            Assert.True(watch.Elapsed.TotalSeconds < most, $"{what}: {watch.Elapsed}");
+        }
+        PivotPlan Plan() => ed.PlanOf(Now(), ed.SourceOf(Now()))!;
+        Took("made", 15, () => ed.AddPivot(ed.PivotSourceOf(ed.ListAt(book.Sheets[0], Area.Of(1, 1))), new PivotPlan { Rows = [new(1)], Values = [new(3)] }, "Kimutatás"));
+        Took("a group", 20, () => ed.GroupPivot(Now(), "Bolt", ["Bolt 1", "Bolt 2", "Bolt 3"], "Első"));
+        Took("a calculated field", 20, () => ed.SetPivotField(Now(), null, "Átlagár", "'Összeg'/Darab"));
+        Took("another arrangement", 20, () => ed.ChangePivot(Now(), Plan() with { Rows = [Plan().Rows[0], new(0, PivotUnit.Months)], LargestFirst = true }));
+        // A chart of all that, which goes along with every step from here on.
+        Took("a chart of it", 5, () => ed.AddPivotChart(Now(), new ChartForm(ChartKind.Column), null, PivotChartTests.Place));
+        Took("something left out of it", 20, () => ed.ChoosePivot(Now(), Editor.LeversOf(Now())[^1].Field, [Editor.ItemsOf(Now(), Editor.LeversOf(Now())[^1].Field)[0].Name]));
+        Took("a row for each entry", 40, () => ed.ChangePivot(Now(), new PivotPlan { Rows = [new(2)], Values = [new(3)] }));
+        // Moving the chart does not work the table out again; the chart is only read.
+        Took("the chart moved", 3, () =>
+        {
+            var sheet = Now().Sheet;
+            ed.PlaceDrawing(sheet, Drawing.Of(sheet)[0], PivotChartTests.Place with { From = new(2, 9), To = new(17, 15) }, false);
+            Assert.Equal(rows, Editor.SizeOfChart(Now()).Points);
+        });
+        Took("a group of many", 60, () => ed.GroupPivot(Now(), "Sorszám", [.. Enumerable.Range(0, 30_000).Select(i => $"S-{i:000000}")], "Fele"));
+        Assert.Single(ed.PivotPartiesOf(Now(), "Sorszám").Groups);
+        Took("only the groups", 40, () => ed.ChangePivot(Now(), Plan() with { Rows = [Plan().Rows[0]] }));
+        Took("taken apart", 60, () => ed.UngroupPivot(Now(), "Sorszám", null));
+        Assert.Equal(rows, ed.PivotPartiesOf(Now(), "Sorszám").Alone.Count);
     }
 
     /// <summary>A press on a slicer of a long list is answered at once, also when the slicer has as many items as the list has rows.</summary>
@@ -380,5 +426,50 @@ public class SpeedTests(ITestOutputHelper output)
             File.WriteAllText(Path.Combine(folder, "vba.txt"), said);
         }
         Assert.True(read < 4_000 && watch.ElapsedMilliseconds < 4_000, said);
+    }
+
+    /// <summary>The longest list one may look ahead with, a "what if" table of the largest size, and one over a list of many rows.</summary>
+    [Fact]
+    public void WhatIfIsQuick()
+    {
+        var c = new Calc();
+        c.Book.History.Run("test", () => Enumerable.Range(0, ForecastPlan.MostRows).ToList().ForEach(i =>
+        {
+            c.Book.Put(c.S, i, 0, new Cell(40_000 + i, null, 0));
+            c.Book.Put(c.S, i, 1, new Cell(100 + (i % 365 / 10.0) + (i * 7919 % 13) + (i / 500.0), null, 0));
+        }), null);
+        var plan = new ForecastPlan(c.S, new Area(0, 1, ForecastPlan.MostRows - 1, 1), 0, 100, 365, .95, false);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        c.Ed.SuggestSeason(plan);
+        output.WriteLine($"the season: {clock.ElapsedMilliseconds} ms");
+        c.Ed.LookAhead(plan);
+        var look = clock.ElapsedMilliseconds;
+        clock.Restart();
+        Smoothing.Forget();
+        c.Ed.MakeForecast(plan, "Ahead");
+        var make = clock.ElapsedMilliseconds;
+        output.WriteLine($"looked ahead: {look} ms, the sheet: {make} ms");
+        clock.Restart();
+        (c["D1"], c["D2"], c["F1"]) = ("=B1*F1", "=SUM(B1:B20000)*F1", "2");
+        IReadOnlyList<double> Upto(int n) => [.. Enumerable.Range(1, n).Select(i => (double)i)];
+        void Table(string result, int col) => c.Ed.MakeWhatIfTable(c.S, new WhatIfTable([new(null, new CellPos(Calc.At(result).Row, 3), "All")], new(new CellPos(0, 5), "Times", Upto(WhatIfTable.MostRows)), new(new CellPos(0, 1), "First", Upto(WhatIfTable.MostColumns)), new CellPos(0, col)));
+        clock.Restart();
+        Table("D1", 8);
+        var table = clock.ElapsedMilliseconds;
+        Assert.Equal(1000 * 100, c.S.ValueAt(1001, 108).Number);
+        clock.Restart();
+        c["B1"] = "5";
+        var typed = clock.ElapsedMilliseconds;
+        Assert.False(c.Ed.HasTablesBehind);
+        // One that would take minutes does not hold anybody up for longer than its two seconds.
+        clock.Restart();
+        Table("D2", 120);
+        var heavy = clock.ElapsedMilliseconds;
+        Assert.True(c.Ed.HasTablesBehind);
+        clock.Restart();
+        c["B7"] = "5";
+        var after = clock.ElapsedMilliseconds;
+        output.WriteLine($"looking ahead {look} ms, the sheet {make} ms; a table of 100,000 results {table} ms, a number typed after that {typed} ms; one that takes minutes {heavy} ms, a number typed after that {after} ms");
+        Assert.True(look < 8000 && make < 16_000 && table < 8000 && typed < 8000 && heavy < 8000 && after < 8000);
     }
 }

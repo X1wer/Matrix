@@ -45,6 +45,85 @@ internal sealed class WorkGuard(WorkGuard? before = null)
     /// <summary>What may be held more than at the start.</summary>
     public long MostBytes { get; init; } = 1_000_000_000;
 
+    /// <summary>Whether it is to end before its time; asked now and then.</summary>
+    public Func<bool>? IsOver { get; init; }
+
+    /// <summary>It watches a single formula. What that has to wait for is not its own work, and is not broken off in its place (<see cref="Pause"/>).</summary>
+    public bool IsOfFormula { get; init; }
+
+    /// <summary>There is no time left at all.</summary>
+    public bool IsUp => _all.Elapsed >= MostTime || IsOver?.Invoke() == true;
+
+    /// <summary>This thread is watched.</summary>
+    public static bool IsOn => s_current is not null;
+
+    /// <summary>Another formula is worked out in between: the guard of the one that waits looks away. A macro's does not. Give what comes back to <see cref="Resume"/>.</summary>
+    public static WorkGuard? Pause()
+    {
+        if (s_current is not { IsOfFormula: true } guard)
+        {
+            return null;
+        }
+        guard._all.Stop();
+        guard._step.Stop();
+        s_current = null;
+        return guard;
+    }
+
+    public static void Resume(WorkGuard? guard)
+    {
+        if (guard is not null)
+        {
+            guard._allocated = GC.GetAllocatedBytesForCurrentThread();
+            guard._all.Start();
+            guard._step.Start();
+            s_current = guard;
+        }
+    }
+
+    /// <summary>Does something on a stack of its own, for work that goes deep, while this thread waits. The guard and the user's wish to end it count there as well.</summary>
+    public static void OnOwnStack(Action work, int bytes)
+    {
+        var guard = s_current;
+        var wish = Common.Editing.StopSign.HandOver();
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? wrong = null;
+        var isDone = false;
+        var thread = new Thread(() =>
+        {
+            s_current = guard;
+            guard?._allocated = GC.GetAllocatedBytesForCurrentThread();
+            try
+            {
+                wish(work);
+            }
+            catch (Exception e)
+            {
+                wrong = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
+            }
+            finally
+            {
+                s_current = null;
+                Volatile.Write(ref isDone, true);
+            }
+        }, bytes) { IsBackground = true };
+        thread.Start();
+        // Not with Join: on the thread of the window that lets messages in, in the middle of working out the workbook.
+        var wait = new SpinWait();
+        for (var i = 0; !Volatile.Read(ref isDone); i++)
+        {
+            if (i < 200)
+            {
+                wait.SpinOnce(-1);
+            }
+            else
+            {
+                Thread.Sleep(1);
+            }
+        }
+        guard?._allocated = GC.GetAllocatedBytesForCurrentThread();
+        wrong?.Throw();
+    }
+
     /// <summary>Why it was broken off; from then on nothing goes through any more.</summary>
     public WorkLimit? Over { get; private set; }
 
@@ -68,6 +147,9 @@ internal sealed class WorkGuard(WorkGuard? before = null)
         _all.Stop();
         s_current = null;
     }
+
+    /// <summary>Nothing is watched on this thread any more, whatever has happened in between.</summary>
+    public static void LeaveAny() => s_current?.Leave();
 
     /// <summary>The next step has begun: it has its own time.</summary>
     public void NextStep()
@@ -100,7 +182,7 @@ internal sealed class WorkGuard(WorkGuard? before = null)
         _ticks = 0;
         if (Over is null)
         {
-            if (_all.Elapsed > MostTime)
+            if (_all.Elapsed > MostTime || IsOver?.Invoke() == true)
             {
                 Over = WorkLimit.Time;
             }

@@ -140,6 +140,12 @@ public sealed partial class WorkbookViewModel
     /// <summary>What must a number be for a result to be the wanted one?</summary>
     public ICommand GoalCommand { get; private set; } = null!;
 
+    public ICommand CasesCommand { get; private set; } = null!;
+
+    public ICommand WhatIfTableCommand { get; private set; } = null!;
+
+    public ICommand ForecastCommand { get; private set; } = null!;
+
     /// <summary>Where does this number come from?</summary>
     public ICommand TraceCommand { get; private set; } = null!;
 
@@ -204,7 +210,7 @@ public sealed partial class WorkbookViewModel
         SmallerFontCommand = On(() => Style(new StyleChange { FontSize = NextSize(LetterLook.FontSize, -1) }));
         TextColorCommand = With(c => Style(new StyleChange { Color = Convert.ToInt32(c, CultureInfo.InvariantCulture) }));
         FillColorCommand = With(c => Style(new StyleChange { Fill = Convert.ToInt32(c, CultureInfo.InvariantCulture) }));
-        BorderCommand = With(k => Do(() => Editor.SetBorders(Sheet, Place.Areas, (BorderKind)k!)));
+        BorderCommand = With(k => DoEach(sheet => Editor.SetBorders(sheet, Place.Areas, (BorderKind)k!)));
         AlignCommand = With(a => Style(new StyleChange { HAlign = Look.HAlign == (HAlign)a! ? HAlign.General : (HAlign)a! }));
         VerticalCommand = With(a => Style(new StyleChange { VAlign = (VAlign)a! }));
         WrapCommand = On(() => Style(new StyleChange { Wrap = !Look.Wrap }));
@@ -213,10 +219,31 @@ public sealed partial class WorkbookViewModel
         FormatCommand = With(c => Style(new StyleChange { Format = (string)c! }));
         DecimalsCommand = With(by => ChangeDecimals((int)by!));
 
-        InsertRowsCommand = On(() => Do(() => Editor.InsertRows(Sheet, Lines.Row1, Lines.Rows)));
-        InsertColsCommand = On(() => Do(() => Editor.InsertCols(Sheet, Lines.Col1, Lines.Cols)));
-        DeleteRowsCommand = On(() => Do(() => Editor.DeleteRows(Sheet, Lines.Row1, Lines.Rows)));
-        DeleteColsCommand = On(() => Do(() => Editor.DeleteCols(Sheet, Lines.Col1, Lines.Cols)));
+        InsertRowsCommand = On(() => DoEach(sheet => Editor.InsertRows(sheet, Lines.Row1, Lines.Rows)));
+        InsertColsCommand = On(() => DoEach(sheet => Editor.InsertCols(sheet, Lines.Col1, Lines.Cols)));
+        // A question may come in between: what was selected before it is meant.
+        DeleteRowsCommand = On(() =>
+        {
+            if (IsOutOfSight(all: true))
+            {
+                return;
+            }
+            var a = Lines;
+            if (IsTogether && !Do(() => Editor.CheckRowsAlike(Sheet, a)))
+            {
+                return;
+            }
+            ReplaceOnEach([a with { Col1 = 0, Col2 = A1.MaxCols - 1 }], sheet => Editor.DeleteRows(sheet, a.Row1, a.Rows), loses: Loses.Contents | Loses.Notes);
+        });
+        DeleteColsCommand = On(() =>
+        {
+            if (IsOutOfSight(all: true))
+            {
+                return;
+            }
+            var a = Lines;
+            ReplaceOnEach([a with { Row1 = 0, Row2 = A1.MaxRows - 1 }], sheet => Editor.DeleteCols(sheet, a.Col1, a.Cols), loses: Loses.Contents | Loses.Notes | Loses.HiddenToo);
+        });
         // Inside a table the rows of the table are meant: what stands beside it stays where it is.
         InsertCommand = On(() => ChangeLines(InsertColsCommand, InsertRowsCommand, "above"));
         DeleteCommand = On(() => ChangeLines(DeleteColsCommand, DeleteRowsCommand, "delete"));
@@ -224,9 +251,25 @@ public sealed partial class WorkbookViewModel
         AutoSizeCommand = With(w => AutoSize((string)w!));
         SizeCommand = With(w => Open(new SizePanel(this, (string)w! == "rows")));
 
-        ClearCommand = On(() => Do(() => Editor.Clear(Sheet, Place.Areas)));
-        ClearFormatsCommand = On(() => Do(() => Editor.Clear(Sheet, Place.Areas, contents: false, formats: true)));
-        ClearAllCommand = On(() => Do(() => Editor.Clear(Sheet, Place.Areas, contents: true, formats: true)));
+        ClearCommand = On(() =>
+        {
+            if (IsOutOfSight(all: true))
+            {
+                return;
+            }
+            var areas = Place.Areas;
+            ReplaceOnEach(areas, sheet => Editor.Clear(sheet, areas));
+        });
+        ClearFormatsCommand = On(() => DoEach(sheet => Editor.Clear(sheet, Place.Areas, contents: false, formats: true)));
+        ClearAllCommand = On(() =>
+        {
+            if (IsOutOfSight(all: true))
+            {
+                return;
+            }
+            var areas = Place.Areas;
+            ReplaceOnEach(areas, sheet => Editor.Clear(sheet, areas, contents: true, formats: true));
+        });
         SumCommand = With(f => Sum(f as string ?? "SUM"));
         FillDownCommand = On(() => FillInside(down: true));
         FillRightCommand = On(() => FillInside(down: false));
@@ -249,16 +292,25 @@ public sealed partial class WorkbookViewModel
         FunctionsCommand = On(OpenFunctions);
         NamesCommand = On(() => Open(new NamesPanel(this)));
         GoalCommand = On(() => Open(new GoalPanel(this)));
+        CasesCommand = On(() => Open(new CasesPanel(this)));
+        WhatIfTableCommand = On(() => Open(new WhatIfTablePanel(this)));
+        ForecastCommand = On(() => Open(new ForecastPanel(this)));
         TraceCommand = On(() => Open(new TracePanel(this)));
         StepsCommand = On(() => Open(new StepsPanel(this)));
         RecalculateCommand = new RelayCommand(() =>
         {
+            Book.RuleTimes.Forgive();
             if (Do(() =>
             {
                 Book.History.BeforeChanging();
                 Book.Calculator.RecalculateAll();
             }, canStop: false))
             {
+                if (Editor.HasTablesBehind)
+                {
+                    // Whoever asks for it waits as long as it takes, and can call it off.
+                    CatchUpTables();
+                }
                 ContentChanged?.Invoke();
                 OnPlaceChanged();
             }
@@ -266,9 +318,13 @@ public sealed partial class WorkbookViewModel
         CompareCommand = new AsyncCommand(CompareAsync);
 
         FreezeCommand = With(w => Do(() => Freeze((string)w!), here: true));
-        GridLinesCommand = On(() => Do(() => Editor.ShowGridLines(Sheet, !Sheet.ShowGridLines)));
+        GridLinesCommand = On(() =>
+        {
+            var on = !Sheet.ShowGridLines;
+            DoEach(sheet => Editor.ShowGridLines(sheet, on));
+        });
         ZoomCommand = new RelayCommand(by => Zoom = (int)by! == 0 ? 1 : Math.Round((Zoom * 10) + (int)by!) / 10, _ => IsWorksheet || SheetChart is not null);
-        PrintAreaCommand = With(set => Do(() => Editor.SetPage(Sheet, PageSettings.Of(Sheet).Print((bool)set! ? Place.Areas : []))));
+        PrintAreaCommand = With(set => DoEach(sheet => Editor.SetPage(sheet, PageSettings.Of(sheet).Print((bool)set! ? Place.Areas : []))));
         BreakCommand = With(what => BreakPage((string)what!));
         ShowPagesCommand = On(() => ShowsPages = !ShowsPages);
 
@@ -449,7 +505,7 @@ public sealed partial class WorkbookViewModel
         {
             return;
         }
-        Do(() => Editor.SetStyle(Sheet, Place.Areas, change));
+        DoEach(sheet => Editor.SetStyle(sheet, Place.Areas, change));
         // A button that was pressed in vain must not stay pressed.
         ReadLook();
     }
@@ -465,7 +521,7 @@ public sealed partial class WorkbookViewModel
         var a = Place.Area;
         if (IsMerged && (_sheet.MergeAt(Place.Active.Row, Place.Active.Col) == a || a.Count <= 1))
         {
-            Do(() => Editor.Unmerge(Sheet, a));
+            DoEach(sheet => Editor.Unmerge(sheet, a));
             ReadLook();
             return;
         }
@@ -480,7 +536,8 @@ public sealed partial class WorkbookViewModel
             ReadLook();
             return;
         }
-        Do(() => Editor.Merge(Sheet, a, center: true));
+        // Of the cells of the other sheets, too, only the first one stays.
+        ReplaceOnEach([a], sheet => Editor.Merge(sheet, a, center: true), ReadLook, loses: Loses.Contents | Loses.HiddenToo);
         ReadLook();
     }
 
@@ -492,6 +549,10 @@ public sealed partial class WorkbookViewModel
 
     private void Copy(bool cut)
     {
+        if (cut && IsOnlyForOne())
+        {
+            return;
+        }
         if (ChosenPicture is { } picture)
         {
             Do(() => CopyPicture(picture, cut), here: true);
@@ -558,6 +619,10 @@ public sealed partial class WorkbookViewModel
                 return;
             }
         }
+        if (IsOutOfSight(all: true))
+        {
+            return;
+        }
         var clipboard = Shell.Host.Clipboard;
         if (_shared is { } clip && _sharedNumber == clipboard.Number)
         {
@@ -567,17 +632,22 @@ public sealed partial class WorkbookViewModel
                 Shell.ShowToast(Loc.Get("Paste_SourceBusy"));
                 return;
             }
-            _keepCopy = !clip.IsCut;
-            try
+            var (front, at) = (Sheet, Place.Area);
+            Clip? own = null;
+            // What is added to the numbers that are there takes nothing away, and neither do looks.
+            var loses = how.What == PasteWhat.Notes ? Loses.Notes : how is { IsWhole: true, Linked: false } ? Loses.Contents | Loses.Notes : Loses.Contents;
+            // Only a single cell that is put into many leaves out those a filter hides.
+            loses |= clip.Area.IsSingle ? 0 : Loses.HiddenToo;
+            ReplaceOnEach((how.HasContents || how.Linked) && how.Sum == PasteSum.None || how.What == PasteWhat.Notes ? [Editor.PasteTarget(clip, at, how)] : [], sheet =>
             {
-                Do(() =>
+                if (clip.IsCut && clip.Sheet.Book != Book)
                 {
-                    if (clip.IsCut && clip.Sheet.Book != Book)
-                    {
-                        // Between two workbooks cells are copied; the original stays until the user clears it.
-                        Shell.ShowToast(Loc.Get("Paste_CutElsewhere"));
-                    }
-                    var target = Editor.Paste(how.Linked ? clip : clip.For(Book), Sheet, Place.Area, how);
+                    // Between two workbooks cells are copied; the original stays until the user clears it.
+                    Shell.ShowToast(Loc.Get("Paste_CutElsewhere"));
+                }
+                var target = Editor.Paste(how.Linked ? clip : own ??= clip.For(Book), sheet, at, how);
+                if (sheet == front)
+                {
                     OnScreen(() =>
                     {
                         if (clip.IsCut)
@@ -588,12 +658,8 @@ public sealed partial class WorkbookViewModel
                         ChoosePicture(null);
                         Place.Select(target);
                     });
-                }, cells: clip.Area.Count);
-            }
-            finally
-            {
-                _keepCopy = false;
-            }
+                }
+            }, cells: clip.Area.Count, keepsCopy: !clip.IsCut, loses: loses);
             return;
         }
         if (!FinishTyping())
@@ -612,6 +678,19 @@ public sealed partial class WorkbookViewModel
             return;
         }
         var html = what == PasteWhat.All ? clipboard.GetHtml() : null;
+        if (IsTogether && FindOut(() => ReadForeign(html, text)) is { } foreign)
+        {
+            var (front, at) = (Sheet, Place.Area.TopLeft);
+            ReplaceOnEach([new Area(at.Row, at.Col, Math.Min(A1.MaxRows, at.Row + foreign.Rows) - 1, Math.Min(A1.MaxCols, at.Col + foreign.Cols) - 1)], sheet =>
+            {
+                var target = foreign.Table is { } table ? Editor.PasteTable(sheet, at, table) : Editor.PasteText(sheet, at, text!);
+                if (sheet == front)
+                {
+                    OnScreen(() => Place.Select(target));
+                }
+            }, cells: (long)foreign.Rows * foreign.Cols, loses: Loses.Contents | Loses.HiddenToo);
+            return;
+        }
         if (html is not null || text is { Length: > 0 })
         {
             var isThere = false;
@@ -642,7 +721,7 @@ public sealed partial class WorkbookViewModel
     /// <summary>The selected cells were dragged to another place, or copied there; the clipboard has no part in it.</summary>
     public async Task MoveCellsAsync(Area from, Area to, bool copy)
     {
-        if (from == to || !IsWorksheet || !FinishTyping())
+        if (from == to || !IsWorksheet || IsOnlyForOne() || !FinishTyping())
         {
             return;
         }
@@ -689,7 +768,7 @@ public sealed partial class WorkbookViewModel
             return;
         }
         _painting = null;
-        Do(() => Editor.Paste(clip, Sheet, Place.Area, PasteWhat.Formats));
+        DoEach(sheet => Editor.Paste(clip, sheet, Place.Area, PasteWhat.Formats));
         PlaceChanged?.Invoke();
         ReadLook();
     }
@@ -699,21 +778,22 @@ public sealed partial class WorkbookViewModel
     /// <summary>The selection for work on whole rows or columns.</summary>
     private Area Lines => Place.Area;
 
-    public void SetWidth((int From, int To) cols, double width) => Do(() => Editor.SetWidth(Sheet, cols.From, cols.To, width));
+    public void SetWidth((int From, int To) cols, double width) => DoEach(sheet => Editor.SetWidth(sheet, cols.From, cols.To, width));
 
-    public void SetHeight((int From, int To) rows, double height) => Do(() => Editor.SetHeight(Sheet, rows.From, rows.To, height));
+    public void SetHeight((int From, int To) rows, double height) => DoEach(sheet => Editor.SetHeight(sheet, rows.From, rows.To, height));
 
     public void AutoWidth((int From, int To) cols)
     {
-        var metrics = SheetView.Grid.Metrics;
-        Do(() =>
+        var (front, metrics, texts) = (Sheet, SheetView.Grid.Metrics, SheetView.Grid.Texts);
+        DoEach(sheet =>
         {
-            var used = Sheet.UsedArea;
-            Editor.FitWidth(Sheet, cols.From, cols.To, c => metrics.BestWidth(c, 0, used.Row2));
+            // Each as wide as what is in it there.
+            var (used, its) = (sheet.UsedArea, sheet == front ? metrics : new Grid.Metrics(sheet, 1, 1, texts));
+            Editor.FitWidth(sheet, cols.From, cols.To, c => its.BestWidth(c, 0, used.Row2));
         });
     }
 
-    public void AutoHeight((int From, int To) rows) => Do(() => Editor.SetHeight(Sheet, rows.From, Math.Min(rows.To, Math.Max(rows.From, Sheet.UsedArea.Row2)), null));
+    public void AutoHeight((int From, int To) rows) => DoEach(sheet => Editor.SetHeight(sheet, rows.From, Math.Min(rows.To, Math.Max(rows.From, sheet.UsedArea.Row2)), null));
 
     private void AutoSize(string what)
     {
@@ -727,27 +807,36 @@ public sealed partial class WorkbookViewModel
         }
     }
 
-    private void HideOrShow(string what) => Do(() =>
+    private void HideOrShow(string what)
+    {
+        if (HideOrShowLines(what) && what is "hideRows" or "hideCols")
+        {
+            // Whoever goes on typing sees where: not in what has just been hidden.
+            _view?.Grid.LeaveHidden();
+        }
+    }
+
+    private bool HideOrShowLines(string what) => DoEach(sheet =>
     {
         var a = Lines;
         switch (what)
         {
-            case "hideRows": Editor.HideRows(Sheet, a.Row1, a.Row2, true); break;
-            case "hideCols": Editor.HideCols(Sheet, a.Col1, a.Col2, true); break;
+            case "hideRows": Editor.HideRows(sheet, a.Row1, a.Row2, true); break;
+            case "hideCols": Editor.HideCols(sheet, a.Col1, a.Col2, true); break;
             // Hidden rows between two neighbours, also when only one of them is selected.
-            case "showRows": Editor.HideRows(Sheet, Math.Max(0, a.Row1 - (a.Rows == 1 ? 1 : 0)), Math.Min(A1.MaxRows - 1, a.Row2 + (a.Rows == 1 ? 1 : 0)), false); ShowAround(rows: true, a); break;
-            case "showCols": Editor.HideCols(Sheet, Math.Max(0, a.Col1 - (a.Cols == 1 ? 1 : 0)), Math.Min(A1.MaxCols - 1, a.Col2 + (a.Cols == 1 ? 1 : 0)), false); ShowAround(rows: false, a); break;
+            case "showRows": Editor.HideRows(sheet, Math.Max(0, a.Row1 - (a.Rows == 1 ? 1 : 0)), Math.Min(A1.MaxRows - 1, a.Row2 + (a.Rows == 1 ? 1 : 0)), false); ShowAround(sheet, rows: true, a); break;
+            case "showCols": Editor.HideCols(sheet, Math.Max(0, a.Col1 - (a.Cols == 1 ? 1 : 0)), Math.Min(A1.MaxCols - 1, a.Col2 + (a.Cols == 1 ? 1 : 0)), false); ShowAround(sheet, rows: false, a); break;
         }
     });
 
     /// <summary>A single row was selected: the whole hidden block beside it is shown, not just its first row.</summary>
-    private void ShowAround(bool rows, Area a)
+    private void ShowAround(Sheet sheet, bool rows, Area a)
     {
         if (rows ? a.Rows > 1 : a.Cols > 1)
         {
             return;
         }
-        bool Hidden(int i) => i >= 0 && i < (rows ? A1.MaxRows : A1.MaxCols) && (rows ? Sheet.Cells.Props(i).Hidden : Sheet.ColumnAt(i)?.Hidden == true);
+        bool Hidden(int i) => i >= 0 && i < (rows ? A1.MaxRows : A1.MaxCols) && (rows ? sheet.Cells.Props(i).Hidden : sheet.ColumnAt(i)?.Hidden == true);
         foreach (var by in (int[])[-1, 1])
         {
             var first = (rows ? a.Row1 : a.Col1) + (2 * by);
@@ -763,11 +852,11 @@ public sealed partial class WorkbookViewModel
             var (from, to) = by > 0 ? (first, last - 1) : (last + 1, first);
             if (rows)
             {
-                Editor.HideRows(Sheet, from, to, false);
+                Editor.HideRows(sheet, from, to, false);
             }
             else
             {
-                Editor.HideCols(Sheet, from, to, false);
+                Editor.HideCols(sheet, from, to, false);
             }
         }
     }
@@ -776,14 +865,20 @@ public sealed partial class WorkbookViewModel
 
     public void FillTo(Area target, bool copyOnly)
     {
-        if (Do(() => Editor.Fill(Sheet, Place.Area, target, copyOnly), cells: target.Count))
-        {
-            Place.Select(target);
-        }
+        var source = Place.Area;
+        ReplaceOnEach(Beyond(target, source), sheet => Editor.Fill(sheet, source, target, copyOnly), () => Place.Select(target), target.Count);
     }
 
-    private void FillInside(bool down) => Do(() =>
+    /// <summary>The cells of an area that are not in a part of it.</summary>
+    private static IReadOnlyList<Area> Beyond(Area all, Area part) =>
+        [.. new[] { all with { Row2 = part.Row1 - 1 }, all with { Row1 = part.Row2 + 1 }, all with { Row1 = Math.Max(all.Row1, part.Row1), Row2 = Math.Min(all.Row2, part.Row2), Col2 = part.Col1 - 1 }, all with { Row1 = Math.Max(all.Row1, part.Row1), Row2 = Math.Min(all.Row2, part.Row2), Col1 = part.Col2 + 1 } }.Where(a => a.Row1 <= a.Row2 && a.Col1 <= a.Col2)];
+
+    private void FillInside(bool down)
     {
+        if (IsOutOfSight(all: true))
+        {
+            return;
+        }
         var a = Place.Area;
         if (down ? a.Rows == 1 : a.Cols == 1)
         {
@@ -800,8 +895,9 @@ public sealed partial class WorkbookViewModel
             }
             a = down ? a with { Row1 = above } : a with { Col1 = a.Col1 - 1 };
         }
-        Editor.Fill(Sheet, down ? a with { Row2 = a.Row1 } : a with { Col2 = a.Col1 }, a, copyOnly: true);
-    });
+        var source = down ? a with { Row2 = a.Row1 } : a with { Col2 = a.Col1 };
+        ReplaceOnEach(Beyond(a, source), sheet => Editor.Fill(sheet, source, a, copyOnly: true));
+    }
 
     /// <summary>What the first rows (or columns) of the selection have goes on in the others: 1, 2 is followed by 3. As with the handle at the corner of the selection.</summary>
     private void GoOn(bool down, FillHow how)
@@ -819,7 +915,8 @@ public sealed partial class WorkbookViewModel
             Shell.ShowToast(Loc.Get(down ? "GoOn_DownHow" : "GoOn_RightHow"));
             return;
         }
-        Do(() => Editor.Fill(Sheet, down ? a with { Row2 = a.Row1 + filled - 1 } : a with { Col2 = a.Col1 + filled - 1 }, a, how));
+        var source = down ? a with { Row2 = a.Row1 + filled - 1 } : a with { Col2 = a.Col1 + filled - 1 };
+        ReplaceOnEach(Beyond(a, source), sheet => Editor.Fill(sheet, source, a, how));
     }
 
     private void Sum(string function)
@@ -838,8 +935,13 @@ public sealed partial class WorkbookViewModel
             typing.Begin(Editor.SumFormula(Sheet, Place.Active.Row, Place.Active.Col, function) ?? $"={shown}(", enterMode: true);
             return;
         }
+        if (IsOutOfSight(all: true))
+        {
+            return;
+        }
         a = a.IsWholeCols || a.IsWholeRows ? a.Intersect(Sheet.UsedArea) ?? a with { Row2 = a.Row1, Col2 = a.Col1 } : a;
-        bool Empty(Area x) => !Book.Calculator.ValuesIn(Sheet, x).Any();
+        var asked = Sheet;
+        bool Empty(Area x) => !Book.Calculator.ValuesIn(asked, x).Any();
         // Under the numbers, or beside them when a single row is selected.
         var sideways = a.Rows == 1;
         var inside = sideways ? a with { Col1 = a.Col2 } : a with { Row1 = a.Row2 };
@@ -857,7 +959,8 @@ public sealed partial class WorkbookViewModel
                 return;
             }
         }
-        Do(() =>
+        var front = Sheet;
+        ReplaceOnEach([results], sheet =>
         {
             Book.History.Run("undo.type", () =>
             {
@@ -866,12 +969,15 @@ public sealed partial class WorkbookViewModel
                     var from = sideways ? numbers : numbers with { Col1 = numbers.Col1 + i, Col2 = numbers.Col1 + i };
                     if (!Empty(from))
                     {
-                        Editor.SetInput(Sheet, results.Row1, results.Col1 + i, $"={shown}({A1.Range(from)})", accept: true);
+                        Editor.SetInput(sheet, results.Row1, results.Col1 + i, $"={shown}({A1.Range(from)})", accept: true);
                     }
                 }
-            }, new Editor.Place(Sheet, results));
-            OnScreen(() => Place.Select(results));
-        });
+            }, new Editor.Place(sheet, results));
+            if (sheet == front)
+            {
+                OnScreen(() => Place.Select(results));
+            }
+        }, loses: Loses.Contents | Loses.IntoMerges);
     }
 
     // ---- Order and filter ----
@@ -879,7 +985,7 @@ public sealed partial class WorkbookViewModel
     /// <summary>The list around the active cell; when some of its columns are selected, asks which is meant.</summary>
     private async Task SortAsync(bool down)
     {
-        if (!FinishTyping())
+        if (!FinishTyping() || IsOnlyForOne())
         {
             return;
         }
@@ -969,10 +1075,12 @@ public sealed partial class WorkbookViewModel
             Shell.ShowToast(Loc.Get("Freeze_TooMany"));
             return;
         }
-        Editor.Freeze(Sheet, rows, cols);
+        Editor.OnEach(Sheet, Place.Area, sheet => Editor.Freeze(sheet, rows, cols));
+        Place.Follow(Sheet.Cut);
         Place.Top = Math.Max(rows, what is "none" ? 0 : Place.Top);
         Place.Left = Math.Max(cols, what is "none" ? 0 : Place.Left);
         ReadLook();
+        TellView();
         ContentChanged?.Invoke();
     }
 

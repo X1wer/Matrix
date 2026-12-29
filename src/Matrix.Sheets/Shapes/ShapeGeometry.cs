@@ -21,7 +21,11 @@ public enum WayShade { Usual, None, Darken, Darker, Lighter, Lighten }
 public sealed record ShapeWay(IReadOnlyList<PenStroke> Strokes, WayShade Shade, bool HasLine);
 
 /// <summary>What a shape looks like in a box of a certain size, and where its words stand.</summary>
-public sealed record ShapeForm(IReadOnlyList<ShapeWay> Ways, double TextLeft, double TextTop, double TextRight, double TextBottom);
+public sealed record ShapeForm(IReadOnlyList<ShapeWay> Ways, double TextLeft, double TextTop, double TextRight, double TextBottom)
+{
+    /// <summary>The places lines are tied to, where they come out while the outline is worked out; otherwise null (<see cref="ShapeGeometry.SitesOf"/>).</summary>
+    internal IReadOnlyList<Spot>? Sites { get; init; }
+}
 
 /// <summary>
 /// Works out the outlines of shapes: the ready-made ones by the table <see cref="ShapePresets"/>, those drawn by hand by the formulas in the file.
@@ -127,7 +131,10 @@ public static class ShapeGeometry
 
         public (string Other, string How)? Like { get; set; }
 
-        /// <summary>"star" or "regular" and what follows it.</summary>
+        /// <summary>The places where lines are tied to it, as the table has them; null for the four middles of the sides.</summary>
+        public string[]? Sites { get; set; }
+
+        /// <summary>"star", "regular", "gear" or "round" and what follows it.</summary>
         public (string Kind, Worth[] Values)? Points { get; set; }
     }
 
@@ -180,7 +187,11 @@ public static class ShapeGeometry
                 var words = line.Split(' ');
                 now!.Like = (words[1], words.Length > 2 ? words[2] : "");
             }
-            else if (line.StartsWith("star:", StringComparison.Ordinal) || line.StartsWith("regular:", StringComparison.Ordinal))
+            else if (line.StartsWith("sites:", StringComparison.Ordinal))
+            {
+                now!.Sites = [.. After(6).Split(' ', StringSplitOptions.RemoveEmptyEntries)];
+            }
+            else if (line[..Math.Max(0, line.IndexOf(':'))] is "star" or "regular" or "gear" or "round")
             {
                 var colon = line.IndexOf(':');
                 now!.Points = (line[..colon], [.. After(colon + 1).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Read)]);
@@ -192,6 +203,13 @@ public static class ShapeGeometry
             }
         }
         return all;
+    }
+
+    /// <summary>Ways of our own table language, in the measure they are written in; for icons.</summary>
+    internal static IReadOnlyList<ShapeWay> WaysOf(IEnumerable<string> ways)
+    {
+        var n = new Numbers(100, 100);
+        return [.. ways.Select(w => ReadWay([], w)).Select(way => new ShapeWay(Walk(way.Steps.Select(s => (s.Kind, s.Values.Select(v => v(n)).ToArray())), 1, 1), way.Shade, way.HasLine))];
     }
 
     private static Way ReadWay(string[] flags, string text)
@@ -348,13 +366,74 @@ public static class ShapeGeometry
         if (p.Like is { } like)
         {
             var turned = like.How == "turn";
-            var mine = p.Handles.Select(x => (x.Name, handles.Where(g => g.Name == x.Name).Select(g => (double?)g.Value).FirstOrDefault() ?? x.Value)).ToList();
-            var other = Of(like.Other, mine, turned ? h : w, turned ? w : h)!;
-            Spot To(Spot s) => like.How switch { "x" => s with { X = w - s.X }, "y" => s with { Y = h - s.Y }, "turn" => new Spot(s.Y, s.X), _ => s };
+            var other = Of(like.Other, Own(p, handles), turned ? h : w, turned ? w : h)!;
+            Spot To(Spot s) => Back(like.How, s, w, h);
             Spot a = To(new Spot(other.TextLeft, other.TextTop)), z = To(new Spot(other.TextRight, other.TextBottom));
             return new ShapeForm([.. other.Ways.Select(way => way with { Strokes = [.. way.Strokes.Select(s => new PenStroke(s.Move, To(s.End), To(s.First), To(s.Second)))] })],
                 Math.Min(a.X, z.X), Math.Min(a.Y, z.Y), Math.Max(a.X, z.X), Math.Max(a.Y, z.Y));
         }
+        var n = Measured(p, handles, w, h);
+        if (p.Points is { } points)
+        {
+            double[] v = [.. points.Values.Select(x => x(n))];
+            return points.Kind switch { "gear" => Gear(v, n, p.Text), "round" => Round(v, n), _ => Around(points.Kind, v, n, p.Text) };
+        }
+        return new ShapeForm([.. p.Ways.Select(way => new ShapeWay(Walk(way.Steps.Select(s => (s.Kind, s.Values.Select(v => v(n)).ToArray())), way.Width > 0 ? w / way.Width : 1, way.Height > 0 ? h / way.Height : 1), way.Shade, way.HasLine))],
+            p.Text?[0](n) ?? 0, p.Text?[1](n) ?? 0, p.Text?[2](n) ?? w, p.Text?[3](n) ?? h);
+    }
+
+    /// <summary>
+    /// The places of a ready-made shape a line can be tied to, in the order files count them (asked of Excel for every kind, in three sizes). Nothing is empty for the few that have none.
+    /// </summary>
+    public static IReadOnlyList<Spot> SitesOf(string name, IReadOnlyList<(string Name, double Value)> handles, double w, double h)
+    {
+        (w, h) = (Math.Max(1e-6, Sound(w)), Math.Max(1e-6, Sound(h)));
+        if (!Presets.Value.TryGetValue(name, out var p))
+        {
+            return Middles(w, h);
+        }
+        return p.Points is { Kind: "gear" or "round" } ? Of(name, handles, w, h)!.Sites! : p.Sites is { } sites ? SitesOf(p, sites, handles, w, h) : Middles(w, h);
+    }
+
+    /// <summary>The middles of the four sides, as nearly every shape has them: above, on the left, below, on the right.</summary>
+    internal static IReadOnlyList<Spot> Middles(double w, double h) => [new(w / 2, 0), new(0, h / 2), new(w / 2, h), new(w, h / 2)];
+
+    private static IReadOnlyList<Spot> SitesOf(Preset p, string[] sites, IReadOnlyList<(string Name, double Value)> handles, double w, double h)
+    {
+        if (sites is ["none"])
+        {
+            return [];
+        }
+        if (p.Like is { } like)
+        {
+            var turned = like.How == "turn";
+            return [.. SitesOf(Presets.Value[like.Other], sites, Own(p, handles), turned ? h : w, turned ? w : h).Select(s => Back(like.How, s, w, h))];
+        }
+        var n = Measured(p, handles, w, h);
+        var found = new List<Spot>();
+        for (var i = 0; i < sites.Length; i++)
+        {
+            if (sites[i][0] == '@')
+            {
+                double[] v = [.. p.Points!.Value.Values.Select(x => x(n))];
+                var angle = 2 * Math.PI * int.Parse(sites[i].AsSpan(1), CultureInfo.InvariantCulture) / v[0];
+                var down = h / 2 * v[^1] / 100_000;
+                found.Add(new Spot((w / 2) + (w / 2 * v[^2] / 100_000 * Math.Sin(angle)), down - (down * Math.Cos(angle))));
+                continue;
+            }
+            found.Add(new Spot(Sound(Read(sites[i])(n)), Sound(Read(sites[++i])(n))));
+        }
+        return found;
+    }
+
+    /// <summary>The handles another shape is drawn with for this one.</summary>
+    private static List<(string, double)> Own(Preset p, IReadOnlyList<(string Name, double Value)> handles) => p.Handles.Select(x => (x.Name, handles.Where(g => g.Name == x.Name).Select(g => (double?)g.Value).FirstOrDefault() ?? x.Value)).ToList();
+
+    /// <summary>From the other shape, which this one is the mirror picture of, to this one.</summary>
+    private static Spot Back(string how, Spot s, double w, double h) => how switch { "x" => s with { X = w - s.X }, "y" => s with { Y = h - s.Y }, "turn" => new Spot(s.Y, s.X), _ => s };
+
+    private static Numbers Measured(Preset p, IReadOnlyList<(string Name, double Value)> handles, double w, double h)
+    {
         var n = new Numbers(w, h);
         foreach (var (handle, value) in p.Handles)
         {
@@ -369,12 +448,7 @@ public static class ShapeGeometry
         {
             n.Set(guide, value(n));
         }
-        if (p.Points is { } points)
-        {
-            return Around(points.Kind, [.. points.Values.Select(v => v(n))], n, p.Text);
-        }
-        return new ShapeForm([.. p.Ways.Select(way => new ShapeWay(Walk(way.Steps.Select(s => (s.Kind, s.Values.Select(v => v(n)).ToArray())), way.Width > 0 ? w / way.Width : 1, way.Height > 0 ? h / way.Height : 1), way.Shade, way.HasLine))],
-            p.Text?[0](n) ?? 0, p.Text?[1](n) ?? 0, p.Text?[2](n) ?? w, p.Text?[3](n) ?? h);
+        return n;
     }
 
     /// <summary>Points around the middle, those of a star far away and near in turn.</summary>
@@ -395,6 +469,116 @@ public static class ShapeGeometry
         double ix = across * inner * Math.Sqrt(0.5), iy = down * inner * Math.Sqrt(0.5);
         var ways = new[] { new ShapeWay(strokes, WayShade.Usual, true) };
         return text is not null ? new ShapeForm(ways, text[0](n), text[1](n), text[2](n), text[3](n)) : new ShapeForm(ways, x - ix, y - iy, x + ix, y + iy);
+    }
+
+    /// <summary>A place on an oval around the middle, by the angle one sees it at.</summary>
+    private static Spot OnOval(Numbers n, double rx, double ry, double angle)
+    {
+        var own = Math.Atan2(rx * Math.Sin(Rad(angle)), ry * Math.Cos(Rad(angle)));
+        return new Spot((n.W / 2) + (rx * Math.Cos(own)), (n.H / 2) + (ry * Math.Sin(own)));
+    }
+
+    /// <summary>A wheel with teeth, each a little narrower at its top.</summary>
+    private static ShapeForm Gear(double[] v, Numbers n, Worth[]? text)
+    {
+        var count = (int)v[0];
+        double ss = Math.Min(n.W, n.H), high = ss * v[2] / 100_000, slant = ss * v[3] / 100_000, rx = (n.W / 2) - high, ry = (n.H / 2) - high;
+        var half = Math.Atan2((high / 2) + (slant / 2), Math.Max(1e-6, Math.Min(rx, ry))) * (Turn / 2) / Math.PI;
+        Spot On(double angle) => new((n.W / 2) + (rx * Math.Cos(Rad(angle))), (n.H / 2) + (ry * Math.Sin(Rad(angle))));
+        var steps = new List<(char, double[])>();
+        var tops = new List<Spot>();
+        for (var i = 0; i < count; i++)
+        {
+            var at = v[1] + (Turn * i / count);
+            Spot a = On(at - half), d = On(at + half);
+            double dx = a.X - d.X, dy = a.Y - d.Y, l = Math.Max(1e-9, Math.Sqrt((dx * dx) + (dy * dy)));
+            (dx, dy) = (dx / l, dy / l);
+            Spot b = new(a.X - (dx * slant) - (dy * high), a.Y - (dy * slant) + (dx * high)), c = new(d.X + (dx * slant) - (dy * high), d.Y + (dy * slant) + (dx * high));
+            tops.Add(new Spot((b.X + c.X) / 2, (b.Y + c.Y) / 2));
+            double Seen(Spot s) => Math.Atan2(s.Y - (n.H / 2), s.X - (n.W / 2)) * (Turn / 2) / Math.PI;
+            steps.Add((i == 0 ? 'M' : 'L', [a.X, a.Y]));
+            steps.Add(('L', [b.X, b.Y]));
+            steps.Add(('L', [c.X, c.Y]));
+            steps.Add(('L', [d.X, d.Y]));
+            var sweep = Seen(On(at + (Turn / count) - half)) - Seen(d);
+            steps.Add(('A', [rx, ry, Seen(d), sweep < 0 ? sweep + Turn : sweep]));
+        }
+        steps.Add(('Z', []));
+        return new ShapeForm([new ShapeWay(Walk(steps, 1, 1), WayShade.Usual, true)], text?[0](n) ?? 0, text?[1](n) ?? 0, text?[2](n) ?? n.W, text?[3](n) ?? n.H) { Sites = tops };
+    }
+
+    /// <summary>An arrow that bends around the middle: to the right (1), to the left (-1), or with a head at both ends (2).</summary>
+    private static ShapeForm Round(double[] v, Numbers n)
+    {
+        double ss = Math.Min(n.W, n.H), a5 = Math.Clamp(v[5], 0, 25_000), thick = ss * Math.Clamp(v[1], 0, a5 * 2) / 100_000, head = ss * a5 / 100_000;
+        double end = Math.Clamp(v[3], 1, Turn - 1), start = Math.Clamp(v[4], 0, Turn - 1), way = v[0] < 0 ? -1 : 1;
+        double rw1 = (n.W / 2) + (thick / 2) - head, rh1 = (n.H / 2) + (thick / 2) - head, rw2 = rw1 - thick, rh2 = rh1 - thick, rw3 = rw2 + (thick / 2), rh3 = rh2 + (thick / 2);
+        var (hc, vc) = (n.W / 2, n.H / 2);
+
+        // A head is no longer than to where it would touch the inner edge again.
+        double Longest()
+        {
+            var at = OnOval(n, rw3, rh3, end);
+            double x = at.X - hc, y = at.Y - vc, r = Math.Pow(Math.Min(rw2, rh2), 2), a = (x * x) - r, b = (y * y) - r;
+            var angle = Math.Atan2((1 + Math.Sqrt(Math.Max(0, 1 - (a * b / (x * x) / (y * y))))) / (a / x / y), 1) * (Turn / 2) / Math.PI;
+            angle = (angle > 0 ? angle : angle + Turn) - end;
+            angle = angle > 0 ? angle : angle + Turn;
+            return Math.Abs(angle > Turn / 2 ? angle - Turn : angle) is var most && double.IsFinite(most) ? most : 0;
+        }
+
+        var length = Math.Clamp(Math.Abs(v[2]), 0, Longest());
+        double Seen(Spot s) => Math.Atan2(s.Y - vc, s.X - hc) * (Turn / 2) / Math.PI;
+
+        // Where the line across the foot of a head crosses an oval, on the side of a point.
+        Spot Cross(Spot from, Spot to, double rx, double ry, Spot near)
+        {
+            double x0 = (from.X - hc) / Math.Max(1e-6, rx), y0 = (from.Y - vc) / Math.Max(1e-6, ry), dx = ((to.X - hc) / Math.Max(1e-6, rx)) - x0, dy = ((to.Y - vc) / Math.Max(1e-6, ry)) - y0;
+            double a = (dx * dx) + (dy * dy), b = (x0 * dx) + (y0 * dy), c = (x0 * x0) + (y0 * y0) - 1, root = Math.Sqrt(Math.Max(0, (b * b) - (a * c)));
+            Spot At(double t) => new(hc + ((x0 + (t * dx)) * rx), vc + ((y0 + (t * dy)) * ry));
+            double Far(Spot s) => Math.Pow(s.X - near.X, 2) + Math.Pow(s.Y - near.Y, 2);
+            Spot p = At((-b + root) / Math.Max(1e-12, a)), q = At((-b - root) / Math.Max(1e-12, a));
+            return Far(p) <= Far(q) ? p : q;
+        }
+
+        (Spot Outer, Spot OuterFoot, Spot Tip, Spot InnerFoot, Spot Inner) Head(double angle, double turn)
+        {
+            var (at, middle) = (angle + (turn * length), OnOval(n, rw3, rh3, angle));
+            double x = head * Math.Cos(Rad(at)), y = head * Math.Sin(Rad(at));
+            Spot g = new(middle.X + x, middle.Y + y), b = new(middle.X - x, middle.Y - y);
+            return (Cross(b, g, rw1, rh1, g), g, OnOval(n, rw3, rh3, at), b, Cross(b, g, rw2, rh2, b));
+        }
+
+        var last = Head(end, way);
+        var first = v[0] == 2 ? Head(start, -1) : (Outer: OnOval(n, rw1, rh1, start), OuterFoot: default, Tip: default, InnerFoot: default, Inner: OnOval(n, rw2, rh2, start));
+        double Sweep(Spot from, Spot to)
+        {
+            var d = Seen(to) - Seen(from);
+            return way > 0 ? d < 0 ? d + Turn : d : d > 0 ? d - Turn : d;
+        }
+        var steps = new List<(char, double[])>();
+        void Line(Spot s) => steps.Add((steps.Count == 0 ? 'M' : 'L', [s.X, s.Y]));
+        if (v[0] == 2)
+        {
+            Line(first.Tip);
+            Line(first.OuterFoot);
+        }
+        Line(first.Outer);
+        steps.Add(('A', [rw1, rh1, Seen(first.Outer), Sweep(first.Outer, last.Outer)]));
+        Line(last.OuterFoot);
+        Line(last.Tip);
+        Line(last.InnerFoot);
+        Line(last.Inner);
+        steps.Add(('A', [rw2, rh2, Seen(last.Inner), -Sweep(first.Inner, last.Inner)]));
+        if (v[0] == 2)
+        {
+            Line(first.InnerFoot);
+        }
+        steps.Add(('Z', []));
+        double ix = rw1 * Math.Sqrt(0.5), iy = rh1 * Math.Sqrt(0.5);
+        return new ShapeForm([new ShapeWay(Walk(steps, 1, 1), WayShade.Usual, true)], hc - ix, vc - iy, hc + ix, vc + iy)
+        {
+            Sites = v[0] == 2 ? [first.Tip, first.OuterFoot, last.OuterFoot, last.Tip, last.InnerFoot, first.InnerFoot] : [OnOval(n, rw3, rh3, start), last.OuterFoot, last.Tip, last.InnerFoot],
+        };
     }
 
     /// <summary>Follows the steps of a way. Arcs and simple curves become curves with two points, the only kind that can be stretched, turned and put into any file.</summary>
@@ -477,17 +661,7 @@ public static class ShapeGeometry
     public static ShapeForm OfCustom(XElement e, double w, double h)
     {
         (w, h) = (Math.Max(1e-6, Sound(w)), Math.Max(1e-6, Sound(h)));
-        var n = new Numbers(w, h);
-        foreach (var list in new[] { "avLst", "gdLst" })
-        {
-            foreach (var g in Child(e, list)?.Elements().Take(MostGuides) ?? [])
-            {
-                if ((string?)g.Attribute("name") is { Length: > 0 } name)
-                {
-                    n.Set(name, Guide((string?)g.Attribute("fmla") ?? "", n));
-                }
-            }
-        }
+        var n = OwnGuides(e, w, h);
         double Value(XElement? x, string name) => Of((string?)x?.Attribute(name), n);
         var ways = new List<ShapeWay>();
         var left = MostStrokes;
@@ -517,6 +691,65 @@ public static class ShapeGeometry
         }
         var text = Child(e, "rect");
         return text is null ? new ShapeForm(ways, 0, 0, w, h) : new ShapeForm(ways, Value(text, "l"), Value(text, "t"), Value(text, "r"), Value(text, "b"));
+    }
+
+    /// <summary>
+    /// A way that does not say how large the paper is it was drawn on counts in the measure of the shape itself: the lines of an organization chart Excel lays out are such. It is told here, so that
+    /// it can be drawn in any size. Ways that are worked out from the width and the height are left as they are.
+    /// </summary>
+    internal static XElement Measured(XElement e, double width, double height)
+    {
+        static bool IsPlain(XElement way) => way.Descendants().Take(MostStrokes).SelectMany(x => x.Attributes()).All(a => a.Name.LocalName is not ("x" or "y" or "wR" or "hR" or "stAng" or "swAng") || double.TryParse(a.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out _));
+        bool Is(XElement way, string name, double size) => size > 0 && way.Attribute(name) is null or { Value: "0" };
+        if (Child(e, "pathLst") is not { } all || !all.Elements().Any(p => (Is(p, "w", width) || Is(p, "h", height)) && p.HasElements && IsPlain(p)))
+        {
+            return e;
+        }
+        var told = new XElement(e);
+        foreach (var way in Child(told, "pathLst")!.Elements().Where(IsPlain))
+        {
+            foreach (var (name, size) in new[] { ("w", width), ("h", height) })
+            {
+                if (Is(way, name, size))
+                {
+                    way.SetAttributeValue(name, size.ToString("R", CultureInfo.InvariantCulture));
+                }
+            }
+        }
+        return told;
+    }
+
+    /// <summary>The places a shape described by formulas has for lines; the middles of the sides when it says nothing about them.</summary>
+    public static IReadOnlyList<Spot> SitesOfCustom(XElement e, double w, double h)
+    {
+        (w, h) = (Math.Max(1e-6, Sound(w)), Math.Max(1e-6, Sound(h)));
+        var sites = Child(e, "cxnLst")?.Elements().Where(x => x.Name.LocalName == "cxn").Take(MostSites).ToList();
+        if (sites is not { Count: > 0 })
+        {
+            return Middles(w, h);
+        }
+        var n = OwnGuides(e, w, h);
+        // They are counted in the measure of the box, not in that of a way.
+        return [.. sites.Select(x => Child(x, "pos") is var at ? new Spot(Of((string?)at?.Attribute("x"), n), Of((string?)at?.Attribute("y"), n)) : default)];
+    }
+
+    /// <summary>More places than this no shape needs.</summary>
+    private const int MostSites = 1000;
+
+    private static Numbers OwnGuides(XElement e, double w, double h)
+    {
+        var n = new Numbers(w, h);
+        foreach (var list in new[] { "avLst", "gdLst" })
+        {
+            foreach (var g in Child(e, list)?.Elements().Take(MostGuides) ?? [])
+            {
+                if ((string?)g.Attribute("name") is { Length: > 0 } name)
+                {
+                    n.Set(name, Guide((string?)g.Attribute("fmla") ?? "", n));
+                }
+            }
+        }
+        return n;
     }
 
     private static XElement? Child(XElement e, string name) => e.Elements().FirstOrDefault(x => x.Name.LocalName == name);

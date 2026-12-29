@@ -75,7 +75,7 @@ public sealed class StyleRow(StylesPanel panel, StyleGroup group, IReadOnlyList<
         {
             if (value is not null && value != chosen)
             {
-                panel.Choose(value);
+                panel.Pick(value);
             }
         }
     }
@@ -87,8 +87,10 @@ public sealed class StyleRow(StylesPanel panel, StyleGroup group, IReadOnlyList<
 /// </summary>
 public sealed class StylesPanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     /// <summary>The last try: its step, and which cells it was for. Only the next try on the same cells takes its place.</summary>
-    private (long Position, Sheet Sheet, IReadOnlyList<Area> Areas)? _tried;
+    private (long Position, Sheet Sheet, IReadOnlyList<Sheet> Together, IReadOnlyList<Area> Areas)? _tried;
     private bool _busy;
     private IReadOnlyList<NamedStyle>? _known;
     private NamedStyle? _now;
@@ -131,6 +133,28 @@ public sealed class StylesPanel : PanelViewModel
 
     public string NowText => Loc.F("Styles_Now", _now?.Name ?? Loc.Get("Styles_Plain"));
 
+    private bool _isPicking;
+
+    /// <summary>
+    /// Chosen in one of the lists: the cells get it at once, but the list is still at its selection, and must not be made anew before that is over (WPF would go on with one that has nothing in it).
+    /// </summary>
+    internal void Pick(StyleTile tile)
+    {
+        _isPicking = true;
+        try
+        {
+            Choose(tile);
+        }
+        finally
+        {
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+            {
+                _isPicking = false;
+                Read();
+            });
+        }
+    }
+
     internal void Choose(StyleTile tile)
     {
         var history = Book.Book.History;
@@ -139,16 +163,16 @@ public sealed class StylesPanel : PanelViewModel
             return;
         }
         IReadOnlyList<Area> areas = [.. Book.Place.Areas];
-        if (_tried is { } last && last.Position == history.Position && last.Sheet == Book.Sheet && last.Areas.SequenceEqual(areas) && history.UndoName == "undo.cellStyle")
+        if (_tried is { } last && last.Position == history.Position && last.Sheet == Book.Sheet && last.Together.SequenceEqual(Editor.Together) && last.Areas.SequenceEqual(areas) && history.UndoName is "undo.cellStyle" or "undo.together")
         {
             _busy = true;
             history.Undo();
             _busy = false;
         }
         _tried = null;
-        if (Book.Do(() => Editor.ApplyStyle(Book.Sheet, areas, tile.Style.BuiltIn is { } id ? Editor.CellStyles.First(s => s.BuiltIn == id) : tile.Style)))
+        if (Book.DoEach(sheet => Editor.ApplyStyle(sheet, areas, tile.Style.BuiltIn is { } id ? Editor.CellStyles.First(s => s.BuiltIn == id) : tile.Style)))
         {
-            _tried = (history.Position, Book.Sheet, areas);
+            _tried = (history.Position, Book.Sheet, [.. Editor.Together], areas);
         }
         Read();
     }
@@ -185,7 +209,7 @@ public sealed class StylesPanel : PanelViewModel
 
     private void Read()
     {
-        if (_busy)
+        if (_busy || _isPicking)
         {
             return;
         }

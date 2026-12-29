@@ -25,7 +25,13 @@ public readonly record struct Frame(double X, double Y, double W, double H)
 }
 
 /// <summary>What a shape is for: whoever draws it chooses colours by this that can be seen on the paper.</summary>
-public enum ShapeRole { Paper, Grid, Axis, Mark, Text }
+public enum ShapeRole
+{
+    Paper, Grid, Axis, Mark, Text,
+
+    /// <summary>A line in the colour of the ground, under one that has to be seen on any mark.</summary>
+    Ground,
+}
 
 /// <summary>How a text is written; the size is in units, already enlarged.</summary>
 public readonly record struct TextLook(double Size, bool Bold = false, bool Italic = false, string? Name = null);
@@ -50,11 +56,17 @@ public abstract record ChartShape(ShapeRole Role)
 
     /// <summary>An outline in the colour of the paper keeps neighbours apart.</summary>
     public bool Apart { get; init; }
+
+    /// <summary>The colour of the mark a line lies on: then the line is black or white, whichever is seen better there.</summary>
+    public ChartColor Over { get; init; } = ChartColor.None;
 }
 
 public sealed record BoxShape(ShapeRole Role, Frame Box) : ChartShape(Role);
 
 public sealed record LineShape(ShapeRole Role, IReadOnlyList<Spot> Points) : ChartShape(Role);
+
+/// <summary>Many small areas of one colour that lie beside each other.</summary>
+public sealed record PatchShape(ShapeRole Role, IReadOnlyList<IReadOnlyList<Spot>> Pieces) : ChartShape(Role);
 
 public sealed record AreaShape(ShapeRole Role, IReadOnlyList<Spot> Points) : ChartShape(Role);
 
@@ -136,6 +148,9 @@ public sealed record ChartPicture(double Width, double Height, IReadOnlyList<Cha
 
     /// <summary>There is not a single value to be drawn.</summary>
     public bool IsEmpty { get; init; }
+
+    /// <summary>The table of the values is left out: in this size it could not be read.</summary>
+    public bool HasNoRoomForTable { get; init; }
 
     /// <summary>What is at a place: the bar or slice under it, or the nearest point.</summary>
     public ChartHit? HitAt(double x, double y, double reach)

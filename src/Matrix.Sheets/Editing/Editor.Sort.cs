@@ -288,7 +288,7 @@ public sealed partial class Editor
         {
             return n;
         }
-        var own = a.Sheet is null || Book.FindSheet(a.Sheet.Name) == sheet;
+        var own = a.Sheet is null || a.Sheet.Book is null && Book.FindSheet(a.Sheet.Name) == sheet;
         return own && (across ? area.Col1 == line && area.Col2 == line : area.Row1 == line && area.Row2 == line) ? n : AreaNode.From(a.Sheet, area, a.Shape, (a.Row1.Abs, a.Col1.Abs, a.Row2.Abs, a.Col2.Abs), to.Row, to.Col);
     });
 }

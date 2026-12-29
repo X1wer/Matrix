@@ -51,7 +51,7 @@ public sealed class FormulaSteps
         var f = FormulaTrace.OwnerOf(sheet, row, col) is { Tree: not null } known ? known : throw new ArgumentException("no formula", nameof(row));
         (_book, _sheet, _row, _col, _tree) = (book, sheet, f.Row, f.Col, f.Tree!);
         _array = f.Kind != FormulaKind.Normal;
-        _syntax = FormulaSyntax.For(book.Culture.TwoLetterISOLanguageName);
+        _syntax = book.Syntax;
         Formula = Printer.Print(_tree, _syntax, _row, _col);
     }
 
@@ -225,7 +225,7 @@ public sealed class FormulaSteps
                 // Only the brackets are left.
                 return (Of(e, e.Run(p.Arg, part.Array), part), StepNote.None);
             }
-            if (part.Node is CallNode { Name: "IF" or "IFERROR" or "IFNA" or "CHOOSE" } c && c.Args.Count >= c.Function!.Min && !HasOwnNames(c) && e.Run(c.Args[0], part.Array) is var first && (first.IsSingle || first.Ref is { IsSingle: true } || !part.Array && first.Array is null))
+            if (part.Node is CallNode { Name: "IF" or "IFERROR" or "IFNA" or "CHOOSE" } c && c.Args.Count >= c.Function!.Min && !HasOwnNames(c) && e.Run(c.Args[0], part.Array) is var first && !first.IsListed && (first.IsSingle || first.Ref is { IsSingle: true } || !part.Array && first.Array is null))
             {
                 var one = e.One(first);
                 switch (c.Name)
@@ -235,7 +235,7 @@ public sealed class FormulaSteps
                         return (branch is MissingNode ? new NumberNode(0) : branch, test.Bool ? StepNote.BranchTrue : StepNote.BranchFalse);
                     case "IFERROR" or "IFNA":
                         var wrong = one.IsError && (c.Name == "IFERROR" || one.Error == ErrorCode.NA);
-                        return (wrong ? c.Args[1] is MissingNode ? new NumberNode(0) : c.Args[1] : new KnownNode(one.IsEmpty ? 0.0 : one), wrong ? StepNote.InsteadOfError : StepNote.NoError);
+                        return (wrong ? c.Args[1] is MissingNode ? new NumberNode(0) : c.Args[1] : new KnownNode(one), wrong ? StepNote.InsteadOfError : StepNote.NoError);
                     case "CHOOSE" when e.ToNumber(one) is { IsNumber: true, Number: >= 1 } n && n.Number < c.Args.Count:
                         var chosen = c.Args[(int)n.Number];
                         return (chosen is MissingNode ? new NumberNode(0) : chosen, StepNote.None);
@@ -259,6 +259,11 @@ public sealed class FormulaSteps
         if (part.Stay == Cells.All || v.IsSingle || v.Lambda is not null)
         {
             return new KnownNode(v);
+        }
+        if (v.Ref is { IsSingle: true })
+        {
+            // One cell is a value, not a list of one.
+            return new KnownNode(e.One(v));
         }
         // Where one value is wanted a range means the cell in the formula's own row or column.
         return new KnownNode(part.Array || v.Array is not null ? v.Ref is { IsSimple: false } ? v : e.ToArray(v) : e.One(v));

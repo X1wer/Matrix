@@ -52,6 +52,7 @@ public sealed partial class Editor
         var vertical = down || up;
         var area = down ? target with { Row1 = source.Row2 + 1 } : up ? target with { Row2 = source.Row1 - 1 } : right ? target with { Col1 = source.Col2 + 1 } : target with { Col2 = source.Col1 - 1 };
         CheckCells(sheet, area, how != FillHow.Formats);
+        CheckMerges(sheet, area);
         if (area.Count > 3_000_000)
         {
             throw new EditRefusedException("refused.tooMany");
@@ -59,6 +60,7 @@ public sealed partial class Editor
         var backwards = up || !vertical && !right;
         Do("undo.fill", sheet, target, () =>
         {
+            Tell(sheet, [area]);
             if (how != FillHow.Formats)
             {
                 GrowFor(sheet, area);
@@ -66,6 +68,8 @@ public sealed partial class Editor
             var locks = LocksOf(sheet, [area]);
             // What a filter hides keeps what it has; the series goes on with the next row that is to be seen.
             var shown = overHidden ? [area] : WithoutFiltered(sheet, [area]);
+            // Merged cells that are filled with copies of merged cells are parted first.
+            var staysMerged = !sheet.Merges.Any(source.Contains);
             var skipped = shown.Count == 1 && shown[0] == area ? null : Enumerable.Range(area.Row1, area.Rows).Except(shown.SelectMany(a => Enumerable.Range(a.Row1, a.Rows))).ToHashSet();
             for (var line = vertical ? source.Col1 : source.Row1; line <= (vertical ? source.Col2 : source.Row2); line++)
             {
@@ -86,6 +90,10 @@ public sealed partial class Editor
                     if (vertical && skipped?.Contains(row) == true)
                     {
                         left++;
+                        continue;
+                    }
+                    if (staysMerged && IsCovered(sheet, row, col))
+                    {
                         continue;
                     }
                     var index = backwards ? place + left : place - left;
@@ -148,7 +156,7 @@ public sealed partial class Editor
         cell is null ? style == 0 ? null : new Cell(CellValue.Empty, null, style)
             : cell.Formula is not { } f ? new Cell(cell.Constant, null, style, cell.Extra)
             : f.Tree is null || f.Kind == FormulaKind.DataTable || f.Kind == FormulaKind.Array && f.ArrayArea is { IsSingle: false } ? new Cell(f.Result, null, style)
-            : new Cell(CellValue.Empty, f.With(f.Tree, f.Kind == FormulaKind.Array ? null : f.ArrayArea, false), style);
+            : new Cell(CellValue.Empty, f.Copy(f.Tree, f.Kind == FormulaKind.Array ? null : f.ArrayArea), style);
 
     // ---- Quick sums ----
 

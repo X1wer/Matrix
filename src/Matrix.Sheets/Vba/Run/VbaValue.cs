@@ -67,6 +67,9 @@ internal abstract class VbaObject
 
     public virtual bool IsNothing => false;
 
+    /// <summary>The workbook it belongs to; null when it belongs to none.</summary>
+    public virtual Model.Workbook? On => null;
+
     /// <summary>"Is": sheets are the same whoever has asked for them, cells are not.</summary>
     public virtual bool IsSame(VbaObject other) => ReferenceEquals(this, other);
 

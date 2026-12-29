@@ -229,6 +229,8 @@ public sealed record SummaryLine(string Name, string Result);
 /// <summary>What is selected, added up; and how much there is in each category.</summary>
 public sealed class SummaryPanel : GroupingPanel
 {
+    public override bool WorksTogether => true;
+
     private const int MostShown = 200;
 
     private int _value = -1;
@@ -239,6 +241,7 @@ public sealed class SummaryPanel : GroupingPanel
     {
         ToSheetCommand = new RelayCommand(ToSheet, () => HasList && Lines.Count > 0);
         PivotCommand = book.PivotCommand;
+        GatherCommand = book.GatherCommand;
         Reset();
         Refresh();
     }
@@ -252,6 +255,9 @@ public sealed class SummaryPanel : GroupingPanel
 
     /// <summary>For more than one category, or for what this panel does not work out.</summary>
     public ICommand PivotCommand { get; }
+
+    /// <summary>For what stands on several sheets.</summary>
+    public ICommand GatherCommand { get; }
 
     /// <summary>Sum, average, count…, of the selected cells; of a single cell those of its column in the list.</summary>
     public IReadOnlyList<SummaryLine> Totals { get; private set; } = [];
@@ -424,7 +430,7 @@ public sealed class SubtotalPanel : GroupingPanel
         get => Kinds.FirstOrDefault(k => k.Value == _kind);
         set
         {
-            if (value is not null)
+            if (value is not null && value.Value != _kind)
             {
                 _kind = value.Value;
                 RaiseAll();
@@ -571,14 +577,20 @@ public sealed class RepeatsPanel : ListPanel
         {
             return [];
         }
-        var (rows, top) = (f.Extra, Book.Place.Top);
-        int low = 0, high = rows.Count;
-        while (low < high)
+        var rows = f.Extra;
+        int From(int top)
         {
-            var middle = (low + high) / 2;
-            (low, high) = rows[middle] < top ? (middle + 1, high) : (low, middle);
+            int low = 0, high = rows.Count;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                (low, high) = rows[middle] < top ? (middle + 1, high) : (low, middle);
+            }
+            return low;
         }
-        return rows.TakeWhile(r => r < sheet.FrozenRows).Concat(rows.Skip(low).Take(500)).SelectMany(r => f.Columns.Take(100).Select(c => (r, List.Area.Col1 + c)));
+        // What is frozen, and what is seen in every part of a window that is cut.
+        int[] tops = sheet.Cut is { Down: > 0 } ? [Book.Place.First(true, 0), Book.Place.First(true, 1)] : [Book.Place.Top];
+        return rows.Skip(From(sheet.FrozenFrom.Row)).TakeWhile(r => r < sheet.FrozenFrom.Row + sheet.FrozenRows).Concat(tops.SelectMany(t => rows.Skip(From(t)).Take(500))).Distinct().SelectMany(r => f.Columns.Take(100).Select(c => (r, List.Area.Col1 + c)));
     }
 
     private void Next()

@@ -50,7 +50,7 @@ public sealed partial class Editor
             throw new EditRefusedException("refused.goalOld");
         }
         var (on, at) = (found.On, found.Changing);
-        using var note = Note(found.Sheet, Area.Of(found.Target.Row, found.Target.Col), () => new GoalStep(found.Goal, on.Name, at) { Nearest = found.End is GoalEnd.Found or GoalEnd.Already ? null : true });
+        using var note = Note(found.Sheet, Area.Of(found.Target.Row, found.Target.Col), () => new GoalStep(found.Goal, on.Name, at) { Nearest = found.End is GoalEnd.Found or GoalEnd.Already ? null : true, Accept = accept ? true : null });
         if (value == found.Before.Number && found.Before.IsNumber)
         {
             note?.Keep();
@@ -85,7 +85,8 @@ public sealed partial class Editor
         (row, col) = (First(sheet, new CellPos(row, col)).Row, First(sheet, new CellPos(row, col)).Col);
         return FormulaTrace.OwnerOf(sheet, row, col) is not { } f ? throw new EditRefusedException("refused.noFormula", A1.Cell(row, col))
             : IsFormulaHidden(sheet, f.Row, f.Col) || IsFormulaHidden(sheet, row, col) ? throw new EditRefusedException("refused.formulaHidden", A1.Cell(row, col))
-            : f.Tree is null ? throw new EditRefusedException("refused.unreadable", A1.Cell(row, col)) : new FormulaSteps(Book, sheet, row, col);
+            : f.Tree is null ? throw new EditRefusedException("refused.unreadable", A1.Cell(row, col))
+            : f.Kind == FormulaKind.DataTable ? throw new EditRefusedException("refused.stepsTable", A1.Cell(row, col)) : new FormulaSteps(Book, sheet, row, col);
     }
 
     /// <summary>The cells whose formula must not be looked into, the ones that show a part of its result included.</summary>

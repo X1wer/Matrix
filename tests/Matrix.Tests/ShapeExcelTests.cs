@@ -17,12 +17,6 @@ namespace Matrix.Tests;
 /// <summary>The outlines of the ready-made shapes against those Excel 2024 draws: every kind in two sizes, the second time with other handles.</summary>
 public class ShapeExcelTests(ITestOutputHelper output)
 {
-    /// <summary>What cannot be drawn: the file keeps it, and a box with its name stands there. None of them can be put in from the menus of Excel, but for the arrow that bends around.</summary>
-    private static readonly string[] Unknown =
-    [
-        "circularArrow", "leftCircularArrow", "leftRightCircularArrow", "swooshArrow", "gear6", "gear9", "funnel", "cornerTabs", "squareTabs", "plaqueTabs",
-    ];
-
     internal static IEnumerable<(string Name, double W, double H, List<(string, double)> Handles, List<(string Kind, List<List<Spot>> Lines)> Ways)> Sample()
     {
         using var zip = new ZipArchive(typeof(ShapeExcelTests).Assembly.GetManifestResourceStream("shapes-by-excel.zip")!);
@@ -111,10 +105,7 @@ public class ShapeExcelTests(ITestOutputHelper output)
         {
             if (ShapeGeometry.Of(name, handles, w, h) is not { } form)
             {
-                if (!Unknown.Contains(name))
-                {
-                    bad.Add(name + ": not known");
-                }
+                bad.Add(name + ": not known");
                 continue;
             }
             known++;
@@ -221,8 +212,14 @@ public class ShapeExcelTests(ITestOutputHelper output)
             var saved = XlsxWriter.Write(book);
             var after = Anchors(saved, number);
             Assert.Equal(before.Count, after.Count);
+            // The lines that are tied to it go along.
+            var own = before[drawing.Index].Descendants().Where(e => e.Name.LocalName == "cNvPr").Select(e => (string?)e.Attribute("id")).ToHashSet();
             for (var j = 0; j < before.Count; j++)
             {
+                if (j != drawing.Index && before[j].Descendants().Any(e => e.Name.LocalName is "stCxn" or "endCxn" && own.Contains((string?)e.Attribute("id"))))
+                {
+                    continue;
+                }
                 Assert.True(j == drawing.Index != XNode.DeepEquals(before[j], after[j]), $"{name} {sheet.Name}: {i} was changed, look at {j}");
             }
             Assert.Subset(faults, ExcelChartTests.Faults(saved, $"shape-{name}-{i}"));

@@ -247,6 +247,12 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
                         Put(e, "sqref", Places(sqref, true));
                     }
                     break;
+                case "scenarios" when here && !RulesOnly:
+                    if ((string?)e.Attribute("sqref") is { } results)
+                    {
+                        e.SetAttributeValue("sqref", Places(results, true));
+                    }
+                    break;
                 case "hyperlink" or "autoFilter" or "sortState" or "sortCondition" when here:
                     if ((string?)e.Attribute("ref") is { } r)
                     {
@@ -298,6 +304,10 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
                     break;
             }
         }
+        if (_changed && here && xml.Element(xml.Name.Namespace + "scenarios") is { } cases)
+        {
+            TidyCases(cases);
+        }
         foreach (var name in new[] { "conditionalFormattings", "dataValidations", "hyperlinks", "protectedRanges", "ignoredErrors", "rowBreaks", "colBreaks", "cellWatches", "sparklines", "sparklineGroup", "sparklineGroups", "ext", "extLst" })
         {
             foreach (var e in xml.Descendants().Where(x => x.Name.LocalName == name).ToList())
@@ -327,6 +337,36 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
             else
             {
                 e.SetAttributeValue(name, value);
+            }
+        }
+    }
+
+    /// <summary>A case without any cells is none, and what is said of them by their number has to fit.</summary>
+    internal static void TidyCases(XElement cases)
+    {
+        foreach (var e in cases.Elements().ToList())
+        {
+            var left = e.Elements().Count(c => c.Name.LocalName == "inputCells");
+            if (left == 0)
+            {
+                e.Remove();
+            }
+            else
+            {
+                e.SetAttributeValue("count", left);
+            }
+        }
+        var many = cases.Elements().Count();
+        if (many == 0)
+        {
+            cases.Remove();
+            return;
+        }
+        foreach (var name in new[] { "current", "show" })
+        {
+            if (cases.Attribute(name) is { } a && (!int.TryParse(a.Value, out var i) || i < 0 || i >= many))
+            {
+                a.Value = "0";
             }
         }
     }
@@ -419,17 +459,17 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
     /// </summary>
     private void Anchored(XElement anchor)
     {
-        if (anchor.Element(Xdr + "from") is not { } from || (string?)anchor.Attribute("editAs") == "absolute")
+        if (anchor.Element(anchor.Name.Namespace + "from") is not { } from || (string?)anchor.Attribute("editAs") == "absolute")
         {
             return;
         }
-        var to = anchor.Element(Xdr + "to");
+        var to = anchor.Element(anchor.Name.Namespace + "to");
         var (along, across, offset) = edit!.Value.Rows ? ("row", "col", "colOff") : ("col", "row", "rowOff");
-        int? At(XElement? corner, string name) => int.TryParse(corner?.Element(Xdr + name)?.Value, out var i) ? i : null;
+        int? At(XElement? corner, string name) => int.TryParse(corner?.Element(corner.Name.Namespace + name)?.Value, out var i) ? i : null;
         if (edit.Value.Within is { } w)
         {
             // A corner exactly on the line between two cells belongs to the one before it.
-            var last = At(to, across) is { } end ? to!.Element(Xdr + offset)?.Value.Trim() is "0" or null ? end - 1 : end : At(from, across);
+            var last = At(to, across) is { } end ? to!.Element(to.Name.Namespace + offset)?.Value.Trim() is "0" or null ? end - 1 : end : At(from, across);
             if (At(from, across) is not { } first || first < w.First || last > w.Last || At(from, along) is not { } start || start < edit.Value.At)
             {
                 return;
@@ -441,7 +481,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
         {
             return;
         }
-        if ((string?)anchor.Attribute("editAs") == "oneCell" && to.Element(Xdr + along) is { } edge && At(from, along) - before is { } by)
+        if ((string?)anchor.Attribute("editAs") == "oneCell" && to.Element(to.Name.Namespace + along) is { } edge && At(from, along) - before is { } by)
         {
             if (by != 0 && At(to, along) is { } old)
             {
@@ -456,7 +496,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
     private void Anchor(XElement corner)
     {
         var (name, offset) = edit!.Value.Rows ? ("row", "rowOff") : ("col", "colOff");
-        if (corner.Element(Xdr + name) is not { } e || !int.TryParse(e.Value, out var i))
+        if (corner.Element(corner.Name.Namespace + name) is not { } e || !int.TryParse(e.Value, out var i))
         {
             return;
         }
@@ -467,7 +507,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
         }
         _changed = true;
         e.Value = edit.Value.Nearest(i).ToString(CultureInfo.InvariantCulture);
-        if (now is null && corner.Element(Xdr + offset) is { } o)
+        if (now is null && corner.Element(corner.Name.Namespace + offset) is { } o)
         {
             o.Value = "0";
         }
@@ -529,7 +569,7 @@ internal sealed class XmlReferences(Workbook book, StructureEdit? edit, Func<Nod
             _changed = false;
             if (here)
             {
-                foreach (var anchor in xml.Descendants().Where(e => e.Name.Namespace == Xdr && e.Name.LocalName is "twoCellAnchor" or "oneCellAnchor").ToList())
+                foreach (var anchor in xml.Descendants().Where(e => e.Name.NamespaceName.EndsWith("spreadsheetDrawing", StringComparison.OrdinalIgnoreCase) && e.Name.LocalName is "twoCellAnchor" or "oneCellAnchor").ToList())
                 {
                     Anchored(anchor);
                 }

@@ -16,6 +16,9 @@ public sealed class EditRefusedException(string key, params object[] args) : Exc
 
     public object[] Args { get; } = args;
 
+    /// <summary>The sheet that has refused it, when that is not the one in front.</summary>
+    public string? On { get; init; }
+
     /// <summary>A protection was in the way, or a password was not the right one: Excel says the same.</summary>
     internal bool IsOfProtection => Key is "refused.protected" or "refused.protectedPassword" or "refused.structure" or "refused.isProtected" or "refused.passwordNeeded" or "refused.passwordWrong" or "refused.passwordKind" or "refused.passwordLong";
 }
@@ -144,6 +147,9 @@ public sealed class Workbook
         }
     }
 
+    /// <summary>How long the formulas of colouring and input rules take, and which ones are given up.</summary>
+    public RuleTimes RuleTimes { get; } = new();
+
     /// <summary>Notes which cells are written while steps are recorded or played.</summary>
     internal Macros.FreshCells? Fresh { get; set; }
 
@@ -211,6 +217,42 @@ public sealed class Workbook
 
     /// <summary>The slicers and timelines on the sheets.</summary>
     public Slicers.BookSlicers Slicers => _slicers is { } s && ReferenceEquals(s.Package, Package) && s.SheetParts.SequenceEqual(Sheets.Select(x => x.Part)) ? s : _slicers = new Slicers.BookSlicers(this);
+
+    private OtherBooks? _others;
+
+    private readonly Dictionary<object, OtherBook> _knownOthers = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The other workbooks its formulas read, with the values they had when they were read last.</summary>
+    public OtherBooks Others => _others is { } o && ReferenceEquals(o.Package, Package) && ReferenceEquals(o.Xml, Xml) ? o : _others = new OtherBooks(Package, Xml, Culture, _knownOthers);
+
+    private (OtherBooks? Others, FormulaSyntax Plain, FormulaSyntax All)? _syntax;
+
+    /// <summary>How people write formulas here: in the language of the workbook, and other workbooks by their names.</summary>
+    public FormulaSyntax Syntax
+    {
+        get
+        {
+            var plain = FormulaSyntax.For(Culture.TwoLetterISOLanguageName);
+            if (Package is null || Others is not { IsEmpty: false } others)
+            {
+                return plain;
+            }
+            if (_syntax is not { } known || known.Others != others || known.Plain != plain)
+            {
+                _syntax = known = (others, plain, plain with { BookShown = others.Shown, BookMeant = others.Meant });
+            }
+            return known.All;
+        }
+    }
+
+    private GroupingWay? _groupingWay;
+
+    /// <summary>How GROUPBY and PIVOTBY do what no description says; a file with results of theirs shows how its Excel does it.</summary>
+    public GroupingWay GroupingWay
+    {
+        get => _groupingWay ?? new GroupingWay(Culture.TwoLetterISOLanguageName == "hu", true, false);
+        internal set => _groupingWay = value;
+    }
 
     /// <summary>How the tables hang together, and what is asked of their columns.</summary>
     public Relations Relations { get; }
@@ -337,10 +379,14 @@ public sealed class Workbook
 
     // ---- Changing; only inside History.Run ----
 
+    /// <summary>How often cells have come to another place: rows or columns were put in or taken out.</summary>
+    public int Moves { get; private set; }
+
     /// <summary>Forgets what is worked out from sheets, names and tables, and has everything calculated again.</summary>
     /// <param name="moved">Cells have gone to other places, too.</param>
     private void Structure(bool moved = false)
     {
+        Moves += moved ? 1 : 0;
         _sheetsByName = null;
         _namesByName = null;
         if (moved)
@@ -442,7 +488,18 @@ public sealed class Workbook
     {
         private readonly Blocks<(int Row, int Col, Cell? Old, Cell? Now)> _all = new();
 
+        public Sheet Sheet => sheet;
+
         public bool IsOf(Sheet other) => ReferenceEquals(other, sheet);
+
+        /// <summary>What was in each of the cells before.</summary>
+        public void Before(Dictionary<(int Row, int Col), Cell?> all)
+        {
+            for (var i = 0; i < _all.Count; i++)
+            {
+                all.TryAdd((_all[i].Row, _all[i].Col), _all[i].Old);
+            }
+        }
 
         /// <summary>Makes a change and keeps it.</summary>
         public void Do(int row, int col, Cell? old, Cell? now)
@@ -478,6 +535,22 @@ public sealed class Workbook
             sheet.Book.Relations.CellChanged(sheet, row, col, from, to);
         }
     }
+
+    /// <summary>The cells that have something else in them than before a step that has just been done; looks do not count.</summary>
+    internal static IEnumerable<(Sheet Sheet, IReadOnlyCollection<(int Row, int Col)> Cells)> WrittenBy(Step step)
+    {
+        foreach (var on in step.Changes.OfType<CellChanges>().GroupBy(c => c.Sheet).ToList())
+        {
+            var before = new Dictionary<(int Row, int Col), Cell?>();
+            foreach (var c in on)
+            {
+                c.Before(before);
+            }
+            yield return (on.Key, [.. before.Where(b => !HasSame(b.Value, on.Key.Cells.Get(b.Key.Row, b.Key.Col))).Select(b => b.Key)]);
+        }
+    }
+
+    private static bool HasSame(Cell? a, Cell? b) => ReferenceEquals(a?.Formula, b?.Formula) && (a?.Constant ?? CellValue.Empty).Equals(b?.Constant ?? CellValue.Empty);
 
     /// <summary>Puts a cell in its place (null takes it out).</summary>
     public void Put(Sheet sheet, int row, int col, Cell? cell)
@@ -667,6 +740,31 @@ public sealed class Workbook
     {
         var old = Package;
         History.Do(() => Package = package, () => Package = old);
+    }
+
+    /// <summary>The folder at which addresses of other workbooks begin that do not say one; null as long as there is none. It stays the same when the workbook is saved elsewhere: the addresses in the new file are changed then.</summary>
+    public string? HomeFolder { get; set; }
+
+    /// <summary>The same when the values of other workbooks are in it that have just been read: the formulas that ask for them are worked out anew.</summary>
+    /// <param name="package">The parts, the new values among them.</param>
+    /// <param name="isNew">Which one has been read.</param>
+    /// <param name="tell">Tells the new one what the file has no words for.</param>
+    /// <param name="part">Its part.</param>
+    internal void SetOthers(OoxmlPackage package, Func<OtherBook, bool> isNew, Action<OtherBook> tell, string part)
+    {
+        var (old, before) = (Package, Calculator.OthersNow());
+        var now = new OtherBook(package, part, Culture);
+        tell(now);
+        _knownOthers[package.Identity(part)!] = now;
+        History.Do(() =>
+        {
+            Package = package;
+            Calculator.OthersChanged(isNew);
+        }, () =>
+        {
+            Package = old;
+            Calculator.OthersBack(before);
+        });
     }
 
     /// <summary>Replaces the XML of the workbook itself.</summary>

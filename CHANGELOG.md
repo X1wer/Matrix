@@ -1,8 +1,314 @@
 # Változások / Changes
 
-## 0.3.0 – előkészítés alatt / in preparation
+## 0.4.0 – 2026-12-29
 
-A 0.1.0 utáni első kiadás; 0.2.0 külön nem jelent meg. / The first release after 0.1.0; there was no separate 0.2.0.
+A 0.1.0 utáni első kiadás: a 0.3.0 külön nem jelent meg, minden, ami lentebb nála áll, ebben is benne van. / The first release after 0.1.0: there was no separate 0.3.0, and everything written under it below is
+in this one.
+
+**Röviden:** megnyitja a jelszavas, a régi (xls), a bináris (xlsb) és a LibreOffice-ban készült (ods) fájlokat, és a bankok „xls” néven adott letöltéseit; PDF-et ment. Több munkalapra ír egyszerre, és összeadja őket. A
+képernyőn is mutatja, hol törik az oldal, és kettéosztható az ablaka. Kimutatásdiagram, kézi csoportok, saját számítások a kimutatásban; árfolyam-, tölcsér-, doboz- és más új diagramok, hibasáv, trendvonal; ábrák
+szavakból, ikonok, alakzatok közti vonal. „Mi lenne, ha” táblázat, esetek és előrejelzés. Hullámos vonallal jelzi az elírást, kis jellel a gyanús cellát. Az Excel-makrók közül az is fut, amelyik magától indul,
+diagramot vagy kimutatást készít, de csak ha megengeded. Sok hibát kijavít, köztük olyat is, amelytől a program bezárult, adat veszett el, vagy az Excel sérültnek mondta a fájlt; és egy biztonsági hibát. Ezért
+mindenkinek ajánlott.
+
+**In short:** opens files with a password, old (xls) and binary (xlsb) ones, those of LibreOffice (ods), and what banks hand out as "xls"; saves PDF files. Writes on several sheets at once, and adds them up. Shows on the
+screen where pages end, and its window can be split. Charts of pivot tables, groups by hand and calculations of your own in them; stock, funnel, box and other new charts, error bars, trend lines; diagrams made of words,
+icons, lines between shapes. "What if" tables, cases and forecasts. A wavy line shows a slip in a word, a small mark a suspicious cell. Macros of Excel that start by themselves, or make charts and pivot tables, run as
+well, but only when you allow it. Many mistakes are put right, among them some that closed the program, lost data, or made Excel call a file damaged; and one of security. So everybody is advised to change to it.
+
+### Amit mindenképp tudj meg róla / What was put right first
+
+Ezek a hibák a letölthető 0.1.0-ban is benne vannak. / These mistakes are in 0.1.0 as well.
+
+- A „Részösszeg” panelen más összegfajtát választva a program azonnal bezárult, a mentetlen munkával együtt. / Choosing another kind of sum in the "Subtotals" panel closed the program at once, together with everything that was
+  not saved.
+- Ugyanígy bezárult, ha egy kész kimutatásnál olyan oszlopot választottál, amellyel nem fért volna el a lapon. Most megmondja, mi az akadály, és a kimutatás marad, ahogy volt. / It closed in the same way when you chose a column for
+  a finished pivot table with which there would have been no room for it on the sheet. Now it says what stands in the way, and the pivot table stays as it was.
+- A „Cellák formázása” panelen (Ctrl+1) beírt, szöveget is tartalmazó formátum (`0 kg`, `0 m`, `0 éves`) miatt az Excel sérültnek mondta az egész fájlt. Mostantól a szó magától idézőjelbe kerül, és amit az Excel nem ismer, azt a
+  program nem fogadja el. A régebbi, ilyen fájlok megnyitás és mentés után rendben vannak. / A number format typed with a word in it (Ctrl+1) (`0 kg`, `0 m`, `0 years`) made Excel call the whole file damaged. Words get their
+  quotation marks by themselves now, and what Excel does not know is not accepted. Older files of that kind are all right again once they are opened and saved.
+- Egész oszlopot vagy sort másik munkafüzetbe másolva az a lap széléig ismétlődött, és felülírta, ami ott volt. / A whole column or row copied into another workbook was repeated to the edge of the sheet, over
+  whatever stood there.
+- Ha két, több cellát kitöltő képlet (`=SORSZÁMLISTA(…)`) közül sorokat töröltél, az egyik eredménye a másikra csúszott. / When rows between two formulas that fill several cells (`=SEQUENCE(…)`) were deleted, the results of one slid over
+  those of the other.
+- Az Adatok fül „Csoport” menüje nem nyílt meg. / The menu "Group" on the Data tab did not open.
+- Ha a mentés közben a régi fájl cseréje félbeszakadt, előfordulhatott, hogy egyik sem maradt meg. Most az új mindig a helyére kerül. / When the exchange of the old file for the new one was broken off while saving, neither might have
+  been left. Now the new one always gets into its place.
+
+### Ha baj van / When something goes wrong
+
+- Ha a Windows rajzoló része leáll (videokártya, képernyő, kevés memória), a program ablaka eddig mozdulatlan maradt. Most félreteszi a munkát, magától újraindul, megnyitja, ami nyitva volt, és elmondja, mi történt. / When the
+  part of Windows that draws gives up (graphics card, display, too little memory), the window of the program used to stand still. Now it puts the work by, starts itself anew, opens what was open, and says what has
+  happened.
+- A Windows leállításakor minden ablak munkája külön félrekerül, akkor is, ha az egyiké nem sikerül. / When Windows is shut down the work of each window is put by, even if that of one of them fails.
+- Amit a gép elfoglaltsága alatt gépelsz, nem vész el, ha a dolog rendben véget ér, és oda kerül, ahová írtad; ha mégsem fogadható el, a program megmondja. / What you type while the program is busy is not lost when all
+  ends well, and gets where you were typing; when it cannot be taken, the program says so.
+- A végtelenül számolódó színezési szabály nem fagyasztja le a munkalapot, a nyomtatást és a PDF-et: a program kihagyja, megmondja, melyik az, és az F9 újra megpróbálja. / A colouring rule that takes for ever no longer freezes
+  the sheet, printing or the PDF: it is left out, the program says which one it is, and F9 tries it again.
+- Nagyon nagy betűnél kis ablakban is marad hely a táblázatnak; a szerkesztőléc gépeléskor és az F5-re jelenik meg. / With very large letters in a small window there is room for the sheet; the formula bar appears while
+  you type, and with F5.
+- Egy ismeretlen szó a beállítások fájljában mindent elvitt, amit a programnak megtanítottál (szavak, javítások, listák). / One unknown word in the file of settings took away all the program had been taught (words,
+  corrections, lists).
+- Védett lapon a jegyzet panelje engedte a hosszú írást, majd eldobta. Most előre szól, és csak olvasható. / On a protected sheet the panel of notes let you write, and then threw it away. It says so before now, and can only be read.
+
+### Munkalapok / Sheets
+
+- Több munkalap együtt: a kipipált (vagy Ctrl, illetve Shift billentyűvel kiválasztott) lapokon egyszerre lehet írni, törölni, beilleszteni, kitölteni, formázni, sort, oszlopot, cellákat beszúrni,
+  törölni, méretezni, elrejteni, és egyszerre nyomtathatók. Nagy betűs sáv mutatja, melyik lapok változnak, melyik cella, és mi áll benne a többin. Ha ott más adat van, a program előbb megkérdez. Egy
+  lépésben visszavonható; ha az egyik lapon nem végezhető el, egyiken sem történik semmi. Védett lap nem lehet köztük. A mentett fájl az Excelben is csak egy kijelölt lappal nyílik. / Several sheets
+  together: on the sheets that are ticked (or chosen with Ctrl or Shift) one can type, clear, paste, fill and format, put in, delete, size and hide rows, columns and cells at once, and print them together. A
+  bar in large letters shows which sheets change, which cell, and what it holds on the others. When something else stands there, the program asks first. It is one step to undo; when it cannot be done on one of
+  the sheets, nothing happens on any. Protected sheets stay out. The saved file opens with a single sheet selected in Excel, too.
+- Az összes érintett lapon egyszerre beszúrt vagy törölt sort, oszlopot a több lapra szóló képlet (`=SZUM(Január:Március!B4)`) is követi, mint az Excelben. / Formulas over several sheets
+  (`=SUM(January:March!B4)`) follow rows and columns that are put in or taken out on all of those sheets at once, as in Excel.
+- Lapok összesítése: több munkalap számai egy lapon, összeg, átlag, darab, legnagyobb vagy legkisebb; hely vagy felirat szerint, a lapokat követő képletekkel vagy kész számokkal, új lapra vagy a kijelölt
+  cellától. A program ajánlja, melyik lapokat és hogyan, előre megmutatja az eredmény elejét, és szól, ha a feliratok nem illenek össze. A lapok nem változnak, meglévő adatot csak kérdés után ír felül. / Adding
+  up sheets: the numbers of several sheets on one, as sum, average, count, largest or smallest; by place or by labels, with formulas that follow the sheets or as finished numbers, on a new sheet or from the
+  selected cell on. The program suggests which sheets and how, shows the beginning of the result before, and warns when the labels do not match. The sheets do not change, and what is there already is only
+  written over after a question.
+
+### Nézet / Views
+
+- Kettéosztott ablak: két vagy négy rész, amely külön görgethető, így egy hosszú lista eleje és vége egyszerre látszik. A részek közti sáv egérrel húzható, a rajta lévő gombokkal is mozgatható, és egy
+  gombbal megszüntethető. F6 visz át egyik részből a másikba. Az Excelben kettéosztott ablak itt is az, és a mentett fájl az Excelben is ugyanazt mutatja. / A split window: two or four parts that scroll on
+  their own, so the beginning and the end of a long list are seen at once. The bar between them can be dragged with the mouse or moved with the buttons on it, and one button makes the window one again. F6 leads
+  from one part to the other. A window that was split in Excel is split here, too, and a saved file shows the same in Excel.
+- Oldaltörések nézete: látszik, melyik cella hányadik oldalra kerül és mi nem nyomtatódik; az oldaltörés egérrel, a panel gombjaival és billentyűzettel is áthelyezhető, a magától keletkező is. Ha így több kerül
+  egy oldalra, mint amennyi elfér, a nyomtatás kisebb lesz, ahogy az Excelben is, és a program megmondja, mennyivel. A nyomtatás és a PDF ugyanezeket az oldalakat adja. / A view of the page breaks: it shows which
+  cells get onto which page and what is not printed; a break can be moved with the mouse, with the buttons of a panel and with the keyboard, one that comes from the paper as well. When that puts more on a page than
+  there is room for, everything is printed smaller, as in Excel, and the program says how much. Printing and the PDF give the same pages.
+- Papírlapok nézete: a munkalap lapokra osztva látszik, margóval, fejléccel és lábléccel, ahogy nyomtatva lesz, és ugyanúgy szerkeszthető. / A view with sheets of paper: the sheet is seen divided into pages, with
+  margins, header and footer, as it will be printed, and can be worked on as usual.
+- Olyan cellába, amely az adott nézetben nem látszik (nincs a papírlapokon, vagy a rögzített sorok előtt van), nem lehet véletlenül írni, beilleszteni vagy törölni: a program szól, és megmondja, mit tehetsz.
+  / Nobody can type, paste or delete by accident in a cell that is not seen in the view that is shown (it is on no sheet of paper, or before the frozen rows): the program says so, and what can be done about it.
+- Mindhárom nézetnek saját nagyítása van, és a fájl megőrzi, melyik volt elöl. / Each of the three views has a zoom of its own, and the file keeps which one was shown.
+- Az utolsó, teljesen üres oldalak nem nyomtatódnak ki, és a PDF-be sem kerülnek, mint az Excelben. / Blank pages at the end are not printed, nor do they get into the PDF, as in Excel.
+- Teljes képernyő (F11): a táblázat az egész képernyőt kitölti; az Esc és egy mindig látható nagy gomb vezet ki belőle. / Full screen (F11): the sheet fills the whole screen; Esc and a large button that is always
+  there lead out of it.
+- Javítva: ha egy fájlt az Excel legörgetve mentett, és itt rögzítetted a fejlécét, az Excelben nem az első sor maradt a helyén, hanem az, amelyik mentéskor legfelül volt, a fölötte lévők pedig elérhetetlenek
+  lettek. / Put right: when Excel had saved a file scrolled down and the header was frozen here, Excel did not keep the first row in place but the one that was at the top when it was saved, and nobody could
+  get to the rows above it.
+- Javítva: az Excelben legörgetett állapotban rögzített sorok és oszlopok itt is ugyanazok, és megnyitáskor ott folytatódik a lap, ahová görgetve volt. / Put right: rows and columns that were frozen in Excel while the
+  sheet was scrolled are the same ones here, and the sheet opens where it was scrolled to.
+- Javítva: az oldaltörés-nézetben mentett Excel-fájl nagyítása mentéskor nem írja át a szokásos nézetét. / Put right: saving a file that Excel had left in the page break view no longer changes the zoom of the usual
+  view.
+
+### Kimutatások / Pivot tables
+
+- Elemek csoportosítása: egy oszlop kijelölt elemei egy csoportba kerülnek, saját névvel (a panelről vagy a kimutatásban kijelölve, jobb gombbal). A csoport átnevezhető, az elemei cserélhetők, megszüntethető; a
+  lista új elemei egyedül állnak. / Putting items together: chosen items of a column become one group with a name of your own (from the panel, or selected in the pivot table, with the right button). A group can
+  get another name or other items, and be taken apart; new items of the list stand alone.
+- Saját számítás: új eredmény a kimutatás összegeiből (`Összeg / Darab`, `Összeg * 1,27`, `HA(…)`), beírva vagy gombokkal összerakva, azonnal látható eredménnyel. Átírható, átnevezhető, törölhető; egyik a
+  másikra épülhet. / A calculation of your own: a new result from the sums of the pivot table (`Amount / Pieces`, `Amount * 1.27`, `IF(…)`), typed or put together with buttons, with the result seen at once. It
+  can be changed, renamed and deleted, and one can stand on another.
+- Saját részösszeg: a csoportok alatt összeg, darab, átlag, legnagyobb, legkisebb állhat, több is, vagy semmi. / Totals of your own: under the groups there can be sums, counts, averages, the largest, the
+  smallest, several of them, or nothing.
+- Az eredmények egymás alatt is állhatnak; a hónap és a negyedév év nélkül is választható (minden január együtt). / Results can stand one below the other; months and quarters can be had without their years (every
+  January together).
+- Amit eddig csak frissíteni lehetett, az a panelen is átrendezhető: a számított mezős, kézi csoportos, saját részösszeges, külön sorrendű vagy feltételű, egymás alá írt eredményű, sorok nélküli, több
+  dátumszintű (év, negyedév, hónap) kimutatás is. Amiről a panelnek nincs választéka, az megmarad. Amit az Excel együtt nem számol jól, azt a program nem engedi, és megmondja, miért. / What could only be
+  refreshed so far can be arranged anew in the panel: pivot tables with calculated fields, groups by hand, totals, orders or conditions of their own, results one below the other, without rows, or with
+  several levels of dates (years, quarters, months). What the panel has no choice for stays. What Excel does not work out properly together is not done, and the reason is told.
+- Kimutatásdiagram: a kimutatásból egy gombbal, vagy az új kimutatással együtt. Mindig ugyanazt mutatja, mint a kimutatás (átrendezés, csoportosítás, saját számítás, szeletelő, frissítés és visszavonás után
+  is), az összesen sorok nélkül. A diagram alján nagy gombokkal választható, mi látszódjon (egér nélkül Alt+↓); a kimutatás ugyanabban a lépésben követi. A színek ahhoz tartoznak, amit mutatnak, nem a helyéhez.
+  Sorok és oszlopok a panelen felcserélhetők. A kimutatás törlésekor a diagram megmarad az utolsó számaival. / Charts of pivot tables: made of the pivot table with one button, or together with a new one. Such a
+  chart always shows what the table shows (after rearranging, grouping, calculations, slicers, refreshing and undoing as well), without the totals. With large buttons along its bottom one chooses what is
+  seen (Alt+↓ without a mouse); the pivot table follows in the same step. Colours belong to what they show, not to its place. Rows and columns can be swapped in the panel. When the pivot table is deleted, the
+  chart stays with its last numbers.
+- Az Excelben készült kimutatásdiagram is követi a kimutatását: eddig a program az ilyen kimutatást nem engedte átrendezni, ha a diagramnak is változnia kellett volna. / Charts of pivot tables made in Excel follow their
+  table, too; until now such a table could not be rearranged here when the chart would have had to change.
+- Javítva: egy munkalap átnevezése után az Excelben készült kimutatásdiagram elvesztette a kapcsolatát a kimutatásával, és mentéskor az összesen sorok is belekerültek. / Put right: after a sheet had been renamed,
+  a chart of a pivot table made in Excel lost its tie to the table, and saving put the rows with totals into it.
+- Javítva: ha egy szeletelő két kimutatást szűr, és az egyik máshogy írja ki ugyanazokat a számokat vagy napokat, mindkettőben ugyanaz marad ki. / Put right: where one slicer filters two pivot tables and one of
+  them writes the same numbers or days in another format, the same items are left out of both.
+- Javítva: ha a szűrés után semmi nem marad egy összesen sorok nélküli kimutatásban, a mentett fájlban nem marad üres sorlista. / Put right: when a filter leaves nothing in a pivot table without totals, the saved
+  file has no empty list of lines.
+- Javítva: ha a kimutatásból kihagytad az „(üres)” elemet, frissítéskor nem jön vissza. / Put right: when you have left the “(blank)” item out of a pivot table, a refresh does not bring it back.
+- Javítva, az Excelhez mérve: a százalékos, gyűjtött és helyezést mutató eredmények a saját részösszegek soraiban, a becsukott csoportokban, és ahol az összeg nulla vagy hiba; két üres sor egymás után; a
+  mezőnevek nélküli kimutatás több eredménnyel; a „csak a legnagyobbak” a legbelső szint saját részösszegei mellett; az elemek sorrendje, ha egy oszlopban szám, szöveg és dátum is van. / Put right, measured
+  with Excel: percentages, running results and ranks in rows with totals of their own, in closed groups, and where the total is nothing or an error; two empty lines one after the other; pivot tables without
+  the names of their fields and with several results; “only the largest” beside totals of the innermost level; the order of items where a column holds numbers, texts and dates.
+- Javítva: ha egy szeletelő két kimutatást szűr, és csak az egyik mutatja az oszlopát, az Excel frissítéskor a másikban is megtartja a szűrést. / Put right: where one slicer filters two pivot tables and
+  only one of them shows its column, Excel keeps the other one filtered as well when it refreshes.
+- Az IGAZ és HAMIS értékek szerint csoportosított, Excelben készült kimutatást is frissíti és átrendezi. / Pivot tables made in Excel that are grouped by TRUE and FALSE can be refreshed and arranged as
+  well.
+
+### Képletek / Formulas
+
+- Gyanús cellák: kis jel a cella sarkában, ha elírás lehet benne (hibát adó képlet, a szomszédaitól eltérő képlet, beírt szám a képletek között, a lista végét kihagyó összeg, szövegként beírt szám vagy
+  dátum). A cella melletti „?” gomb elmondja, miért, és ha van jobb, megmutatja; átírni csak gombnyomásra írja át. Egy gombbal elhallgattatható, ezt a fájl is megjegyzi, az Excel módján. Kódszámot,
+  évszámos fejlécet, negyedéves részösszeget nem jelez. Kikapcsolható, papírra nem kerül. / Cells to check: a small mark in the corner when there may be a slip (a formula that gives an error, one that is not
+  like its neighbours, a typed number among formulas, a sum that leaves out the end of its list, a number or date typed as text). The “?” button beside the cell tells why and shows something better if there is
+  any; the cell is only changed when a button is pressed. One button silences it, and the file remembers that the way Excel does. Codes, years in headings and sums of quarters get no mark. It can be turned off
+  and never gets onto paper.
+- Képletnézet: a cellákban az eredmény helyett a képlet látszik, gombbal vagy Ctrl+Shift+K-val. Csak a nézet változik, a számok, az oszlopszélességek és a mentett fájl nem. / Formula view: the cells show
+  their formulas in place of the results, with a button or Ctrl+Shift+K. Only the view changes, not the numbers, the widths of columns or the saved file.
+- Más munkafüzetből vett számok frissítése: a „Más fájlok” gomb felsorolja a fájlokat a teljes helyükkel, és egyenként, gombnyomásra kiolvassa belőlük az értékeket; másik fájl is választható. Magától
+  soha nem olvas, hálózati és internetes helyhez nem nyúl, a másik fájl nem változik, a makrói nem indulnak. Az ilyen képlet most a fájlban tárolt értékekkel is számol, tehát követi, ami mellette változik, és
+  a fájl nevét írja ki a sorszáma helyett. / Reading numbers from another workbook again: “Other files” lists the files with the whole path to each and reads their values, one by one, when a button is pressed;
+  another file can be chosen. Nothing is ever read by itself, places on a network or the internet are not touched, the other file does not change and its macros do not run. Such formulas are now worked out with
+  the values kept in the file, so they follow what changes beside them, and show the name of the file in place of its number.
+- Javítva: ha egy munkafüzetet, amely a mellette lévő fájlból vesz számokat, másik mappába mentettél, onnantól az ottani, azonos nevű fájlra mutatott. Most ugyanaz a fájl marad. / Fixed: a workbook that takes
+  numbers from a file beside it pointed to a file of the same name in the new folder once it was saved into another one. Now it stays the same file.
+- Javítva: rendezéskor a másik fájl cellájára mutató képlet másik cellára csúszott, ha a két munkalap neve megegyezett. / Fixed: when rows were sorted, a formula that reads a cell of another file slipped to
+  another cell of it if the two sheets had the same name.
+- Javítva: ha olyan képletet másoltál, amelyet a program nem tud kiszámolni (ismeretlen függvény, más fájl), a másolat az eredeti cella számát mutatta. Most hibajel áll ott, amíg nincs igazi eredménye. /
+  Fixed: a copy of a formula the program cannot work out (an unknown function, another file) showed the number of the cell it was copied from. Now there is an error sign until it has a result of its own.
+
+### Függvények / Functions
+
+- **Figyelem, ez meglévő munkafüzetek eredményét is megváltoztathatja:** az üres cella üres marad azokban a listákban, amelyeket egy függvény ad (`FÜGG.HALMOZÁS`, `VÍZSZ.HALMOZÁS`, `SZŰRŐ`, `SORBA.RENDEZ`, `EGYEDI`,
+  `SORVÁLASZTÁS`, `OSZLOPHOZ` és társaik); eddig nullának számított. Emiatt más lehet az átlaguk, a darabszámuk, a legkisebb értékük, a sorrendjük, és az, hogy `=""` igaz-e rájuk. Most ugyanaz jön ki, mint az Excelben
+  (több mint 7000 képlettel összemérve), a színezési szabályokban, beviteli szabályokban és makrókban is. A cellában továbbra is 0 látszik, mint az Excelben. / **Mind that this may change results in workbooks you have:** an
+  empty cell stays empty in the lists that a function gives (`VSTACK`, `HSTACK`, `FILTER`, `SORT`, `UNIQUE`, `CHOOSEROWS`, `TOCOL` and their like); it counted as a zero so far. So their average, their count, their smallest
+  value, their order, and whether `=""` is true for them may be different. Now it is what Excel gives (compared with more than 7,000 formulas), in colouring rules, input rules and macros as well. The cell itself still
+  shows 0, as in Excel.
+- Új: `GROUPBY` és `PIVOTBY`, kimutatás egyetlen képlettel, valamint `PERCENTOF` és `TRIMRANGE`. A számolás nevét zárójel nélkül kell írni (`SZUM`), ugyanígy a `BYROW`, `BYCOL`, `MAP`, `REDUCE`, `SCAN` függvényben is. Az Excelnek csak a
+  Microsoft 365-ös változata ismeri őket, és olyannal még nem volt próba; ha egy fájlban az Excel eredménye más, az marad. Régebbi Excelben az itt kiszámolt eredmény látszik, amíg újra nem számolja. / New: `GROUPBY` and `PIVOTBY`, a pivot table from a single formula, and `PERCENTOF` and `TRIMRANGE`.
+  The name of the calculation is written without brackets (`SUM`), and so it is in `BYROW`, `BYCOL`, `MAP`, `REDUCE` and `SCAN`. Only the Excel of Microsoft 365 knows them, and none of these could be asked yet; where the result
+  of Excel in a file is another one, that stays. An older Excel shows the results worked out here, until it works them out again.
+- Ha egy ilyen képlet sokáig tart, az ablak nem áll meg: a számolás megszakítható, a régi eredmény marad, és jel figyelmeztet rá; az F9 kiszámolja. / When such a formula takes long, the window does not stop: the work can be
+  called off, the old result stays, and a mark warns you; F9 works it out.
+- Új: komplex számok (`KOMPLEX`, `KÉPZ.ÖSSZEG`, `KÉPZ.GYÖK` és a többi, összesen 26) és a Bessel-függvények. A számjegyeik az Excelével egyeznek. / New: complex numbers (`COMPLEX`, `IMSUM`, `IMSQRT` and the others, 26 in all)
+  and the Bessel functions. Their digits are those of Excel.
+- Új: `XMLSZŰRÉS`, amely a cellában lévő XML-szövegből keres ki értékeket. Fájlt, internetes címet soha nem nyit meg, akármi áll a szövegben, és a szándékosan felfújt szöveg sem állítja meg a programot. / New: `FILTERXML`, which
+  finds values in a text of XML in a cell. It never opens a file or an address, whatever the text says, and a text that is blown up on purpose does not stop the program.
+- Új: `ASC`, `KBKK`, `FONETIKUS`, `BAHTSZÖVEG`, `USDOLLAR`. / New: `ASC`, `DBCS`, `PHONETIC`, `BAHTTEXT`, `USDOLLAR`.
+- Javítva: a begépelt „E12”, „e5” és hasonló kód nullává vált; most szöveg marad. / Put right: codes such as “E12” or “e5” became a zero when typed; now they stay texts.
+- Javítva: `FKERES(…)&""` üres cellánál „0”-t adott; most üres szöveget, mint az Excel. / Put right: `VLOOKUP(…)&""` gave “0” for an empty cell; now it is an empty text, as in Excel.
+- Javítva, az Excelhez mérve: a számok szöveggé alakításának utolsó jegyei (`=1E-10&""`), a `SIN`, `COS`, `TAN` utolsó számjegye, az `LKT`, `HARM.KÖZÉP`, `MÓDUSZ` üres és szöveges cellákkal, az egyetlen számmal megadott `INDEX`, és
+  hogy egy listában melyik hiba kerül előre. / Put right, measured with Excel: the last digits of numbers that become texts (`=1E-10&""`), the last digit of `SIN`, `COS` and `TAN`, `LCM`, `HARMEAN` and `MODE` with empty cells and
+  texts, `INDEX` with a single number, and which error of a list comes first.
+- Javítva: ha egy olyan képletet töröltél, vagy írtál az eredményei közé, amelyet csak az Excel tud kiszámolni, a visszavonás nem hozta vissza az eredményeit. / Put right: when a formula only Excel can work out was
+  deleted, or something typed among its results, undoing did not bring its results back.
+
+### Mi lenne, ha? / What if?
+
+- Esetek: néhány szám egy név alatt (például „óvatos terv”). Megmutatás előtt látszik, melyik cella mire változna és mi jönne ki; a képletek megmaradnak, hacsak külön nem kéred; az eredeti számokat a program
+  elteszi, és egy visszavonás is visszahozza őket. Az összes eset egymás mellé tehető egy új lapon. Az Excelben készült eseteket („forgatókönyv”) is mutatja és írja, az Excel is megnyitja az itt készülteket. /
+  Cases: a few numbers under a name (“careful plan”, for example). Before one is shown you see what each cell would change to and what would come out; formulas stay unless you ask for it; the original numbers
+  are put aside, and one step back brings them back as well. All cases can be put side by side on a new sheet. Those made in Excel (“scenarios”) are shown and changed as well, and Excel opens the ones made here.
+- „Mi lenne, ha” táblázat: mennyi lenne egy vagy több eredmény sok különböző számmal, vagy két szám minden párosításával. Ugyanaz, mint az Excel adattáblája (`{=TÁBLA(…)}`): az ott készültek eddig csak
+  megmaradtak a fájlban, most itt is újraszámolódnak. Ha a kiszámolása sokáig tart, a régi számok maradnak, és jel figyelmeztet rá. / “What if” table: what one result, or several, would be with many different
+  numbers, or with every pair of two numbers. It is the data table of Excel (`{=TABLE(…)}`): those made there only stayed in the file so far, and are now worked out here as well. When that takes long, the old
+  numbers stay, and a mark warns you.
+- Előrejelzés: hogyan folytatódna egy lista, diagrammal, új lapon. Megmondja, mennyire biztos, észreveszi az ismétlődést (például az évszakokat), és szól, ha kevés vagy hiányos az adat. / Forecast: how a list would
+  go on, with a chart, on a new sheet. It tells how certain that is, sees what comes again (the seasons, for example), and warns when there are few values or some are missing.
+- Új függvények: `FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY`, `FORECAST.ETS.STAT` (a magyar Excelben is ez a nevük). A számaik az Excelével egyeznek; csak az ismétlődés hosszát ismerik fel néha
+  másképp, ezért ha az számít, írd ki. / New functions: `FORECAST.ETS`, `FORECAST.ETS.CONFINT`, `FORECAST.ETS.SEASONALITY`, `FORECAST.ETS.STAT`. Their numbers are those of Excel; only the length of what comes again is
+  now and then found to be another one, so write it out when it matters.
+- A `FORECAST.LINEAR` a magyar felületen is ezen a néven látszik, mint a magyar Excelben; a régi név (`ELŐREJELZÉS.LINEÁRIS`) begépelve továbbra is jó. / `FORECAST.LINEAR` has its own name in Hungarian as well, as in the
+  Hungarian Excel; the old one is still understood when typed.
+- A „Célérték” a „Mi lenne, ha…” gomb alá került. / “Goal” is under the “What if…” button now.
+
+### Diagramok / Charts
+
+- Kilenc új fajta: árfolyam, tölcsér, fatérkép, napkitörés, doboz, felület, szintvonalak, sávok vonallal, oszlopok pontokkal (összesen 26). A fájlokban is látszanak és átírhatók; eddig felirat állt a
+  helyükön. A panel először a gyakori tizenkettőt mutatja, a többit egy gomb; a ritkábbaknál azt is leírja, hogyan kell olvasni őket. / Nine new kinds: stock charts, funnels, treemaps, sunbursts, boxes,
+  surfaces, contour lines, bars with a line, columns with points (26 in all). They are also shown and changed in files, where a caption stood in their place. The panel shows the twelve usual ones first and
+  the others with a button, and tells how to read the rarer ones.
+- Árfolyamdiagram: a program a fejlécekből (vagy a szokásos sorrendből) felismeri, melyik oszlop a nyitó, a legmagasabb, a legalacsonyabb, a záró ár és a forgalom, bármilyen sorrendben állnak, és kiírja,
+  mit minek vett. / Stock charts: the headings (or the usual order) tell which column is the opening, highest, lowest and closing price and the volume, in whatever order they stand, and the panel says what
+  it has taken for what.
+- Dobozdiagram: a negyedek kétféleképpen számolhatók, mint az Excelben; kérhetők a kiugró értékek, az átlag, az átlagok vonala és minden érték pontként. / Boxes: the quarters are worked out in either of the
+  two ways of Excel; values far from the others, the average, a line through the averages and every value as a point can be shown.
+- Hibasáv: ugyanakkora szám, százalék, szórás, standard hiba, vagy saját számok a táblázat egy oszlopából; pontoknál vízszintesen is. Ugyanakkorák, mint az Excelben. / Error bars: one number, a percent,
+  deviations, the standard error, or numbers from a column of the table; for points across as well. They are as long as in Excel.
+- A számok táblázatban a diagram alatt. Ha a diagram túl kicsi hozzá, a program szól, és nem ír olvashatatlan számokat. / The numbers in a table below the chart. When the chart is too small for it, the
+  program says so and writes no numbers that could not be read.
+- Az érték alatti jegyzet és a képernyőolvasó többet mond: egy nap összes árát, egy doboz negyedeit, a hibasáv két végét, egy lap részesedését. / The note beside a value and the screen reader tell more: all
+  prices of a day, the quarters of a box, both ends of an error bar, the share of a tile.
+- Fajtaváltáskor a program megmondja, ha valami (trendvonal, hibasáv, táblázat, választott szín, tengelyfelirat) az új fajtában nem marad meg. Ami nullánál nem nagyobb szám, és ezért a fatérképen,
+  napkitörésen vagy tölcséren nem látszik, azt is kiírja. Ami egy Excelben készült diagramban itt nem írható át, azt a panel felsorolja; mentéskor
+  megmarad. / When a chart is given another kind, the program tells what (a trend line, error bars, the table, chosen colours, titles of axes) the new kind has no room for. Numbers that are not above zero, and so cannot be seen in a
+  treemap, a sunburst or a funnel, are told as well. What cannot be changed here in a chart made in Excel is listed in
+  the panel, and stays when saving.
+- Az új fajták, a hibasáv, a táblázat és a doboz beállítása felvehető és makróból is lejátszható. / The new kinds, error bars, the table and the settings of boxes can be recorded and played.
+- Javítva: az itt készített vízesés és hisztogram az Excelben szín és cím nélkül jelent meg. / Put right: waterfalls and histograms made here had neither colours nor a title in Excel.
+- Javítva: a függőleges tengely néha egy lépéssel lejjebb végződött, mint az Excelben (8, 24 és 10 mellett 25-nél, nem 30-nál). / Put right: the axis of values sometimes ended a step lower than in Excel
+  (with 8, 24 and 10 at 25 in place of 30).
+- Javítva: ha a második számtengely ki van kapcsolva, az adatsora az első tengelyhez igazodik, mint az Excelben. / Put right: when the second axis of values is switched off, its series goes by the first
+  one, as in Excel.
+- Javítva: szám soha nem látszik levágva: ami nem fér ki, az a rajzról kimarad, és az értékre mutatva olvasható. / Put right: a number is never shown cut off: what does not fit is left out of the picture and can be
+  read by pointing at the value.
+- Javítva: rengeteg adatsorból álló, százalékos diagram is gyorsan elkészül. / Put right: charts in percent with very many series are drawn quickly, too.
+- Javítva: ha egy tengelyen sok ezer szám a felirat (például százezer mérés), a diagram másodpercekig készült. / Put right: a chart with many thousand numbers as names along its axis took seconds to draw.
+- Javítva: ha egy több sornyi diagramadatból egyetlen sor maradt, vagy a neveket két sor adta, a feliratok összekeveredtek; másik lapra beillesztve a diagram hivatkozása elveszett. / Put right: labels were mixed up when a
+  single row was left of the data, or when two rows gave the names; the link of a chart was lost when it was pasted on another sheet.
+- Javítva: a halvány végű színátmenettel kitöltött oszlop nem látszott a fehér háttéren. / Put right: columns whose colour fades to white could not be seen on a white ground.
+
+### Rajzok / Drawings
+
+- Ábra szavakból: a „Rajz” gomb alatt. Egymás alá írt szavakból lista, folyamat, felépítés, körforgás vagy piramis készül, egyszínű, színes vagy világos dobozokkal. A kötőjellel kezdődő sor az előző alá
+  tartozik. A listája bármikor átírható, bővíthető, a fajtája és a színe cserélhető; a betű akkora, amekkora elfér, és ha nincs elég hely, az ábra nő, így semmi nem marad le róla. / Diagrams made of
+  words, below the button “Draw”. Words written below each other become a list, steps, a tree, a circle or a pyramid, with boxes in one colour, in several, or light ones. A line that begins with a hyphen
+  belongs to the one above. The list can be changed and added to at any time, and so can the kind and the colours; the letters are as large as there is room for, and the diagram grows when there is none, so
+  nothing is ever left out.
+- Ikonok: 68 saját rajzolású kis kép (ház, pénz, autó, telefon, naptár…), névre kereshetően. Bármilyen színű és méretű lehet, elforgatható. / Icons: 68 small pictures of our own (house, money, car,
+  telephone, calendar…) that can be searched by name, in any colour and size, turned as you like.
+- Vonal két alakzat közé: egyenes, sarkos vagy ívelt. Követi az alakzatokat, ha elmozdulnak, nagyobbak lesznek, elfordulnak, vagy sorok, oszlopok kerülnek közéjük; ha az egyiket törlöd, a vonal a helyén
+  marad. A vonal vége egérrel is ráhúzható egy alakzatra. Az Excelben összekötött alakzatoknál ugyanez történik. / A line between two shapes: straight, with corners, or curved. It follows the shapes when
+  they are moved, sized or turned, and when rows or columns are put in between; when one of them is deleted, the line stays where it is. Its end can be pulled onto a shape with the mouse as well. Shapes
+  that were connected in Excel behave the same way.
+- Csoport: több alakzat, kép, vonal egyben mozgatható, méretezhető, forgatható és másolható; kijelölés Ctrl-lal vagy listából. Szétszedéskor minden ott marad, ahol látszott, elforgatott, tükrözött és
+  egymásba tett csoportnál is. / Groups: several shapes, pictures and lines are moved, sized, turned and copied as one; chosen with Ctrl or from a list. When a group is taken apart everything stays where it
+  was seen, also with groups that are turned, mirrored or within one another.
+- Tíz eddig hiányzó alakzat (tölcsér, két fogaskerék, körbe hajló és suhanó nyíl, sarokdíszek) is a valódi formájában látszik, és készíthető makróval. / Ten shapes that were missing (a funnel, two gears,
+  arrows in a circle and a swoosh, corners) are shown as they are, and can be made by macros.
+- Az új rajzok felvehetők és lejátszhatók, és Excel-makróból is készíthetők: `Range(…).Group`, `Ungroup`, `GroupItems`, `AddConnector`, `ConnectorFormat`. / The new drawings can be recorded and played, and
+  made by macros of Excel: `Range(…).Group`, `Ungroup`, `GroupItems`, `AddConnector`, `ConnectorFormat`.
+- Javítva: az Excel ábrája (SmartArt) nyújtva látszott, ha a dobozai nem töltötték ki a keretét, a szervezeti ábra összekötő vonalai pedig a lap széléig futottak, és a nyomtatás rengeteg üres oldalt adott.
+  Csoportban lévő ábra eddig egyáltalán nem látszott. / Put right: a diagram of Excel (SmartArt) was stretched when its boxes did not fill its frame, and the lines of an organization chart ran to the end of
+  the sheet, so that printing gave a great many empty pages. A diagram within a group was not shown at all.
+- Javítva: beszúrt vagy törölt sorok és oszlopok, elrejtett sorok és visszakisebbített betűk mellett is megmarad a rajzok mérete; az is, ha a lista melletti összes oszlopot elrejted, majd visszahozod (eddig a kép, a
+  szeletelő ilyenkor semmivé zsugorodott). / Put right: drawings keep their size when rows or columns are put in or taken out, when rows are hidden, and when letters are made smaller again; also when all columns beside
+  the list are hidden and shown again (pictures and slicers shrank to nothing).
+- Javítva: ívelt nyíl hegye arra mutat, amerre a vonal tart, mint az Excelben. / Put right: the head of a curved arrow points where the line goes, as in Excel.
+
+### Helyesírás / Spelling
+
+- Írás közben a hibásnak tűnő szavak alatt hullámos vonal van, a cellákban, a szerkesztőlécen, a jegyzetekben és az alakzatok szövegének írásakor. Jobb gombbal (vagy Shift+F10-zel) javaslatok jönnek, és megmondható, hogy a szó mindig jó: ezt a Mátrix jegyzi meg, a
+  Windows szótárába nem ír. Teljes nevet, kódot, címet, rövidítést nem húz alá. Papírra, PDF-be, fájlba nem kerül; kikapcsolható, a nyelve választható. / While you type, words that look wrong have a wavy line in cells, in the bar above the sheet, in notes and where
+  the words of a shape are written. The right button (or Shift+F10) gives suggestions, and a word can be called always right: Mátrix remembers that and writes nothing into the dictionary of Windows. Full names, codes, addresses and abbreviations get no line. It
+  never gets onto paper, into a PDF or a file; it can be turned off, and its language can be chosen.
+- Automatikus javítás: a gyakori elütéseket (hgoy → hogy) a beírás után kijavítja, kiírja, mit javított, és a szót megjelöli. Egy visszavonás visszahozza, amit beírtál, és azt a szót többet nem javítja. Számhoz, dátumhoz, képlethez, kódhoz, webcímhez, e-mail-címhez, csupa
+  nagybetűs szóhoz nem nyúl. Saját cserék is megadhatók; az egész kikapcsolható. / Automatic correction: common slips (teh → the) are corrected after typing; it says what was corrected and marks the word. One step back brings back what you typed, and that word is not
+  corrected any more. Numbers, dates, formulas, codes, web and e-mail addresses and words in capitals are left alone. You can add replacements of your own, and turn all of it off.
+- Az F7 a jegyzetek szavain is végigmegy. / F7 goes through the words of notes as well.
+- Javítva: a „Javítás mindenhol” az e-mail-címekben és webcímekben is átírta a szót. / Fixed: “Correct it everywhere” changed the word inside e-mail and web addresses, too.
+- Javítva: ha egy szó kijavítása után a szövegből dátum lett volna („márcc 5”), a cella szöveg maradt, de dátumformát kapott. / Fixed: when a corrected text would have been a day (“marcch 5”), the cell stayed a text but was given the format of a day.
+- Ha a Windowsban nincs szótár a szöveg nyelvéhez, a program ezt egyszer megmondja, és semmit nem húz alá. / When Windows has no dictionary for the language, the program says so once and underlines nothing.
+
+### Az Excel makrói / Macros of Excel
+
+- Maguktól induló Excel-makrók (a fájl megnyitásakor, egy cella átírásakor): ki vannak kapcsolva, amíg be nem kapcsolod őket. A kérdés felsorolja, melyik mikor indulna, melyik nem futtatható és
+  miért; az engedély csak addig szól, amíg a fájl nyitva van, és bármikor visszavonható. Hiba vagy leállítás után a beírt adat megmarad. Az egymást végtelenül kiváltó makrókat a program
+  megállítja. Mentéskor, bezáráskor és nyomtatáskor semmi nem indul el. / Macros of Excel that start by themselves (when the file is opened, when a cell is changed): they are off until you switch
+  them on. The question lists which one would start when, and which cannot be run and why; you agree only for as long as the file is open, and can take it back at any time. After an error, or when
+  you stop one, what you have entered stays. Macros that set off one another without an end are stopped. Nothing starts when you save, close or print.
+- Javítva: beillesztés után a következő sorbeszúrás még egyszer beszúrta a másolt cellákat; a másolás most ott ér véget, ahol az Excelben. / Put right: after pasting, the next row that was put in got the copied cells
+  once more; copying ends where it does in Excel now.
+- Javítva: ha másolás és beillesztés között megváltozott a másolt cella, a makró a régi értéket illesztette be; az Excel az újat. / Put right: when the copied cell had changed between copying and pasting, a macro pasted the
+  old value; Excel pastes the new one.
+- Javítva: olyan makró után, amely a fájlban tárolhatatlan betűt írt egy névbe vagy formátumba, nem lehetett menteni. / Put right: after a macro that had written a letter no file can hold into a name or a format, the
+  workbook could not be saved.
+- Egy makró másik, már nyitva lévő munkafüzetet is használhat, ha név szerint odaadod neki: csak olvasásra, vagy írásra is. A változás ott is egyetlen lépésben visszavonható. Fájlt megnyitni,
+  felsorolni, menteni vagy bezárni nem tud. / A macro can use another workbook that is open already when you let it have that one, asked for by its name: for reading only, or for changing as well.
+  What it changes there is a single step to undo, too. It cannot open, list, save or close files.
+- Diagram Excel-makróból: `ChartObjects`, `Shapes.AddChart2`, `SetSourceData`, `ChartType`, `SeriesCollection`, `Axes`, címek, jelmagyarázat, színek. / Charts in macros of Excel: `ChartObjects`,
+  `Shapes.AddChart2`, `SetSourceData`, `ChartType`, `SeriesCollection`, `Axes`, titles, legend, colours.
+- Kimutatás Excel-makróból: `PivotCaches.Create`, `CreatePivotTable`, `AddDataField`, `PivotFields`, `PivotItems`, `RefreshTable`, elrendezés és részösszegek; csak a munkafüzet saját celláiból. /
+  Pivot tables in macros of Excel: `PivotCaches.Create`, `CreatePivotTable`, `AddDataField`, `PivotFields`, `PivotItems`, `RefreshTable`, layout and subtotals; only from cells of the workbook.
+- Alakzat Excel-makróból: `Shapes.AddShape`, `AddTextbox`, `AddLine`, `AddConnector`, hely, méret, forgatás, szín, vonal, szöveg, sorrend, csoport, törlés. / Shapes in macros of Excel:
+  `Shapes.AddShape`, `AddTextbox`, `AddLine`, `AddConnector`, place, size, turning, colours, lines, text, order, groups, deleting.
+- Nyomtatási beállítás és nézet Excel-makróból: `PageSetup`, oldaltörések, `ActiveWindow.View`, `SplitRow`, `SplitColumn`, `FreezePanes`. Nyomtatni és PDF-et menteni makró nem tud. / Page settings
+  and views in macros of Excel: `PageSetup`, page breaks, `ActiveWindow.View`, `SplitRow`, `SplitColumn`, `FreezePanes`. No macro can print or save a PDF.
+- Az új részek eredménye is össze van mérve az Excellel (több mint 60 makró, 900 sor); a néhány eltérés le van írva, és amit a program nem tud, azt futás előtt vagy a megállás helyén megmondja. / What the
+  new parts give was compared with Excel as well (more than 60 macros, 900 lines); the few differences are written down, and what the program cannot do it says before the start or where it stops.
+
+## 0.3.0 – külön nem jelent meg / not released by itself
+
+Minden, ami itt áll, a 0.4.0-ban van benne; a 0.2.0 sem jelent meg külön. / All that is written here is in 0.4.0; there was no separate 0.2.0 either.
 
 **Röviden:** megnyitja a jelszavas, a régi (xls), a bináris (xlsb) és a LibreOffice-ban készült (ods) fájlokat, és a bankok „xls” néven adott letöltéseit. PDF-et ment. Megmutatja,
 honnan jön egy szám, és kikeresi, mekkora szám kell egy kívánt eredményhez. Szűr szín, időszak és nagyság szerint, és egy-két mintából kitölti az oszlopot. Alakzatok, szövegdobozok, új
@@ -284,6 +590,8 @@ everybody is advised to change to it.
 - Javítva: a munkafüzet egy helyére mutató hivatkozás egy képen vagy alakzaton elromlott, ha a lapra új kép vagy diagram került; a cella szövegét mutató alakzat nem követte a beszúrt sorokat; az elforgatott, tükrözött, körbevágott képek most úgy
   látszanak, ahogy az Excelben; a diagramok árnyalatai az Excel színeivel egyeznek. / Fixed: a link of a picture or shape to a place in the workbook broke when a new picture or chart was put on the sheet; a shape showing the text of a cell did not follow
   rows put in; turned, mirrored and cropped pictures are shown as in Excel; the tints of charts are the colours of Excel.
+- Javítva: egyetlen félkövér betű egy `_x000D_` alakú jelet tartalmazó szövegben (rosszul átalakított listákban gyakori) menthetetlenné tette a munkafüzetet. / Put right: a single bold letter in a text with a sign like
+  `_x000D_` in it (common in badly converted lists) made the workbook impossible to save.
 - Javítva: a „990,-” összeg szövegfájlból mínusznak látszott; az Excelből másolt táblázat egymás melletti üres cellái összevonva kerültek be. / Fixed: the
   amount "990,-" in a text file was taken for a negative one; empty cells beside each other in a table copied from Excel came in merged.
 - Nagyon nagy betűnél a fájlról szóló üzenet mellett is látszik a munkalap. / With very large letters the sheet can be seen beside the

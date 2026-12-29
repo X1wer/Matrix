@@ -20,6 +20,12 @@ public sealed record FormulaSyntax(char Decimal, char Argument, char ArrayColumn
 
     /// <summary>Functions there are besides those of the cells.</summary>
     public Func<string, FunctionInfo?>? Extra { get; init; }
+
+    /// <summary>What another workbook is called for people, by the number files give it: "[1]" is "[Prices.xlsx]".</summary>
+    public Func<string, string>? BookShown { get; init; }
+
+    /// <summary>The number of another workbook by what somebody has typed; null when there is none like that.</summary>
+    public Func<string, string?>? BookMeant { get; init; }
 }
 
 public sealed class FormulaException(string message, int position, FunctionInfo? function = null) : Exception(message)

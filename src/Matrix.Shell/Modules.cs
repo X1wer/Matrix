@@ -80,6 +80,11 @@ public interface IDocument
     /// <summary>Finishes typing in progress; false when what was typed cannot be accepted (the view says why).</summary>
     bool EndEditing();
 
+    /// <summary>
+    /// What the last entry has set off comes to its end first, whether it takes a moment or asks something: a macro that starts by itself. Before the document is written, printed or closed.
+    /// </summary>
+    Task SettleAsync() => Task.CompletedTask;
+
     /// <summary>What the user has to know before the document is written to this file, one after the other.</summary>
     IEnumerable<SaveConcern> ConcernsAbout(string path, bool isOwnFile);
 

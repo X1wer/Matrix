@@ -70,7 +70,7 @@ public sealed partial class Editor
 
     private string FreeShapeName(HashSet<string> names, int what, int number)
     {
-        string Name(int n) => (what, Hungarian) switch { (1, true) => "Vonal ", (1, _) => "Line ", (2, true) => "Szövegdoboz ", (2, _) => "Text box ", (_, true) => "Alakzat ", _ => "Shape " } + n.ToString(CultureInfo.InvariantCulture);
+        string Name(int n) => (what, Hungarian) switch { (1, true) => "Vonal ", (1, _) => "Line ", (2, true) => "Szövegdoboz ", (2, _) => "Text box ", (3, true) => "Csoport ", (3, _) => "Group ", (4, true) => "Ikon ", (4, _) => "Icon ", (_, true) => "Alakzat ", _ => "Shape " } + n.ToString(CultureInfo.InvariantCulture);
         var n = Math.Max(1, number - 1);
         while (names.Contains(Name(n)))
         {
@@ -144,6 +144,11 @@ public sealed partial class Editor
                 throw new EditRefusedException("refused.shapeKind");
             }
             ShapeEdit.SetKind(content, kind);
+            if (HasTies(sheet) && Lie(sheet) is var lying && lying.Lines.Find(l => !l.IsInside && l.Drawing.Index == drawing.Index) is { Line: { } line } && content.Parent is { } anchor)
+            {
+                // Tied to shapes it finds its way between them anew.
+                Lay(sheet, anchor, content, LieOf(kind, lying, line.Part.Begin, line.Part.End, line.Ends), ShapePicture.Bare(content) ?? line.Part);
+            }
         });
     }
 
@@ -173,6 +178,7 @@ public sealed partial class Editor
             frame.SetAttributeValue("flipV", flipY ? 1 : null);
             SetAnchor(anchor, place, true);
             SetFrame(content, place, true);
+            LetGo(sheet, drawing, content, place);
             package.Set(part, root);
         });
     }
@@ -188,7 +194,7 @@ public sealed partial class Editor
         {
             if (anchor.Element(n + name) is { } e)
             {
-                e.ReplaceNodes(new XElement(n + "col", at.Col), new XElement(n + "colOff", Emu(offset.X)), new XElement(n + "row", at.Row), new XElement(n + "rowOff", Emu(offset.Y)));
+                e.ReplaceNodes(new XElement(n + "col", at.Col), new XElement(n + "colOff", Whole(offset.X)), new XElement(n + "row", at.Row), new XElement(n + "rowOff", Whole(offset.Y)));
             }
         }
         Corner("from", place.From, place.FromOffset);
@@ -209,10 +215,20 @@ public sealed partial class Editor
         }
         var turn = double.TryParse((string?)frame.Attribute("rot"), NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ? r / 60_000 : 0;
         var (off, ext) = new ShapePose(turn, false, false, place.Corner, place.Size).Frame;
-        frame.Elements().FirstOrDefault(e => e.Name.LocalName == "off")?.ReplaceAttributes(new XAttribute("x", Emu(off.X)), new XAttribute("y", Emu(off.Y)));
+        frame.Elements().FirstOrDefault(e => e.Name.LocalName == "off")?.ReplaceAttributes(new XAttribute("x", Whole(off.X)), new XAttribute("y", Whole(off.Y)));
         if (resized)
         {
+            KeepMeasure(content);
             frame.Elements().FirstOrDefault(e => e.Name.LocalName == "ext")?.ReplaceAttributes(new XAttribute("cx", Emu(ext.X)), new XAttribute("cy", Emu(ext.Y)));
+        }
+    }
+
+    /// <summary>An outline that counts in the measure of its shape says so itself before the shape gets another size: it is as large afterwards as it is seen.</summary>
+    private static void KeepMeasure(XElement content)
+    {
+        if (content.Name.LocalName is not "grpSp" && Drawing.Child(Drawing.Child(content, "spPr"), "custGeom") is { } outline && ShapePicture.Bare(content) is { Box: var box } && ShapeGeometry.Measured(outline, box.Width, box.Height) is var told && told != outline)
+        {
+            outline.ReplaceWith(told);
         }
     }
 
@@ -223,7 +239,8 @@ public sealed partial class Editor
         using var note = Note(sheet, drawing, name => new OrderObjectStep(name, way));
         CheckObjects(sheet);
         note?.Keep();
-        var count = Drawing.Of(sheet).Count;
+        // Also those that are not shown have their place.
+        var count = Book.Package is { } all && DrawingPart(sheet, all) is { } lying && all.Xml(lying) is { } root2 ? Drawing.Anchors(root2).Count() : 0;
         var index = way switch { LayerMove.Front => count - 1, LayerMove.Back => 0, LayerMove.Forward => Math.Min(count - 1, drawing.Index + 1), _ => Math.Max(0, drawing.Index - 1) };
         if (index == drawing.Index)
         {
@@ -253,6 +270,55 @@ public sealed partial class Editor
         return index;
     }
 
+    /// <summary>What only macros change about something that lies on a sheet.</summary>
+    /// <param name="Name">What it is called.</param>
+    /// <param name="Hidden">It is not shown.</param>
+    /// <param name="GoesWith">"twoCell": it moves and is sized with the cells; "oneCell": it only moves; "absolute": neither.</param>
+    /// <param name="Locked">Its height goes along with its width.</param>
+    internal sealed record DrawingTraits(string? Name = null, bool? Hidden = null, string? GoesWith = null, bool? Locked = null);
+
+    internal void SetTraits(Sheet sheet, Drawing drawing, DrawingTraits traits) =>
+        ChangeDrawing("undo.dressShape", sheet, drawing, Area.Of(drawing.From.Row, drawing.From.Col), (anchor, root, package, part) =>
+        {
+            if (Drawing.Content(anchor) is not { } content || content.Descendants().FirstOrDefault(e => e.Name.LocalName == "cNvPr") is not { } about)
+            {
+                return;
+            }
+            if (traits.Name is { } name)
+            {
+                about.SetAttributeValue("name", OoxmlPackage.Proper(name));
+            }
+            if (traits.Hidden is { } hidden)
+            {
+                about.SetAttributeValue("hidden", hidden ? 1 : null);
+            }
+            if (traits.GoesWith is { } with && anchor.Name.LocalName == "twoCellAnchor")
+            {
+                anchor.SetAttributeValue("editAs", with == "twoCell" ? null : with);
+            }
+            if (traits.Locked is { } locked && LocksOf(content, locked) is { } locks)
+            {
+                locks.SetAttributeValue("noChangeAspect", locked ? 1 : null);
+            }
+            package.Set(part, root);
+        });
+
+    /// <summary>Where a shape or a picture says what may not be changed about it.</summary>
+    internal static XElement? LocksOf(XElement content, bool make)
+    {
+        var (holder, name) = content.Name.LocalName switch { "sp" => ("cNvSpPr", "spLocks"), "cxnSp" => ("cNvCxnSpPr", "cxnSpLocks"), "pic" => ("cNvPicPr", "picLocks"), _ => ("", "") };
+        if (holder.Length == 0 || content.Descendants().FirstOrDefault(e => e.Name.LocalName == holder) is not { } about)
+        {
+            return null;
+        }
+        var locks = about.Elements().FirstOrDefault(e => e.Name.LocalName == name);
+        if (locks is null && make)
+        {
+            about.AddFirst(locks = new XElement(Dml + name));
+        }
+        return locks;
+    }
+
     // ---- Copying ----
 
     /// <summary>It can be laid somewhere else as a shape: whatever else it hangs together with is a picture that fills it, or a link, which stays behind.</summary>
@@ -267,11 +333,13 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.shapeKind");
         }
-        if (found.DescendantsAndSelf().Any(e => e.Name.LocalName is "graphicFrame" or "contentPart"))
+        if (found.DescendantsAndSelf().Any(e => e.Name.LocalName is "graphicFrame" or "contentPart" || e.Name is { LocalName: "m", NamespaceName: "http://schemas.microsoft.com/office/drawing/2010/main" }))
         {
-            // A group with a chart or handwriting in it: these are parts of their own, and a frame that leads to none would make the whole file damaged for Excel.
+            // A group with a chart or handwriting in it: these are parts of their own, and a frame that leads to none would make the whole file damaged for Excel. An equation is only
+            // allowed inside a frame of its own, with a picture for older programs.
             throw new EditRefusedException("refused.shapeHolds");
         }
+        CarryNames(found);
         var content = new XElement(found);
         // Neither a link nor a macro goes along: both would lead somewhere the user has not seen.
         content.Descendants().Where(e => e.Name.LocalName is "hlinkClick" or "hlinkHover" or "hlinkMouseOver").ToList().ForEach(e => e.Remove());
@@ -300,7 +368,7 @@ public sealed partial class Editor
     {
         CheckObjects(sheet);
         var isOwn = Book.Sheets.Contains(clip.Sheet);
-        var old = clip.IsCut && isOwn ? Drawing.Of(clip.Sheet).FirstOrDefault(d => d.Index == clip.Drawing.Index && d.Name == clip.Drawing.Name) : null;
+        var old = clip.IsCut && isOwn ? Drawing.Of(clip.Sheet).FirstOrDefault(d => d.Index == clip.Drawing.Index && IsSameName(d.Name, clip.Drawing.Name)) : null;
         if (old is not null)
         {
             CheckObjects(clip.Sheet);
@@ -318,9 +386,16 @@ public sealed partial class Editor
                 var names = Drawing.Of(sheet).Select(d => d.Name).ToHashSet();
                 var content = new XElement(clip.Content);
                 var next = number;
+                // Cut and laid somewhere else on its sheet it is still the same one: the lines that are tied to it come along.
+                var isSame = old is not null && clip.Sheet == sheet;
+                var numbers = new Dictionary<string, int>();
                 foreach (var about in content.Descendants().Where(e => e.Name.LocalName == "cNvPr"))
                 {
-                    about.SetAttributeValue("id", next++);
+                    if (!isSame)
+                    {
+                        numbers.TryAdd((string?)about.Attribute("id") ?? "", next);
+                        about.SetAttributeValue("id", next++);
+                    }
                     // An identity of its own that newer programs give it: two of the same would be one and the same thing.
                     about.Elements().Where(e => e.Name.LocalName == "extLst").Remove();
                 }
@@ -328,10 +403,22 @@ public sealed partial class Editor
                 {
                     var isLine = content.Name.LocalName == "cxnSp";
                     var isBox = content.Descendants().Any(e => e.Name.LocalName == "cNvSpPr" && (string?)e.Attribute("txBox") is "1" or "true") && content.Name.LocalName == "sp";
-                    content.Descendants().FirstOrDefault(e => e.Name.LocalName == "cNvPr")?.SetAttributeValue("name", FreeShapeName(names, isLine ? 1 : isBox ? 2 : 0, number));
+                    content.Descendants().FirstOrDefault(e => e.Name.LocalName == "cNvPr")?.SetAttributeValue("name", Diagram.NameOfCopy(clip.Drawing.Name, number) ?? FreeShapeName(names, isLine ? 1 : isBox ? 2 : content.Name.LocalName == "grpSp" ? 3 : 0, number));
                 }
-                // What a line was fastened to is somewhere else.
-                content.Descendants().Where(e => e.Name.LocalName is "stCxn" or "endCxn").ToList().ForEach(e => e.Remove());
+                // What a line was tied to is somewhere else, unless it is in the same group.
+                foreach (var tie in content.DescendantsAndSelf().Where(e => e.Name.LocalName is "stCxn" or "endCxn").ToList())
+                {
+                    if (isSame && content.Name.LocalName == "grpSp" && content.Descendants().Any(e => e.Name.LocalName == "cNvPr" && (string?)e.Attribute("id") == (string?)tie.Attribute("id")))
+                    {
+                        continue;
+                    }
+                    if (!isSame && numbers.TryGetValue((string?)tie.Attribute("id") ?? "", out var now) && content.Name.LocalName == "grpSp")
+                    {
+                        tie.SetAttributeValue("id", now);
+                        continue;
+                    }
+                    tie.Remove();
+                }
                 if (!isOwn)
                 {
                     // The cell it showed is in another workbook; what it said stays.

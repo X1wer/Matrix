@@ -28,6 +28,7 @@
     <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding RedoCommand}" />
     <KeyBinding Key="F" Modifiers="Alt" Command="{Binding MenuCommand}" />
     <KeyBinding Key="F1" Command="{Binding HelpCommand}" />
+    <KeyBinding Key="F11" Command="{Binding FullScreenCommand}" />
   </Window.InputBindings>
 
   <Grid x:Name="Root">
@@ -39,6 +40,15 @@
     <!-- Title bar -->
     <Border x:Name="HeaderBar" Background="{DynamicResource MxHeaderBrush}" Padding="10,6">
       <DockPanel>
+        <!-- The way out of the whole screen: always there, always first -->
+        <Button x:Name="LeaveFull" DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Command="{Binding FullScreenCommand}" MinHeight="46" Padding="14,2" Margin="0,0,10,0"
+                Visibility="{Binding IsFullScreen, Converter={StaticResource VisibleWhen}}" ToolTip="{l:T Full_Leave}" AutomationProperties.Name="{l:T Full_Leave}">
+          <StackPanel Orientation="Horizontal">
+            <s:Symbol Glyph="&#xE73F;" />
+            <TextBlock x:Name="LeaveFullText" Text="{l:T Full_Leave}" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="19" />
+            <TextBlock x:Name="LeaveFullShort" Text="{l:T Full_LeaveShort}" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="19" Visibility="Collapsed" />
+          </StackPanel>
+        </Button>
         <Button DockPanel.Dock="Left" Style="{StaticResource HeaderButton}" Command="{Binding BackCommand}" Margin="0,0,8,0"
                 Visibility="{Binding CanGoBack, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{l:T Common_Back}">
           <StackPanel Orientation="Horizontal">
@@ -46,13 +56,15 @@
             <TextBlock Text="{l:T Common_Back}" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="19" />
           </StackPanel>
         </Button>
-        <Button DockPanel.Dock="Left" Style="{StaticResource HeaderButton}" Command="{Binding MenuCommand}" Margin="0,0,8,0"
+        <Border x:Name="MenuRoom" DockPanel.Dock="Left">
+        <Button Style="{StaticResource HeaderButton}" Command="{Binding MenuCommand}" Margin="0,0,8,0"
                 Visibility="{Binding IsDocumentShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{l:T Menu_Title}">
           <StackPanel Orientation="Horizontal">
             <s:Symbol Glyph="&#xE700;" />
             <TextBlock Text="{l:T Menu_Title}" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="19" />
           </StackPanel>
         </Button>
+        </Border>
         <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource HeaderTool}" Command="{Binding HelpCommand}" ToolTip="{l:T Help_Hint}" AutomationProperties.Name="{l:T Help_Title}">
           <s:Symbol Glyph="&#xE897;" />
         </Button>
@@ -61,7 +73,7 @@
             <Button Style="{StaticResource HeaderTool}" Command="{Binding UndoCommand}" ToolTip="{Binding UndoHint}" AutomationProperties.Name="{l:T Common_Undo}">
               <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE7A7;" /><TextBlock Text="{l:T Common_Undo}" Margin="8,0,2,0" VerticalAlignment="Center" /></StackPanel>
             </Button>
-            <Button Style="{StaticResource HeaderTool}" Command="{Binding RedoCommand}" ToolTip="{Binding RedoHint}" AutomationProperties.Name="{l:T Common_Redo}">
+            <Button x:Name="RedoButton" Style="{StaticResource HeaderTool}" Command="{Binding RedoCommand}" ToolTip="{Binding RedoHint}" AutomationProperties.Name="{l:T Common_Redo}">
               <s:Symbol Glyph="&#xE7A6;" />
             </Button>
             <Button Style="{StaticResource HeaderTool}" Command="{Binding SaveCommand}" AutomationProperties.Name="{l:T Common_Save}" ToolTip="Ctrl+S">
@@ -104,6 +116,14 @@
     <Grid Grid.RowSpan="2" Background="{DynamicResource MxOverlayBrush}" Visibility="{Binding HasDialog, Converter={StaticResource VisibleWhen}}" KeyboardNavigation.TabNavigation="Cycle">
       <Border Style="{StaticResource Card}" DataContext="{Binding Dialog}" MaxWidth="720" Margin="20" Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
         <ScrollViewer x:Name="DialogScroll" VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}" AutomationProperties.Name="{Binding Text}">
+          <ScrollViewer.Style>
+            <!-- A long text does not touch the bar beside it. -->
+            <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
+              <Style.Triggers>
+                <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible"><Setter Property="Padding" Value="0,0,14,0" /></Trigger>
+              </Style.Triggers>
+            </Style>
+          </ScrollViewer.Style>
           <StackPanel>
             <TextBlock Style="{StaticResource Heading}" Text="{Binding Title}" Margin="0,0,0,12" FontSize="26" />
             <TextBlock Style="{StaticResource Body}" Text="{Binding Text}" Margin="0,0,0,18" FontSize="19" LineHeight="28" />

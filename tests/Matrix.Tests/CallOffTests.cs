@@ -4,10 +4,12 @@ using System.Globalization;
 using Matrix.Common.Editing;
 using Matrix.Common.Files;
 using Matrix.Common.Ooxml;
+using Matrix.Sheets.Charts;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 using Matrix.Sheets.Pivots;
 using Xunit;
 using Xunit.Abstractions;
@@ -34,6 +36,9 @@ public class CallOffTests(ITestOutputHelper output)
         c["H2"] = "=SZUM(D:D)";
         c["H3"] = "=SORSZÁMLISTA(3)";
         c["H7"] = $"=FKERES(\"Rezsi\";B2:D{rows + 1};3;HAMIS)";
+        // Groups made by formulas, beside everything else.
+        c["AB1"] = $"=GROUPBY(B1:C{rows + 1};D1:D{rows + 1};SZUM;3)";
+        c["AG1"] = $"=PIVOTBY(B2:B{rows + 1};C2:C{rows + 1};D2:D{rows + 1};ÁTLAG)";
         ed.SetStyle(s, [Calc.Range("A1:F1")], new StyleChange { Bold = true });
         ed.SetStyle(s, [Calc.Range("B5:B9")], new StyleChange { Fill = 0xFFFF00 });
         ed.SetNote(s, new CellPos(3, 1), "Ezt nézd meg");
@@ -41,6 +46,12 @@ public class CallOffTests(ITestOutputHelper output)
         ed.SetHeight(s, 11, 11, 30);
         ed.ToggleFilter(s, Calc.Range($"A1:F{rows + 1}"));
         ed.DefineName("Összegek", s, Calc.Range($"D2:D{rows + 1}"));
+        // Texts that look like numbers, some of them called all right.
+        for (var i = 0; i < 20; i++)
+        {
+            ed.SetInput(s, i, 10, $"'{i * 3},5");
+        }
+        ed.SetQuiet(s, [Calc.Range("K3:K8")], SuspectKind.TextNumber, true);
         var bills = ed.AddSheet(1, "Számlák");
         for (var i = 0; i <= 20; i++)
         {
@@ -51,12 +62,25 @@ public class CallOffTests(ITestOutputHelper output)
         ed.MakeTable(bills, Calc.Range("A1:C21"), true);
         ed.AddPivot(ed.PivotSourceOf(ed.ListAt(s, Calc.Range("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Fajták");
         ed.SetInput(s, rows + 4, 0, "=Számlák!C3+D3");
+        ed.SaveCase(s, "Drága", [(new CellPos(1, 3), 5000), (new CellPos(2, 3), 6000)]);
+        // Shapes with a line between them, a group, a diagram.
+        TiedLineTests.Shape(c, "rect", 1500, 100);
+        TiedLineTests.Shape(c, "ellipse", 1800, 400);
+        ed.ConnectShapes(s, "straightConnector1", LineEnd.On(Drawing.Of(s)[^2].Id), LineEnd.On(Drawing.Of(s)[^1].Id));
+        TiedLineTests.Shape(c, "rect", 1500, 700);
+        TiedLineTests.Shape(c, "rect", 1800, 700);
+        ed.GroupShapes(s, [.. Drawing.Of(s).TakeLast(2)]);
+        ed.AddDiagram(s, new DiagramForm(DiagramKind.List), "Alma\nKörte", TiedLineTests.Put(s, 1500, 900, 400, 200));
+        ed.MakeWhatIfTable(s, new WhatIfTable([new(null, new CellPos(0, 7), "Összesen")], new(new CellPos(1, 3), "Első", [100, 200, 300]), null, new CellPos(50, 9)));
         return c;
     }
 
     private static readonly Dictionary<string, Action<Editor, Sheet>> Edits = new()
     {
         ["sort"] = (ed, s) => ed.Sort(s, ed.ListRegion(s, Calc.Range("C5")), [new SortKey(2, true), new SortKey(3, false)], true),
+        ["window cut"] = (ed, s) => ed.CutWindow(s, new WindowCut(100, 200)),
+        ["other view"] = (ed, s) => ed.LookAt(s, ViewKind.Pages),
+        ["page break moved"] = (ed, s) => ed.MoveBreak(s, true, 20, 40, 70),
         ["sort by words"] = (ed, s) => ed.Sort(s, Calc.Range("A1:F41"), [new SortKey(1, false) { Order = ["Ruha", "Rezsi"] }], true),
         ["insert rows"] = (ed, s) => ed.InsertRows(s, 4, 3),
         ["delete rows"] = (ed, s) => ed.DeleteRows(s, 4, 3),
@@ -69,12 +93,21 @@ public class CallOffTests(ITestOutputHelper output)
         ["looks"] = (ed, s) => ed.SetStyle(s, [Calc.Range("A2:F41")], new StyleChange { Italic = true, Fill = 0xCCFFCC }),
         ["borders"] = (ed, s) => ed.SetBorders(s, [Calc.Range("A2:F41")], BorderKind.All),
         ["typed everywhere"] = (ed, s) => ed.SetInputs(s, [Calc.Range("J1:L40")], new CellPos(0, 9), "=D2+1"),
+        ["a formula that makes groups"] = (ed, s) => ed.SetInput(s, 0, 40, "=GROUPBY(A2:C41;D2:E41;VÍZSZ.HALMOZÁS(SZUM;DARAB;LAMBDA(x;MAX(x)));;2)"),
+        ["worked out here"] = (ed, s) => ed.WorkOutHere(s, new CellPos(0, 27)),
         ["fill"] = (ed, s) => ed.Fill(s, Calc.Range("E2:F3"), Calc.Range("E2:F70"), false),
         ["fill by example"] = (ed, s) => ed.FillByExample(s, new CellPos(1, 6), null),
         ["copy and paste"] = (ed, s) => ed.Paste(ed.Copy(s, Calc.Range("A1:F41")), s, Calc.Range("N3")),
         ["paste turned"] = (ed, s) => ed.Paste(ed.Copy(s, Calc.Range("A1:F41")), s, Calc.Range("N3"), new PasteHow { Turned = true }),
         ["paste added"] = (ed, s) => ed.Paste(ed.Copy(s, Calc.Range("D2:D41")), s, Calc.Range("D2"), new PasteHow(PasteWhat.Values) { Sum = PasteSum.Add }),
         ["cut and paste"] = (ed, s) => ed.Paste(ed.Cut(s, Calc.Range("A1:F41")), s, Calc.Range("N3")),
+        ["a word put right everywhere"] = (ed, s) =>
+        {
+            var walk = new SpellWalk(ed, s, null, t => t == "Rezsi" || t.StartsWith("Ezt", StringComparison.Ordinal) ? [(0, t == "Rezsi" ? 5 : 3)] : [], _ => false);
+            walk.Next();
+            walk.FixAll("Lakás");
+        },
+        ["a slip put right in many cells"] = (ed, s) => ed.CorrectTyped(s, new CellPos(1, 1), [Calc.Range("B2:B30")], "összesen"),
         ["replace"] = (ed, s) => ed.ReplaceAll(s, new FindOptions("e") { InFormulas = true }, "x"),
         ["filter"] = (ed, s) => ed.SetFilter(s, Calc.Range("A1:F41"), null, 1, new FilterChoice { Rules = [new FilterRule("equal", "R*")] }),
         ["table"] = (ed, s) => ed.MakeTable(s, Calc.Range("A1:F41"), true),
@@ -84,17 +117,59 @@ public class CallOffTests(ITestOutputHelper output)
         ["repeats"] = (ed, s) => ed.RemoveRepeats(ed.FindRepeats(ed.ListAt(s, Calc.Range("A1")), [1, 2])),
         ["subtotals"] = (ed, s) => ed.AddSubtotals(ed.ListAt(s, Calc.Range("A1")), new SubtotalPlan(1, TotalKind.Sum, [3]) { Sort = true }),
         ["summary"] = (ed, s) => ed.AddSummary(ed.ListAt(s, Calc.Range("A1")), new SummaryPlan(1, GroupUnit.Value, 3, TotalKind.Sum), "Összesen"),
+        ["gather by place"] = (ed, s) => ed.Gather(new GatherPlan([.. s.Book.Sheets.Where(x => x.IsWorksheet).Take(3)], GatherBy.Place, TotalKind.Sum, false), "Együtt"),
+        ["gather by labels"] = (ed, s) => ed.Gather(new GatherPlan([s, s.Book.FindSheet("Számlák")!], GatherBy.Labels, TotalKind.Max, true), "Együtt"),
+        ["keep a case"] = (ed, s) => ed.SaveCase(s, "Harmadik", [.. Enumerable.Range(1, 30).Select(i => (new CellPos(i, 3), (CellValue?)(i * 2.0)))]),
+        ["show a case"] = (ed, s) => ed.ShowCase(s, "Drága"),
+        ["cases beside each other"] = (ed, s) => ed.ReportCases(s, [new CellPos(0, 7), new CellPos(1, 7)], new Dictionary<CellPos, string>(), "Esetek"),
+        ["a what if table"] = (ed, s) => ed.MakeWhatIfTable(s, new WhatIfTable([new(null, new CellPos(0, 7), "Összesen")], new(new CellPos(1, 3), "Első", [.. Enumerable.Range(1, 40).Select(i => i * 10.0)]), new(new CellPos(2, 3), "Második", [1, 2, 3]), new CellPos(3, 14))),
+        ["delete a what if table"] = (ed, s) => ed.DeleteWhatIfTable(s, DataTables.In(s)[0]),
+        ["looking ahead"] = (ed, s) =>
+        {
+            Smoothing.Forget();
+            ed.MakeForecast(new ForecastPlan(s, Calc.Range("D2:D41"), null, 10, 0, .9, false), "Előre");
+        },
+        ["rows on several sheets"] = (ed, s) => OnAll(ed, s, x => ed.InsertRows(x, 1, 2)),
+        ["typed on several sheets"] = (ed, s) => OnAll(ed, s, x => ed.SetInputs(x, [Calc.Range("J1:L40")], new CellPos(0, 9), "=D2+1")),
+        ["looks on several sheets"] = (ed, s) => OnAll(ed, s, x => ed.SetStyle(x, [Calc.Range("J2:M41")], new StyleChange { Italic = true })),
         ["split"] = (ed, s) =>
         {
             var (list, column) = ed.SplitColumnFor(s, Calc.Range("C2"));
             ed.SplitText(list, column, new SplitPlan(), insert: true);
         },
         ["copy a sheet"] = (ed, s) => ed.DuplicateSheet(s),
+        ["what is called all right"] = (ed, s) => ed.SetQuiet(s, [Calc.Range("E2:E9"), Calc.Range("F4:F5")], SuspectKind.Differs, true),
+        ["numbers out of texts"] = (ed, s) => ed.MakeNumbers(s, [Calc.Range("K1:L40")]),
         ["delete a sheet"] = (ed, s) => ed.DeleteSheet(s.Book.FindSheet("Számlák")!),
         ["rename a sheet"] = (ed, s) => ed.RenameSheet(s.Book.FindSheet("Számlák")!, "Más név"),
         ["refresh a pivot table"] = (ed, s) => ed.RefreshPivot(s.Book.Sheets.SelectMany(x => x.Pivots.All).First()),
+        ["groups in a pivot table"] = (ed, s) => ed.GroupPivot(s.Book.Sheets.SelectMany(x => x.Pivots.All).First() is var t ? t : null!, ed.PivotColumnsToGroup(t)[0], [.. ed.PivotPartiesOf(t, ed.PivotColumnsToGroup(t)[0]).Alone.Take(2)], "Együtt"),
+        ["a calculated field in a pivot table"] = (ed, s) => ed.SetPivotField(s.Book.Sheets.SelectMany(x => x.Pivots.All).First() is var t ? t : null!, null, "Számítás", ed.PivotDeskOf(t, null) is var desk ? desk.Try("'" + desk.Numbers[0].Replace("'", "''", StringComparison.Ordinal) + "'*2").Formula : ""),
+        ["a chart of a pivot table"] = (ed, s) => ed.AddPivotChart(s.Book.Sheets.SelectMany(x => x.Pivots.All).First(), new ChartForm(ChartKind.Column), null, PivotChartTests.Place),
+        ["choose in a pivot table"] = (ed, s) => ed.ChoosePivot(s.Book.Sheets.SelectMany(x => x.Pivots.All).First() is var t ? t : null!, Editor.LeversOf(t)[0].Field, [Editor.ItemsOf(t, Editor.LeversOf(t)[0].Field)[0].Name]),
+        ["a line between two shapes"] = (ed, s) => ed.ConnectShapes(s, "bentConnector3", LineEnd.On(Drawing.Of(s).First(d => d.Name == "Alakzat 1").Id), LineEnd.On(Drawing.Of(s).First(d => d.Name == "Alakzat 2").Id)),
+        ["a shape with a line moves"] = (ed, s) => ed.PlaceDrawing(s, Drawing.Of(s).First(d => d.Name == "Alakzat 1"), TiedLineTests.Put(s, 900, 700, 120, 60), false),
+        ["shapes together"] = (ed, s) => ed.GroupShapes(s, [.. Drawing.Of(s).Where(d => d.Name is "Alakzat 1" or "Alakzat 2" or "Vonal 3")]),
+        ["shapes apart"] = (ed, s) => ed.UngroupShape(s, Drawing.Of(s).First(d => d.Name.StartsWith("Csoport", StringComparison.Ordinal))),
+        ["a diagram"] = (ed, s) => ed.AddDiagram(s, new DiagramForm(DiagramKind.Tree), "Nagymama\n- Péter\n- Kati", TiedLineTests.Put(s, 900, 700, 500, 260)),
+        ["another diagram"] = (ed, s) => ed.ChangeDiagram(s, Drawing.Of(s).First(Editor.IsDiagram), new DiagramForm(DiagramKind.Cycle), "Egy\nKettő\nHárom"),
         ["arrange a pivot table"] = (ed, s) => ed.ChangePivot(s.Book.Sheets.SelectMany(x => x.Pivots.All).First(), new PivotPlan { Rows = [new PivotBy(2)], Columns = [new PivotBy(1)], Values = [new PivotAsk(3, PivotFunction.Count)] }),
     };
+
+    /// <summary>All sheets that can be are worked on together, for this one edit.</summary>
+    private static void OnAll(Editor ed, Sheet s, Action<Sheet> edit)
+    {
+        ed.SetTogether([.. s.Book.Sheets.Where(Editor.MayJoin)]);
+        Assert.True(ed.IsTogether);
+        try
+        {
+            ed.OnEach(s, Area.Of(0, 0), edit);
+        }
+        finally
+        {
+            ed.SetTogether([]);
+        }
+    }
 
     public static IEnumerable<object[]> Names() => Edits.Keys.Select(k => new object[] { k });
 

@@ -114,11 +114,13 @@ public static class RuleText
 }
 
 /// <summary>A rule in the list.</summary>
-public sealed record RuleItem(FormatRule Rule, string Text, string Where, SampleLook Sample, bool CanChange, bool CanUp, bool CanDown);
+public sealed record RuleItem(FormatRule Rule, string Text, string Where, SampleLook Sample, bool CanChange, bool CanUp, bool CanDown, bool IsSlow = false);
 
 /// <summary>The colouring rules of the sheet ("conditional formatting").</summary>
 public sealed class RulesPanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private const int Most = 200;
 
     public RulesPanel(WorkbookViewModel book)
@@ -156,13 +158,14 @@ public sealed class RulesPanel : PanelViewModel
     public bool HasOrder => Items.Count > 1;
 
     private SheetRules? _read;
+    private int _times;
 
     private void Read()
     {
         var rules = Book.IsWorksheet ? Book.Sheet.Rules : null;
-        _read = rules;
+        (_read, _times) = (rules, Book.Book.RuleTimes.Version);
         var all = rules?.All ?? [];
-        Items = [.. all.Take(Most).Select((r, i) => new RuleItem(r, RuleText.Of(Editor, Book.Sheet, r), RuleText.Where(r.Areas), SampleLook.Of(r), Editor.Draft(Book.Sheet, r) is not null, i > 0, i < all.Count - 1))];
+        Items = [.. all.Take(Most).Select((r, i) => new RuleItem(r, RuleText.Of(Editor, Book.Sheet, r), RuleText.Where(r.Areas), SampleLook.Of(r), Editor.Draft(Book.Sheet, r) is not null, i > 0, i < all.Count - 1, rules!.IsSlow(r)))];
         More = all.Count > Most ? Loc.F("Rules_More", all.Count, Most) : null;
         Raise(nameof(Items));
         Raise(nameof(More));
@@ -173,7 +176,7 @@ public sealed class RulesPanel : PanelViewModel
     /// <summary>Moving about in the sheet does not change the list.</summary>
     public override void PlaceChanged()
     {
-        if (_read != (Book.IsWorksheet ? Book.Sheet.Rules : null))
+        if (_read != (Book.IsWorksheet ? Book.Sheet.Rules : null) || _times != Book.Book.RuleTimes.Version)
         {
             Read();
         }

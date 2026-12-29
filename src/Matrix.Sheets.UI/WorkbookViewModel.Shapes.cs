@@ -36,7 +36,9 @@ public sealed partial class WorkbookViewModel
 
     private void MakeShapeCommands()
     {
-        ShapeCommand = new RelayCommand(() => Open(new ShapePanel(this)), () => IsWorksheet);
+        MakeDrawingCommands();
+        // What a diagram of words is made of is changed as a list; its colours are a button further.
+        ShapeCommand = new RelayCommand(() => Open(ChosenPicture is { IsDiagram: true } or { IsSmartArt: true } ? new DiagramPanel(this) : new ShapePanel(this)), () => IsWorksheet);
         NewShapeCommand = new RelayCommand(() =>
         {
             ChoosePicture(null);
@@ -153,19 +155,9 @@ public sealed partial class WorkbookViewModel
         if (ShapePart.LiesAcross(p.Turn) != ShapePart.LiesAcross(turn))
         {
             var middle = new Point(r.X + (r.Width / 2), r.Y + (r.Height / 2));
-            r = new Rect(Math.Max(0, middle.X - (r.Height / 2)), Math.Max(0, middle.Y - (r.Width / 2)), r.Height, r.Width);
+            r = new Rect(middle.X - (r.Height / 2), middle.Y - (r.Width / 2), r.Height, r.Width);
         }
-        if (Do(() => Editor.TurnDrawing(Sheet, p.Drawing, turn, flipX ?? p.Flips.X, flipY ?? p.Flips.Y, room.PlaceOf(r))))
-        {
-            _view?.Grid.RedrawOverlay();
-        }
-    }
-
-    /// <summary>One end of a line is somewhere else now.</summary>
-    internal void MoveLineEnd(PictureInfo line, Point begin, Point end)
-    {
-        var place = SheetView.Grid.Room.PlaceOf(new Rect(begin, end));
-        if (Do(() => Editor.TurnDrawing(Sheet, line.Drawing, 0, end.X < begin.X, end.Y < begin.Y, place)))
+        if (Do(() => Editor.TurnDrawing(Sheet, p.Drawing, turn, flipX ?? p.Flips.X, flipY ?? p.Flips.Y, room.PlaceOf(r, mayLookOut: true))))
         {
             _view?.Grid.RedrawOverlay();
         }

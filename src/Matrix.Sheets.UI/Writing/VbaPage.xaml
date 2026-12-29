@@ -69,6 +69,19 @@
         <TextBlock x:Name="RunText" FontSize="17" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource MxTextBrush}" />
       </DockPanel>
     </Border>
+    <Border x:Name="StartsBar" Grid.Row="2" BorderThickness="2" CornerRadius="6" Padding="10,6" Margin="0,0,0,10" Background="{DynamicResource MxCardBrush}" BorderBrush="{DynamicResource MxBorderBrush}" Visibility="Collapsed">
+      <StackPanel>
+        <DockPanel x:Name="StartsPart">
+          <Button x:Name="StartsButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Padding="14,4" Margin="12,2,0,2" VerticalAlignment="Center"><TextBlock x:Name="StartsButtonText" FontSize="17" /></Button>
+          <Button x:Name="StartsGoOn" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Padding="14,4" Margin="12,2,0,2" VerticalAlignment="Center"><TextBlock Text="{l:T VbaSelf_GoOn}" FontSize="17" /></Button>
+          <TextBlock x:Name="StartsText" FontSize="17" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource MxTextBrush}" s:Live.Setting="Polite" />
+        </DockPanel>
+        <DockPanel x:Name="LentPart">
+          <Button x:Name="LentButton" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" MinHeight="42" Padding="14,4" Margin="12,2,0,2" VerticalAlignment="Center"><TextBlock Text="{l:T VbaOther_TakeBack}" FontSize="17" /></Button>
+          <TextBlock x:Name="LentText" FontSize="17" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource MxTextBrush}" />
+        </DockPanel>
+      </StackPanel>
+    </Border>
     <Grid Grid.Row="3">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition x:Name="Beside" Width="0" /></Grid.ColumnDefinitions>
       <ListBox x:Name="Items" Style="{StaticResource BigList}" Width="330" Margin="0,0,12,0" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{l:T Vba_List}" />

@@ -54,7 +54,7 @@ public sealed partial class Editor
         {
             return (sheet, area);
         }
-        if (Book.FindName(rest, sheet) is { Tree: AreaNode a } && a.At(0, 0) is { } named && (a.Sheet is null ? sheet : Book.FindSheet(a.Sheet.Name)) is { } where)
+        if (Book.FindName(rest, sheet) is { Tree: AreaNode a } && a.At(0, 0) is { } named && (a.Sheet is null ? sheet : a.Sheet.Book is null ? Book.FindSheet(a.Sheet.Name) : null) is { } where)
         {
             return (where, named);
         }

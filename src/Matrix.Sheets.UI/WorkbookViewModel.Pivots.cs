@@ -19,6 +19,11 @@ public sealed partial class WorkbookViewModel
 
     public ICommand PivotDeleteCommand { get; private set; } = null!;
 
+    /// <summary>Puts the entries together whose names are selected.</summary>
+    public ICommand PivotGroupsCommand { get; private set; } = null!;
+
+    public ICommand PivotFieldsCommand { get; private set; } = null!;
+
     /// <summary>Folds away what belongs to the group at the active cell, or shows it again; "all" and "none" do it with every group of its kind.</summary>
     public ICommand PivotFoldCommand { get; private set; } = null!;
 
@@ -32,6 +37,8 @@ public sealed partial class WorkbookViewModel
         PivotCommand = new RelayCommand(() => Open(new PivotPanel(this)), () => IsWorksheet);
         PivotRefreshCommand = new RelayCommand(() => RefreshPivots([CurrentPivot!]), () => CurrentPivot is not null);
         PivotDeleteCommand = new RelayCommand(() => DeletePivot(CurrentPivot!), () => CurrentPivot is not null);
+        PivotGroupsCommand = new RelayCommand(() => Open(new PivotGroupsPanel(this, CurrentPivot!)), () => CurrentPivot is { IsUnderstood: true });
+        PivotFieldsCommand = new RelayCommand(() => Open(new PivotFieldPanel(this, CurrentPivot!)), () => CurrentPivot is { IsUnderstood: true });
         PivotFoldCommand = new RelayCommand(w => FoldPivot(Place.Active.Row, Place.Active.Col, w as string), _ => PivotFoldAt(Place.Active.Row, Place.Active.Col) is not null);
         RefreshOldCommand = new RelayCommand(() => RefreshPivots(OldPivots()));
         LeaveOldCommand = new RelayCommand(() =>
@@ -70,9 +77,12 @@ public sealed partial class WorkbookViewModel
         private set => Set(ref field, value);
     }
 
-    private List<PivotTable> OldPivots() => IsWorksheet ? [.. _sheet.Pivots.All.Where(Editor.IsPivotOld)] : [];
+    /// <summary>The tables on the sheet, and those its charts show, wherever they are.</summary>
+    private IEnumerable<PivotTable> PivotsSeen() => (IsWorksheet ? _sheet.Pivots.All : []).Concat(PicturesOf(_sheet).Select(p => p.Chart?.Chart.Pivot).OfType<PivotTable>()).DistinctBy(p => p.Part);
 
-    private void CheckPivots() => OldPivotText = IsWorksheet && !_sheet.Pivots.IsEmpty && OldPivots().Any(p => !_leftOld.Contains(p.Part)) ? Loc.Get("Pivot_Old") : null;
+    private List<PivotTable> OldPivots() => [.. PivotsSeen().Where(Editor.IsPivotOld)];
+
+    private void CheckPivots() => OldPivotText = OldPivots().Any(p => !_leftOld.Contains(p.Part)) ? Loc.Get("Pivot_Old") : null;
 
     internal void RefreshPivots(IReadOnlyList<PivotTable> tables)
     {
@@ -113,18 +123,38 @@ public sealed partial class WorkbookViewModel
         return left ? " " + Loc.Get("Pivot_ChartLeft") : "";
     }
 
+    /// <summary>What has happened to a table that was arranged anew: what is said about it, what has gone with a column, and what is new but not shown.</summary>
+    internal void TellOfPivot(PivotDone done, string? said)
+    {
+        var words = new[]
+        {
+            said, done.Unfiltered.Count > 0 ? Loc.F("Pivot_Unfiltered", string.Join(", ", done.Unfiltered.Distinct())) : null,
+            done.Unseen.Count > 0 ? Loc.F("Pivot_Unseen", string.Join(", ", done.Unseen.Take(5)) + (done.Unseen.Count > 5 ? "…" : "")) : null, OfCharts().Trim(),
+        };
+        if (string.Join(' ', words.Where(w => w is { Length: > 0 })) is { Length: > 0 } text)
+        {
+            Shell.ShowToast(text);
+        }
+    }
+
     /// <summary>Results that have become longer than their columns make them wider, as in any other cell.</summary>
-    internal void WidenFor(IEnumerable<string> parts) => GrowColumns([.. _sheet.Pivots.All.Where(p => parts.Contains(p.Part)).Select(p => p.Full)]);
+    internal void WidenFor(IEnumerable<string> parts)
+    {
+        var stood = Editor.TakeStood();
+        GrowColumns([.. _sheet.Pivots.All.Where(p => parts.Contains(p.Part) || stood.Any(s => s.Table.Part == p.Part)).Select(p => p.Full)]);
+        MakeWay(stood);
+    }
 
     internal void DeletePivot(PivotTable table)
     {
+        var hasCharts = Editor.ChartsOf(table).Count > 0;
         if (Do(() => Editor.DeletePivot(table)))
         {
             if (Panel is PivotPanel)
             {
                 ClosePanel();
             }
-            Shell.ShowToast(Loc.Get("Pivot_Deleted"));
+            Shell.ShowToast(Loc.Get(hasCharts ? "Pivot_DeletedChart" : "Pivot_Deleted"));
         }
     }
 }

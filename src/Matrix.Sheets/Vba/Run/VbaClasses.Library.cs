@@ -364,7 +364,7 @@ internal static partial class VbaClasses
         Call("IsError value", (r, _, a) => (a[0] is VbaObject { IsNothing: false } o && o.Class.Default is not null ? r.Plain(o) : a[0]) is VbaErrorValue, VbaType.Boolean),
         Call("IsObject value", (_, _, a) => a[0] is VbaObject, VbaType.Boolean),
         Call("IsMissing value?", (_, _, a) => a[0] is VbaMissing, VbaType.Boolean),
-        Call("TypeName value", (_, _, a) => VbaConvert.NameOf(a[0]), VbaType.String),
+        Call("TypeName value", (r, _, a) => a[0] is VbaDrawn d ? r.TypeNameOf(d) : VbaConvert.NameOf(a[0]), VbaType.String),
         Call("VarType value", (r, _, a) => VbaConvert.KindOf(a[0] is VbaObject { IsNothing: false } o && o.Class.Default is not null ? r.Plain(o) : a[0]), VbaType.Long),
         Call("LBound list dimension?", (r, _, a) => Bound(r, a).Low, VbaType.Long),
         Call("UBound list dimension?", (r, _, a) => Bound(r, a).High, VbaType.Long),

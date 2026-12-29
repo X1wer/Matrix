@@ -46,7 +46,18 @@ internal sealed class PivotCase
 
     public PivotLayout Layout { get; }
 
-    public string FormatOf(int field) => _formats.GetValueOrDefault(field) ?? (Setup.Fields[field] is { Group: null, Column: >= 0 } f && f.Entries.Any(e => Data.Columns[f.Column].Items[e.Item].IsDate) ? BuiltInFormats.ShortDate : "General");
+    /// <summary>The formats of fields the table gives none for: all of their entries are looked at, and every name asks.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _found = new();
+
+    /// <summary>What charts show of it.</summary>
+    public PivotPoints Points => _points ??= new PivotPoints(Layout);
+
+    private PivotPoints? _points;
+
+    public string FormatOf(int field) => _formats.GetValueOrDefault(field) ?? _found.GetOrAdd(field, n => Setup.Fields[n] is { Group: null, Column: >= 0 } f && f.Entries.Any(e => Data.Columns[f.Column].Items[e.Item].IsDate) ? DayFormat(f) : "General");
+
+    /// <summary>The names of days that stand nowhere by themselves, only in "2026-01-05 average".</summary>
+    private string DayFormat(PivotField f) => f.FormatNumber is { } number && Table.Sheet.Book.Styles.FormatOf(number) is { } format && PivotData.IsDateFormat(format) ? format : BuiltInFormats.ShortDate;
 
     /// <summary>Understands a table or says why not.</summary>
     public static PivotCase Of(PivotTable table)
@@ -59,6 +70,12 @@ internal sealed class PivotCase
             {
                 throw new EditRefusedException("pivot.cannot.items");
             }
+        }
+        // The file does not say of groups that they have gone, only of entries.
+        foreach (var f in setup.Fields.Where(f => f is { Group.ByHand: true, Entries.Count: > 0 }).ToList())
+        {
+            var used = PivotEntries.Used(data.Columns[f.Column], f.Group!);
+            setup = setup with { Fields = [.. setup.Fields.Select(x => x.Number != f.Number ? x : x with { Entries = [.. f.Entries.Select(e => e with { Missing = e.Item < used.Length && !used[e.Item] })] })] };
         }
         var made = new PivotCase(table, setup, data);
         made.Compare();

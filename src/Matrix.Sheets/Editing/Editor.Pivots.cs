@@ -3,6 +3,7 @@
 using System.Globalization;
 using System.Xml.Linq;
 using Matrix.Common.Ooxml;
+using Matrix.Sheets.Charts;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
@@ -102,6 +103,9 @@ public sealed partial class Editor
         return last;
     }
 
+    /// <summary>For a macro of Excel a list ends where it was said to end, whatever was written below it since.</summary>
+    internal bool TakesListsAsTheyAre { get; set; }
+
     /// <summary>The list a pivot table was made from, with the rows added below it since.</summary>
     public PivotSource SourceOf(PivotTable table)
     {
@@ -130,7 +134,7 @@ public sealed partial class Editor
         }
         // What was written right below the list since belongs to it.
         var grown = 0;
-        if (!place.IsWholeCols && place.Row2 < A1.MaxRows - 1 && ListAt(home, Area.Of(place.Row1, place.Col1)) is { Header: true } around && around.Area.Row1 == place.Row1 && around.Area.Col1 == place.Col1 && around.Area.Col2 >= place.Col2)
+        if (!TakesListsAsTheyAre && !place.IsWholeCols && place.Row2 < A1.MaxRows - 1 && ListAt(home, Area.Of(place.Row1, place.Col1)) is { Header: true } around && around.Area.Row1 == place.Row1 && around.Area.Col1 == place.Col1 && around.Area.Col2 >= place.Col2)
         {
             var end = LastFilled(home, place with { Row2 = Math.Max(place.Row2, around.Area.Row2) });
             if (end > place.Row2)
@@ -273,19 +277,22 @@ public sealed partial class Editor
 
     // ---- Working out ----
 
-    /// <summary>The fields one entry of the plan stands for: months always come with their years.</summary>
-    private static IEnumerable<PivotBy> Parts(PivotBy by) => by.Unit is PivotUnit.Months or PivotUnit.Quarters ? [by with { Unit = PivotUnit.Years }, by] : [by];
-
-    private static bool IsOf(PivotField f, PivotBy by) => f.Group is { } g ? !g.ByHand && g.Unit == by.Unit && (by.Step == 0 ? g.Step == 1 : g.Step == by.Step) : by.Unit is null;
-
-    private string UnitName(PivotUnit unit) => (unit, Hungarian) switch
+    private string UnitName(PivotUnit unit, double step = 0) => (unit, Hungarian) switch
     {
         (PivotUnit.Months, true) => "Hónap",
         (PivotUnit.Months, _) => "Month",
         (PivotUnit.Quarters, true) => "Negyedév",
         (PivotUnit.Quarters, _) => "Quarter",
-        (PivotUnit.Days, true) => "Hét",
-        (PivotUnit.Days, _) => "Week",
+        (PivotUnit.Days, true) => step == 7 ? "Hét" : "Nap",
+        (PivotUnit.Days, _) => step == 7 ? "Week" : "Day",
+        (PivotUnit.Hours, true) => "Óra",
+        (PivotUnit.Hours, _) => "Hour",
+        (PivotUnit.Minutes, true) => "Perc",
+        (PivotUnit.Minutes, _) => "Minute",
+        (PivotUnit.Seconds, true) => "Másodperc",
+        (PivotUnit.Seconds, _) => "Second",
+        (PivotUnit.Ranges, true) => "Számköz",
+        (PivotUnit.Ranges, _) => "Range",
         (_, true) => "Év",
         _ => "Year",
     };
@@ -365,174 +372,6 @@ public sealed partial class Editor
         return ask.Function == PivotFunction.Average || data.Columns[ask.Column].Items.Any(i => i.Value.IsNumber && i.Value.Number != Math.Floor(i.Value.Number)) ? "#,##0.00" : "#,##0";
     }
 
-    /// <summary>Works out a plan. Items a table had before keep their places and names.</summary>
-    private (PivotDraft Draft, PivotData Data, List<PivotCacheField> Fields, PivotSource Source) Draft(PivotSource source, PivotPlan plan, PivotCase? before)
-    {
-        var bys = plan.Rows.Concat(plan.Columns).Concat(plan.Filters).ToList();
-        if (plan.Rows.Count == 0 || plan.Values.Count == 0)
-        {
-            throw new EditRefusedException(plan.Rows.Count == 0 ? "pivot.noRows" : "pivot.noValues");
-        }
-        if (bys.Select(b => b.Column).Distinct().Count() != bys.Count)
-        {
-            throw new EditRefusedException("pivot.twice", source.Names[bys.GroupBy(b => b.Column).First(g => g.Count() > 1).Key]);
-        }
-        if (bys.Any(b => !b.IsSound) || plan.Top is { Count: < 1 })
-        {
-            throw new EditRefusedException("pivot.cannot.groups");
-        }
-        // What slicers and timelines go by stays, whether it is shown now or not.
-        var sliced = before is null ? [] : SlicedFields(before);
-        var stays = sliced.Select(f => (Field: f, Column: IndexOf(source.Names, before!.Data.Columns[f.Column].Name))).Where(f => f.Column >= 0).ToList();
-        source = CheckGroups(source, bys.Where(b => b.Unit is not null).Select(b => (b.Column, b.Unit != PivotUnit.Ranges)).Concat(stays.Where(s => s.Field.Group is not null).Select(s => (s.Column, s.Field.Group!.OfDays))));
-        PivotField? Old(string name, PivotBy by) => before?.Setup.Fields.FirstOrDefault(f => f.Column >= 0 && (IsUsed(before.Setup, f) || sliced.Contains(f)) && IsOf(f, by) && string.Equals(before.Data.Columns[f.Column].Name, name, StringComparison.OrdinalIgnoreCase));
-        bool KeepsDays(int column) => stays.Exists(s => s.Column == column && s.Field.Group is null);
-        var data = PivotData.From(source.Sheet, source.Area, source.Names, c => Old(source.Names[c], new PivotBy(c)) is { Entries.Count: > 0 } f && (KeepsDays(c) || bys.Any(b => b.Column == c && b.Unit is null)) ? before!.Data.Columns[f.Column].Items : null);
-
-        // First the columns of the list, then the years that belong to months.
-        var taken = source.Names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var cache = source.Names.Select((n, i) => new PivotCacheField(n, i) { Listed = bys.Any(b => b.Column == i), NumberFormat = SourceFormat(source, i) is { } f ? Book.Styles.FormatNumber(f) : 0 }).ToList();
-        var numbers = new Dictionary<PivotBy, int>();
-        foreach (var by in bys)
-        {
-            foreach (var part in Parts(by))
-            {
-                var derived = part != by || part.Unit is not null && KeepsDays(by.Column);
-                var number = derived ? cache.Count : by.Column;
-                numbers[part] = number;
-                if (part.Unit is not { } unit)
-                {
-                    continue;
-                }
-                var group = GroupOf(data, by.Column, by.Column, unit, part.Step, Old(source.Names[by.Column], part)?.Group);
-                if (derived)
-                {
-                    cache.Add(new PivotCacheField(FreeAmong(taken, UnitName(unit)), by.Column, false) { Group = group });
-                    cache[by.Column] = cache[by.Column] with { Parent = cache[by.Column].Parent ?? number };
-                }
-                else
-                {
-                    cache[number] = cache[number] with { Group = group };
-                }
-            }
-        }
-        var beside = new Dictionary<int, int>();
-        foreach (var (f, column) in stays.Where(s => !numbers.Keys.Any(b => b.Column == s.Column && IsOf(s.Field, b))))
-        {
-            beside[f.Number] = f.Group is null ? column : cache.Count;
-            if (f.Group is { } g)
-            {
-                cache.Add(new PivotCacheField(FreeAmong(taken, f.Source), column, false) { Group = GroupOf(data, column, column, g.Unit!.Value, g.Step, g) });
-                cache[column] = cache[column] with { Parent = cache[column].Parent ?? cache.Count - 1 };
-            }
-            cache[column] = cache[column] with { Listed = true };
-        }
-
-        var order = PivotEntries.UsualOrder(Book);
-        var form = before?.Setup.Fields[before.Setup.Rows[0]];
-        var fields = cache.Select((c, i) => new PivotField { Number = i, Source = c.Name, Name = c.Name, Column = c.Column, Group = c.Group, Compact = form?.Compact ?? false, Outline = form?.Outline ?? false, SubtotalTop = form?.SubtotalTop ?? true }).ToList();
-        var draft = new PivotDraft(null!, null!, before) { Fields = before is null ? null : [] };
-        var words = before?.Words ?? new PivotWords(Hungarian);
-        var formats = new Dictionary<int, string>();
-        foreach (var (by, number) in numbers)
-        {
-            var old = Old(source.Names[by.Column], by);
-            var f = fields[number] with
-            {
-                // Asked to sort ranges and weeks, Excel would sort their names as texts: 10-19 before 5-9. They stand in their order already.
-                Order = old is { Sort: null } ? old.Order : by.Unit is PivotUnit.Ranges or PivotUnit.Days ? PivotOrder.Manual : PivotOrder.Ascending, HidesNew = old?.HidesNew ?? false, Entries = old?.Entries ?? [], Format = SourceFormat(source, by.Column),
-                Subtotals = old?.Subtotals ?? PivotField.UsualSubtotal, SubtotalCaption = old?.SubtotalCaption, BlankLine = old?.BlankLine ?? false, Repeats = old?.Repeats ?? false, ShowsAll = old?.ShowsAll ?? false,
-            };
-            var (entries, moved) = PivotEntries.Update(old is null ? f : f with { Group = old.Group }, data.Columns[f.Column], f.Group, order, Book.Culture);
-            f = f with { Entries = entries };
-            if (old is not null)
-            {
-                draft.Fields![old.Number] = number;
-                draft.Moved[old.Number] = moved;
-                // A name of the user's own stays.
-                f = f with { Name = old.Name == old.Source ? f.Name : old.Name };
-            }
-            if (by.Unit is not (null or PivotUnit.Ranges) && by.Unit is { } unit && cache[number].Own && f.Name == f.Source)
-            {
-                f = f with { Name = FreeAmong(taken, UnitName(unit)) };
-            }
-            if (plan.LargestFirst && plan.Rows.Contains(by) && by.Unit is null)
-            {
-                f = f with { Order = PivotOrder.Descending, Sort = new PivotSort(0, []) };
-            }
-            fields[number] = f;
-            formats[number] = by.Unit is not null ? "General" : old is null ? f.Format ?? "General" : before!.FormatOf(old.Number);
-        }
-
-        foreach (var (was, number) in beside)
-        {
-            var old = before!.Setup.Fields[was];
-            var (entries, moved) = PivotEntries.Update(old, data.Columns[fields[number].Column], fields[number].Group, order, Book.Culture);
-            fields[number] = fields[number] with { Entries = NotAllGone(before, old, entries), HidesNew = old.HidesNew, Format = SourceFormat(source, fields[number].Column) };
-            draft.Fields![was] = number;
-            draft.Moved[was] = moved;
-            formats[number] = old.Group is null ? before.FormatOf(was) : "General";
-        }
-
-        // What is left out; and rows with nothing in them at all are no group of their own.
-        var pages = new List<PivotPage>();
-        foreach (var (by, number) in numbers)
-        {
-            var f = fields[number];
-            string Name(PivotEntry e) => e.Caption ?? (f.Group is { } g ? g.TextOf(e.Item) : data.Columns[f.Column].Items[e.Item].Value is { IsEmpty: false } v ? v.IsText ? v.Text : NumberFormat.For(formats[number]).Format(v, Book.Culture, Book.Date1904).Text : words[PivotWord.Blank]);
-            var had = Old(source.Names[by.Column], by);
-            var known = had is not null ? had.Entries.Select(e => e.Item).ToHashSet() : [];
-            var hidden = plan.Hidden.GetValueOrDefault(by);
-            // What a slicer leaves out of a column that comes into the table only now stays left out: the plan does not speak of it.
-            var stayed = hidden is null && had is not null && !IsPlaced(before!.Setup, had.Number);
-            f = f with
-            {
-                Entries = [.. f.Entries.Select(e => e with
-                {
-                    Hidden = hidden?.Contains(Name(e)) == true || stayed && e.Hidden || f.Group is null && !known.Contains(e.Item) && data.Columns[f.Column].Items[e.Item].Value.IsEmpty && OnlyEmptyRows(data, f.Column, e.Item),
-                })],
-            };
-            if (plan.Filters.Any(x => x.Column == by.Column))
-            {
-                var shown = Enumerable.Range(0, f.Entries.Count).Where(i => !f.Entries[i].Hidden && !f.Entries[i].Missing).ToList();
-                int? one = shown.Count == 1 && f.Entries.Count(e => !e.Missing) > 1 ? shown[0] : null;
-                f = one is null ? f : f with { Entries = [.. f.Entries.Select(e => e with { Hidden = false })] };
-                pages.Add(new PivotPage(number, one));
-            }
-            if (f.Entries.All(e => e.Hidden || e.Missing))
-            {
-                throw new EditRefusedException("pivot.allHidden", f.Name);
-            }
-            fields[number] = f;
-        }
-        taken.UnionWith(fields.Select(f => f.Name));
-        List<int> rows = [.. plan.Rows.SelectMany(Parts).Select(b => numbers[b])], columns = [.. plan.Columns.SelectMany(Parts).Select(b => numbers[b])];
-        var values = plan.Values.Select(a =>
-        {
-            if (before?.Setup.Values.FirstOrDefault(v => v.Function == a.Function && v.Show == a.Show && before.Setup.Fields[v.Field].Column >= 0 && string.Equals(before.Data.Columns[before.Setup.Fields[v.Field].Column].Name, source.Names[a.Column], StringComparison.OrdinalIgnoreCase)) is { } same)
-            {
-                return same with { Field = a.Column, Name = FreeAmong(taken, same.Name), BaseField = same.HasBase ? rows[^1] : 0, BaseItem = same.HasBaseItem ? PivotValue.Previous : 0 };
-            }
-            var value = new PivotValue(a.Column, FreeAmong(taken, FunctionName(a.Function, source.Names[a.Column]) + ShowName(a.Show)), a.Function, ResultFormat(source, data, a)) { Show = a.Show };
-            // What goes from item to item goes along the last field down.
-            return value with { BaseField = value.HasBase ? rows[^1] : 0, BaseItem = value.HasBaseItem ? PivotValue.Previous : 0 };
-        }).ToList();
-        var setup = new PivotSetup
-        {
-            Fields = fields, Rows = rows, Columns = columns, Pages = pages, Values = values, ValuesAt = columns.Count, Filters = [.. (before?.Setup.Filters ?? []).Where(f => f.IsOfDays && draft.Fields!.ContainsKey(f.Field)).Select(f => f with { Field = draft.Fields![f.Field] }), .. plan.Top is { } top ? [PivotFilter.Largest(rows[0], top.Count, !top.Smallest)] : Array.Empty<PivotFilter>()],
-            Compact = before?.Setup.Compact ?? false, ValuesCompact = before?.Setup.ValuesCompact ?? false, ValuesOutline = before?.Setup.ValuesOutline ?? false, Headings = before?.Setup.Headings ?? true, Classic = before?.Setup.Classic ?? false,
-            TotalColumn = before?.Setup.TotalColumn ?? true, TotalRow = before?.Setup.TotalRow ?? true, ValuesRow = before?.Setup.ValuesRow == true && values.Count > 1 && plan.Columns.Count == 0,
-            Missing = before?.Setup.Missing ?? CellValue.Empty, ErrorText = before?.Setup.ErrorText,
-        };
-        CheckSize(setup, data);
-        var layout = new PivotLayout(setup, data, words, f => formats.GetValueOrDefault(f, "General"), Book);
-        if (stays.Count == 0 && layout.Rows.All(r => r.Kind == PivotLineKind.Grand))
-        {
-            throw new EditRefusedException("pivot.nothingLeft");
-        }
-        return (draft with { Setup = setup, Layout = layout }, data, cache, source);
-    }
-
     private static bool OnlyEmptyRows(PivotData data, int column, int item)
     {
         var rows = data.Columns[column].Rows;
@@ -557,6 +396,12 @@ public sealed partial class Editor
         if (setup.Columns.Count == 1 && across > MostPivotColumns)
         {
             throw new EditRefusedException("pivot.tooWide", setup.Fields[setup.Columns[0]].Name, across);
+        }
+        // Where items without data are shown as well, there is a line for each of them in every group: that may be more than a sheet has.
+        double Lines(IReadOnlyList<int> fields) => fields.Select(f => setup.Fields[f]).Where(f => f.ShowsAll && !setup.Filters.Any(x => x.Field == f.Number)).Aggregate(1.0, (n, f) => n * Math.Max(1, f.Entries.Count(e => !e.Hidden)));
+        if (Lines(setup.Rows) * (setup.ValuesDown ? setup.Values.Count : 1) > A1.MaxRows || Lines(setup.Columns) * (setup.ValuesDown ? 1 : setup.Values.Count) > A1.MaxCols)
+        {
+            throw new EditRefusedException("pivot.tooLarge");
         }
         if ((double)data.Count * setup.Values.Count > MostPivotData)
         {
@@ -612,11 +457,18 @@ public sealed partial class Editor
     public IReadOnlyList<PivotChoice> PivotChoices(PivotSource source, PivotPlan plan, PivotBy by) => Choices(Draft(source, plan, null).Draft, source.Names[by.Column], by);
 
     /// <summary>The items of a column of a table, in its order; null when the table is not arranged by it.</summary>
-    public IReadOnlyList<PivotChoice>? PivotChoices(PivotTable table, string column, PivotUnit? unit, double step = 0)
+    public IReadOnlyList<PivotChoice>? PivotChoices(PivotTable table, string column, PivotUnit? unit, double step = 0) => ChoicesOf(table, column, new PivotBy(0, unit, step));
+
+    /// <param name="by">How the column is taken; its number does not matter.</param>
+    /// <inheritdoc cref="PivotChoices(PivotTable, string, PivotUnit?, double)" />
+    public IReadOnlyList<PivotChoice>? ChoicesOf(PivotTable table, string column, PivotBy by)
     {
         var known = Understand(table);
-        return Choices(new PivotDraft(known.Setup, known.Layout, known), column, new PivotBy(0, unit, step));
+        return Choices(new PivotDraft(known.Setup, known.Layout, known), column, by);
     }
+
+    /// <summary>The same as it would be with another plan and the list as it is now.</summary>
+    public IReadOnlyList<PivotChoice> ChoicesAfter(PivotTable table, PivotPlan plan, PivotBy by) => SourceOf(table) is var source ? Choices(Draft(source, plan, Understand(table)).Draft, source.Names[by.Column], by) : [];
 
     private static List<PivotChoice> Choices(PivotDraft draft, string column, PivotBy by)
     {
@@ -631,65 +483,6 @@ public sealed partial class Editor
         return [.. Enumerable.Range(0, field.Entries.Count).Where(i => !field.Entries[i].Missing && (seen is null || seen.Contains(i))).Select(i => new PivotChoice(layout.NameOf(field, i), one is { } o ? i != o : field.Entries[i].Hidden))];
     }
 
-    /// <summary>What a pivot table shows, in the words of the panel; null when it is arranged in a way the panel cannot say.</summary>
-    public PivotPlan? PlanOf(PivotTable table, PivotSource source)
-    {
-        var known = Understand(table);
-        var setup = known.Setup;
-        var hidden = new Dictionary<PivotBy, IReadOnlySet<string>>();
-        List<PivotBy>? Read(IEnumerable<int> numbers)
-        {
-            var bys = new List<PivotBy>();
-            foreach (var f in numbers.Select(n => setup.Fields[n]))
-            {
-                var at = IndexOf(source.Names, known.Data.Columns[f.Column].Name);
-                var by = f.Group is { } g ? new PivotBy(at, g.Unit, g.Unit == PivotUnit.Ranges || g.Step > 1 ? g.Step : 0) : new PivotBy(at);
-                if (at < 0 || f.Group?.ByHand == true || !by.IsSound)
-                {
-                    return null;
-                }
-                if (by.Unit is PivotUnit.Months or PivotUnit.Quarters)
-                {
-                    // Months are always those of a year, which stands right before them.
-                    if (bys.Count == 0 || bys[^1] != by with { Unit = PivotUnit.Years })
-                    {
-                        return null;
-                    }
-                    bys.RemoveAt(bys.Count - 1);
-                }
-                bys.Add(by);
-                var one = setup.Pages.FirstOrDefault(p => p.Field == f.Number)?.Entry;
-                if (Enumerable.Range(0, f.Entries.Count).Where(i => one is { } o ? i != o : f.Entries[i].Hidden).Select(i => known.Layout.NameOf(f, i)).ToHashSet() is { Count: > 0 } names)
-                {
-                    hidden[by] = names;
-                }
-            }
-            return bys;
-        }
-        // What is calculated or put together by hand would be lost, even where the table does not show it at the moment. Totals of another kind beside
-        // a new order or filter come out differently in Excel.
-        if (setup.Rows.Count == 0 || PivotData.Child(table.Cache, "calculatedItems") is not null || setup.Fields.Any(f => f.Formula is not null || f.Group?.ByHand == true || f.HasOwnSubtotals && IsUsed(setup, f)) || setup.Several && (setup.ValuesDown || setup.ValuesAt != setup.Columns.Count)
-            || Read(setup.Rows) is not { } rows || Read(setup.Columns) is not { } columns || Read(setup.Pages.Select(p => p.Field)) is not { } filters)
-        {
-            return null;
-        }
-        // What the panel has no words for must not get lost when something else is changed with it.
-        PivotSort? Sorted(int f) => setup.Fields[f] is { Sort: { } sort, Order: not PivotOrder.Manual } ? sort : null;
-        var largestFirst = Sorted(setup.Rows[^1]) is { Value: 0, At.Count: 0 } && setup.Fields[setup.Rows[^1]].Order == PivotOrder.Descending;
-        // A timeline has a window of its own to say what it lets through.
-        var lines = SlicedFields(known).Select(f => f.Number).ToHashSet();
-        var filtersHere = setup.Filters.Where(f => !(f.IsOfDays && lines.Contains(f.Field))).ToList();
-        var top = filtersHere is [{ IsCount: true, Measure: 0 } only] && only.Field == setup.Rows[0] && only.Low == Math.Floor(only.Low) && only.Low is >= 1 and < 100_000 ? new PivotTop((int)only.Low, !only.Top) : null;
-        if (setup.Columns.Any(f => Sorted(f) is not null) || setup.Rows.Any(f => setup.Fields[f].Group is null ? Sorted(f) is not null != largestFirst || largestFirst && (Sorted(f) is not { Value: 0, At.Count: 0 } || setup.Fields[f].Order != PivotOrder.Descending) : Sorted(f) is not null)
-            || filtersHere.Count > 0 && top is null || setup.Values.Any(v => v.HasBase && v.BaseField != setup.Rows[^1] || v.HasBaseItem && v.BaseItem != PivotValue.Previous))
-        {
-            return null;
-        }
-        var values = setup.Values.Select(v => new PivotAsk(IndexOf(source.Names, known.Data.Columns[setup.Fields[v.Field].Column].Name), v.Function, v.Show)).ToList();
-        var plan = new PivotPlan { Rows = rows, Columns = columns, Filters = filters, Values = values, Hidden = hidden, LargestFirst = largestFirst, Top = top };
-        return values.Any(v => v.Column < 0) || rows.Concat(columns).Concat(filters).Select(b => b.Column).Distinct().Count() != rows.Count + columns.Count + filters.Count || values.Distinct().Count() != values.Count ? null : plan;
-    }
-
     /// <summary>Makes a pivot table on a sheet of its own, right behind that of the list, or in cells that are free.</summary>
     /// <param name="to">The first cell of the table with its filters; null for a new sheet.</param>
     public PivotDone AddPivot(PivotSource from, PivotPlan plan, string sheetName, (Sheet Sheet, CellPos Cell)? to = null)
@@ -702,7 +495,7 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.notWorksheet");
         }
-        var (draft, data, fields, source) = Draft(from, plan, null);
+        var (draft, data, fields, source, _, _) = Draft(from, plan, null);
         var sheet = to?.Sheet ?? new Sheet(Book, FreeName(sheetName)) { SheetId = NextSheetId, Changed = true };
         var above = draft.Setup.Pages.Count > 0 ? draft.Setup.Pages.Count + 1 : 0;
         // With room for one filter above it, so it need not move when one is added.
@@ -721,7 +514,7 @@ public sealed partial class Editor
             var package = Book.Package!.Clone();
             var (cache, id) = NewCache(package, fields, data, source, null, null);
             part = package.FreeName("xl/pivotTables/pivotTable{0}.xml");
-            package.Set(part, PivotWriter.Table(draft.Layout, body, FreePivotName(), id, null, null, null, Book.Styles.FormatNumber), PivotWriter.TableType);
+            package.Set(part, PivotWriter.Table(draft.Layout, body, plan.Look?.Name ?? FreePivotName(), id, null, null, null, Book.Styles.FormatNumber), PivotWriter.TableType);
             package.AddRel(part, Office + "pivotCacheDefinition", cache);
             package.AddRel(home, Office + "pivotTable", part);
             Book.SetPackage(package);
@@ -815,6 +608,11 @@ public sealed partial class Editor
             {
                 throw new EditRefusedException("pivot.cannot.columnGone", f.Source);
             }
+            else if (own.FirstOrDefault(x => x.Formula?.Names.Any(m => string.Equals(m.Field, f.Source, StringComparison.OrdinalIgnoreCase)) == true) is { } stands)
+            {
+                // Not shown just now, but nobody could make anything of it any more.
+                throw new EditRefusedException("pivot.cannot.fieldColumnGone", stands.Source, f.Source);
+            }
         }
         var count = source.Names.Count;
         foreach (var f in own.Where(f => !fields.ContainsKey(f.Number) && !Sheet.Flag(had[f.Number], "databaseField", true)))
@@ -876,7 +674,8 @@ public sealed partial class Editor
     /// <param name="fields">Where each of its fields is in the new copy of the data.</param>
     /// <param name="cache">The fields of the new copy.</param>
     /// <param name="listed">A field whose items it has to list, whether it shows them or not.</param>
-    private PivotDraft Renewed(PivotCase c, Dictionary<int, int> fields, List<PivotCacheField> cache, PivotSource source, PivotData data, string? listed)
+    /// <param name="columnsAt">Where the columns of the old copy are, for what is worked out from them; null when that is where its fields are.</param>
+    private PivotDraft Renewed(PivotCase c, Dictionary<int, int> fields, List<PivotCacheField> cache, PivotSource source, PivotData data, string? listed, IReadOnlyDictionary<int, int>? columnsAt = null)
     {
         var from = fields.ToDictionary(p => p.Value, p => p.Key);
         var order = PivotEntries.UsualOrder(Book);
@@ -901,7 +700,7 @@ public sealed partial class Editor
                     var there = entries.Select(e => e.Item).ToHashSet();
                     entries = [.. entries, .. Enumerable.Range(0, data.Columns[field.Column].Items.Count).Where(n => !there.Contains(n)).Select(n => new PivotEntry(n) { Missing = true })];
                 }
-                field = field with { Entries = NotAllGone(c, was, WithoutEmptyRows(was, entries, data, field)) };
+                field = field with { Entries = NotAllGone(c, was, WithoutEmptyRows(c, was, entries, data, field)) };
                 draft.Moved[f] = moved;
             }
             made.Add(field);
@@ -927,7 +726,7 @@ public sealed partial class Editor
         var setup = c.Setup with
         {
             Fields = made, Rows = [.. c.Setup.Rows.Select(f => fields[f])], Columns = [.. c.Setup.Columns.Select(f => fields[f])],
-            Values = [.. c.Setup.Values.Select(v => v with { Name = columns.Contains(v.Name) ? FreeAmong(called, v.Name) : v.Name, Field = fields[v.Field], BaseField = fields.GetValueOrDefault(v.BaseField, -1), BaseItem = v.HasBaseItem && v.BaseItem < PivotValue.Previous ? Place(v.BaseField, v.BaseItem) : v.BaseItem })],
+            Values = [.. c.Setup.Values.Select(v => v with { Name = columns.Contains(v.Name) ? FreeAmong(called, v.Name) : v.Name, Field = columnsAt?.TryGetValue(v.Field, out var at) == true ? at : fields[v.Field], BaseField = fields.GetValueOrDefault(v.BaseField, -1), BaseItem = v.HasBaseItem && v.BaseItem < PivotValue.Previous ? Place(v.BaseField, v.BaseItem) : v.BaseItem })],
             Pages = [.. c.Setup.Pages.Select(p => new PivotPage(fields[p.Field], p.Entry is { } e ? draft.Moved[p.Field][e] is >= 0 and var at ? at : throw new EditRefusedException("pivot.cannot.filterGone", c.Setup.Fields[p.Field].Name) : null))],
             Filters = [.. c.Setup.Filters.Select(f => (f with { Field = fields[f.Field] }).On(today))], CalculatedItems = [.. c.Setup.CalculatedItems.Select(i => i with { Field = fields[i.Field] })],
         };
@@ -989,9 +788,9 @@ public sealed partial class Editor
     private IReadOnlyList<PivotEntry> NotAllGone(PivotCase known, PivotField was, IReadOnlyList<PivotEntry> entries) => Book.Slicers.Of(known.Table).Any(s => !s.IsTimeline && string.Equals(s.Field, was.Source, StringComparison.OrdinalIgnoreCase)) && was.Entries.Any(e => !e.Hidden && !e.Missing) && entries.Any(e => !e.Missing) && entries.All(e => e.Hidden || e.Missing) ? [.. entries.Select(e => e with { Hidden = false })] : entries;
 
     /// <summary>Rows with nothing in them at all are left out where new groups are shown; with data in them they come back.</summary>
-    private static IReadOnlyList<PivotEntry> WithoutEmptyRows(PivotField was, IReadOnlyList<PivotEntry> entries, PivotData data, PivotField field)
+    private static IReadOnlyList<PivotEntry> WithoutEmptyRows(PivotCase c, PivotField was, IReadOnlyList<PivotEntry> entries, PivotData data, PivotField field)
     {
-        if (field.Group is not null || field.Column < 0 || was.HidesNew)
+        if (field.Group is not null || field.Column < 0 || was.HidesNew || was.Entries.Any(e => e.Hidden) && !WereEmptyRows(c, was))
         {
             return entries;
         }
@@ -999,57 +798,8 @@ public sealed partial class Editor
         return [.. entries.Select(e => e.Calculated || !data.Columns[field.Column].Items[e.Item].Value.IsEmpty || e.Missing || known.TryGetValue(e.Item, out var old) && !old.Missing && !old.Hidden ? e : e with { Hidden = OnlyEmptyRows(data, field.Column, e.Item) })];
     }
 
-    /// <summary>Arranges a pivot table in another way, with the data as it is now.</summary>
-    public PivotDone ChangePivot(PivotTable table, PivotPlan plan)
-    {
-        var known = Understand(table);
-        if (PlanOf(table, SourceOf(table)) is null)
-        {
-            throw new EditRefusedException("pivot.cannot.arrange");
-        }
-        var (draft, data, fields, source) = Draft(SourceOf(table), plan, known);
-        var alone = Sharing(table).Count == 1;
-        using var note = Note(table.Sheet, table.Full, () => new ChangePivotStep(PivotSpec.Of(plan, source.Names)));
-        // A slicer works on tables that share their data: one that is arranged anew has to come back to the others.
-        var others = alone ? [] : Book.Slicers.Of(table).SelectMany(c => c.Pivots).Where(p => p.Part != table.Part).DistinctBy(p => p.Part).ToList();
-        void Arrange() => Rewrite("undo.pivotChange", table, [draft], package =>
-        {
-            if (!alone)
-            {
-                // The others go on showing the data they have.
-                var xml = new XElement(known.Table.Cache!);
-                xml.Elements().Where(e => e.Name.LocalName == "extLst").Remove();
-                return NewCache(package, fields, data, source, xml, draft.Fields);
-            }
-            var cache = PivotWriter.Cache(fields, data, source.Xml!, known.Table.Cache, draft.Fields, Serial.From(Book.Now()), Book.Date1904);
-            package.Set(table.CachePart!, cache);
-            package.Set(package.RelOfKind(table.CachePart!, "pivotCacheRecords")!.Target, PivotWriter.Records(fields, data, cache.Name.Namespace, Book.Date1904));
-            return (table.CachePart!, null);
-        });
-        if (others.Count == 0)
-        {
-            Arrange();
-        }
-        else
-        {
-            Do("undo.pivotChange", table.Sheet, table.Full, () =>
-            {
-                Arrange();
-                ShareCache([table, others[0]]);
-                // What was chosen in the panel for one of them counts for all that a slicer goes by together.
-                foreach (var cache in Book.Slicers.Of(table.Sheet.Pivots.All.First(p => p.Part == table.Part)).Where(s => s.Pivots.Count > 1).ToList())
-                {
-                    var first = cache.Pivots.First(p => p.Part == table.Part);
-                    var (field, change) = ChosenIn(first, cache);
-                    if (field is not null && cache.Pivots.Where(p => p.Part != table.Part).ToList() is var rest && rest.Exists(p => !Agrees(p, first, cache)))
-                    {
-                        Resliced("undo.pivotChange", rest, change);
-                    }
-                }
-            });
-        }
-        return new PivotDone(table.Sheet.Pivots.All.First(p => p.Part == table.Part), source.Grown);
-    }
+    /// <summary>The empty entries of a column stood in rows with nothing in them at all, or there were none: that they were left out was not what the user had asked for.</summary>
+    private static bool WereEmptyRows(PivotCase c, PivotField was) => c.Data.Columns[was.Column] is var column && column.Items.ToList().FindIndex(i => i.Value.IsEmpty) is var blank && (blank < 0 || OnlyEmptyRows(c.Data, was.Column, blank));
 
     // ---- Folding away ----
 
@@ -1110,8 +860,28 @@ public sealed partial class Editor
 
     // ---- Writing down ----
 
+    /// <summary>
+    /// What becomes of new items is the same for all tables one slicer filters: where one lets them in and the other does not, Excel forgets what is left out of a table that does not show the column.
+    /// </summary>
+    private List<PivotDraft> Alike(List<PivotDraft> drafts)
+    {
+        foreach (var cache in Book.Slicers.Caches.Where(s => !s.IsOfTable && !s.IsTimeline && s.Pivots.Count > 1))
+        {
+            var of = drafts.Select((d, i) => (At: i, Field: cache.Pivots.Any(p => p.Part == d.Before!.Table.Part) ? d.Setup.Fields.FirstOrDefault(f => f.Column >= 0 && f.Entries.Count > 0 && string.Equals(f.Source, cache.Field, StringComparison.OrdinalIgnoreCase)) : null)).Where(o => o.Field is not null).ToList();
+            var hides = of.Find(o => IsPlaced(drafts[o.At].Setup, o.Field!.Number)).Field?.HidesNew ?? of.FirstOrDefault().Field?.HidesNew;
+            foreach (var (at, field) in of.Where(o => o.Field!.HidesNew != hides))
+            {
+                var d = drafts[at];
+                var setup = d.Setup with { Fields = [.. d.Setup.Fields.Select(f => f.Number == field!.Number ? f with { HidesNew = hides!.Value } : f)] };
+                drafts[at] = d with { Setup = setup, Layout = d.Layout.With(setup) };
+            }
+        }
+        return drafts;
+    }
+
     private void Rewrite(string name, PivotTable first, List<PivotDraft> drafts, Func<OoxmlPackage, (string Cache, int? Id)> writeCache)
     {
+        drafts = Alike(drafts);
         var places = drafts.Select(d =>
         {
             var top = TopAfter(d);
@@ -1123,6 +893,11 @@ public sealed partial class Editor
         }
         var main = drafts.FindIndex(d => d.Before!.Table.Part == first.Part);
         var charts = drafts.Select((d, i) => ChartsAfter(d, places[i])).ToList();
+        var tied = drafts.Select(d => TiedTo(d.Before!.Table)).ToList();
+        foreach (var d in drafts)
+        {
+            _stood.TryAdd(d.Before!.Table.Part, (d.Before.Table.Sheet, d.Before.Table.Full));
+        }
         Do(name, first.Sheet, places[main], () =>
         {
             // The formats are looked at before anything is written over.
@@ -1156,6 +931,7 @@ public sealed partial class Editor
                 FitColumns(drafts[i].Before!.Table.Sheet, drafts[i], places[i], false);
                 PivotColours.Put(Book, drafts[i].Before!.Table.Sheet, drafts[i].Before!.Table.Xml, definitions[i], drafts[i].Layout, places[i]);
             }
+            FitCharts(drafts, places, definitions, tied);
         });
     }
 
@@ -1209,7 +985,7 @@ public sealed partial class Editor
     private static string FormatFor(PivotLayout layout, in PivotCell cell) => cell.Role switch
     {
         PivotRole.Value when cell.Field >= 0 => layout.Setup.Values[cell.Field].Format ?? "General",
-        PivotRole.RowLabel or PivotRole.ColumnLabel or PivotRole.PageValue when cell.Field >= 0 && cell.Value.IsNumber => layout.Formats(cell.Field),
+        PivotRole.RowLabel or PivotRole.ColumnLabel or PivotRole.PageValue when cell.Field >= 0 && cell.Value.IsNumber => layout.Setup.Fields[cell.Field] is { Group: { ByHand: true } g } f && cell.Item >= 0 && cell.Item < g.Items.Count ? layout.FormatOf(f, g.Items[cell.Item]) : layout.Formats(cell.Field),
         _ => "General",
     };
 
@@ -1251,7 +1027,8 @@ public sealed partial class Editor
                 var cell = layout.At(r, c);
                 var exact = false;
                 var style = formats?.At(layout, r, c, cell, out exact) ?? 0;
-                if (!exact)
+                // A result that is worked out for the first time brings its own format, even if one of the same name stood there.
+                if (!exact || cell is { Role: PivotRole.Value, Field: >= 0 } && layout.Setup.Values[cell.Field] is { Xml: null } or { IsReformatted: true })
                 {
                     var label = cell.Role == PivotRole.RowLabel && cell.Field >= 0;
                     var inside = label && formats is null && cell.Word != PivotWord.Total && cell.Level > 0 && !layout.Setup.ValuesDown && layout.Setup.Fields[layout.Setup.Rows[cell.Level - 1]].SharesColumn ? cell.Level : 0;
@@ -1315,8 +1092,8 @@ public sealed partial class Editor
     public bool LeftCharts { get; set; }
 
     /// <summary>
-    /// A chart names the cells it shows. When rows are added to or taken from the table, those of its items change with
-    /// it. A chart that Excel ties to the table must fit it exactly, or the table is left alone.
+    /// A chart of cells names those it shows. When rows are added to or taken from the table, those of its items change with
+    /// it. Charts that are tied to the table are another matter (<see cref="FitCharts"/>).
     /// </summary>
     private List<(string Part, XElement Xml)> ChartsAfter(PivotDraft draft, Area body)
     {
@@ -1328,19 +1105,17 @@ public sealed partial class Editor
             return changed;
         }
         // With other columns than before a chart would have to have other series: that is said, not done.
-        LeftCharts |= body.Cols != table.Body.Cols && package.PartNames.Any(p => package.TypeOf(p)?.Contains("drawingml.chart+xml", StringComparison.Ordinal) == true && package.Xml(p)!.Descendants().Where(e => e.Name.LocalName == "f" && !e.HasElements)
+        LeftCharts |= body.Cols != table.Body.Cols && package.PartNames.Any(p => IsChart(package, p) && package.Xml(p) is { } x && ChartEdit.TieOf(x) is null && x.Descendants().Where(e => e.Name.LocalName == "f" && !e.HasElements)
             .Any(f => TryTree(f.Value) is AreaNode { Sheet: { } on } node && string.Equals(on.Name, table.Sheet.Name, StringComparison.OrdinalIgnoreCase) && node.At(0, 0) is { } at && table.Body.Overlaps(at)));
         (int First, int Last) Items(PivotLayout l, Area at) => (at.Row1 + l.HeadingRows, at.Row1 + l.HeadingRows + l.Rows.Count(x => x.Kind != PivotLineKind.Grand) - 1);
         var (before, now) = (Items(old.Layout, table.Body), Items(draft.Layout, body));
         var steady = body.Cols == table.Body.Cols && body.Row1 == table.Body.Row1 && draft.Layout.HeadingRows == old.Layout.HeadingRows;
-        foreach (var part in package.PartNames.Where(p => package.TypeOf(p)?.Contains("drawingml.chart+xml", StringComparison.Ordinal) == true).ToList())
+        foreach (var part in package.PartNames.Where(p => IsChart(package, p)).ToList())
         {
-            if (package.Xml(part) is not { } xml)
+            if (package.Xml(part) is not { } xml || ChartEdit.TieOf(xml) is not null)
             {
                 continue;
             }
-            var tied = xml.Descendants().FirstOrDefault(e => e.Name.LocalName == "pivotSource")?.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value is { } name
-                && name.EndsWith("!" + table.Name, StringComparison.OrdinalIgnoreCase) && name.Contains(table.Sheet.Name, StringComparison.OrdinalIgnoreCase);
             var moved = false;
             foreach (var f in xml.Descendants().Where(e => e.Name.LocalName == "f" && !e.HasElements).ToList())
             {
@@ -1352,7 +1127,7 @@ public sealed partial class Editor
                 {
                     continue;
                 }
-                if (steady && now.Last < now.First && !tied)
+                if (steady && now.Last < now.First)
                 {
                     // Nothing is left in it just now: the chart waits where it is.
                     continue;
@@ -1361,10 +1136,6 @@ public sealed partial class Editor
                 {
                     f.Value = Printer.SheetPrefix(new SheetSpec(table.Sheet.Name)) + A1.AbsRange(new Area(now.First, area.Col1, now.Last, area.Col2));
                     moved = true;
-                }
-                else if (tied)
-                {
-                    throw new EditRefusedException("pivot.cannot.chart");
                 }
             }
             if (moved)
@@ -1390,7 +1161,7 @@ public sealed partial class Editor
     // ---- Taking it away ----
 
     /// <summary>Takes the definition out of the file, and the copy of the data when no other table shows it. The cells stay.</summary>
-    /// <param name="keepColours">Whether the cells go on being coloured by what is in them.</param>
+    /// <param name="keepColours">The cells stay as ordinary ones: they go on being coloured by what is in them, and charts go on showing them.</param>
     private void ForgetPivot(PivotTable table, bool keepColours = false)
     {
         if (table.Element("conditionalFormats") is { } colours)
@@ -1400,6 +1171,7 @@ public sealed partial class Editor
             edit.Save();
         }
         var package = Book.Package!.Clone();
+        UntieCharts(package, table, keepColours);
         var home = table.Sheet.Part!;
         var alone = Sharing(table).Count <= 1;
         var main = package.MainPart!;

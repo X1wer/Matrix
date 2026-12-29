@@ -5,6 +5,7 @@ using Matrix.Common.Ooxml;
 using Matrix.Sheets.Charts;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Formats;
+using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 
@@ -124,6 +125,7 @@ public sealed partial class Editor
             return null;
         }
         // Several columns of names are groups when the outer ones are written only once for each group; otherwise one is enough.
+        List<int> levels = [.. left.Where(c => !HasPlain(c))];
         if (left.Count > 1 && !(left.Count <= 3 && data.Exists(r => !Filled(r, left[0])) && data.TrueForAll(r => Filled(r, left[^1]))))
         {
             left = [left.Find(c => !HasPlain(c)) is var named && left.Exists(c => !HasPlain(c)) ? named : left[0]];
@@ -142,7 +144,9 @@ public sealed partial class Editor
             }
         }
         var points = rows.Count - top;
-        return new ChartSource(sheet, rows, [.. left, .. values], top, left.Count, values.Count > points) { Caption = caption };
+        var found = new ChartSource(sheet, rows, [.. left, .. values], top, left.Count, values.Count > points) { Caption = caption, Levels = levels };
+        // A few days of prices have more columns than rows, but their headings tell which way they go.
+        return !found.IsOfPrices && found.Turned.IsOfPrices ? found.Turned : found;
     }
 
     /// <summary>
@@ -169,10 +173,7 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.chartEmpty");
         }
-        if (form is { IsMixed: true } && source.Lines.Count < 2)
-        {
-            throw new EditRefusedException("refused.chartOneSeries");
-        }
+        CheckForm(form, form is { Kind: ChartKind.Stock } ? source.Prices.Count : source.Lines.Count);
         if (source.Lines.Count > ChartSource.MaxSeries)
         {
             throw new EditRefusedException("refused.chartSeries", ChartSource.MaxSeries);
@@ -180,6 +181,15 @@ public sealed partial class Editor
         if (source.ValuesOf(source.Lines[0]).Length > 4000 || source.Categories?.Length > 4000)
         {
             throw new EditRefusedException("refused.chartAreas");
+        }
+    }
+
+    /// <summary>Some kinds need more than one series.</summary>
+    private static void CheckForm(ChartForm? form, int series)
+    {
+        if (form is { } f && series < f.Least)
+        {
+            throw new EditRefusedException(f.Kind == ChartKind.Stock ? "refused.chartStock" : f.IsSurface ? "refused.chartSurface" : f.Points == true ? "refused.chartOnePoint" : "refused.chartOneSeries");
         }
     }
 
@@ -193,9 +203,35 @@ public sealed partial class Editor
     /// <param name="bare">Only the marks, for a very small picture.</param>
     public static Chart SketchChart(Sheet sheet, ChartForm form, ChartSource source, string? title, bool bare = false) => Chart.Read(MakeChart(sheet, form, source, title, bare), sheet.Book)!;
 
+    /// <summary>What a kind of chart looks like with made-up numbers: for one that needs more columns than there are.</summary>
+    public static (Chart Chart, Sheet Sheet) ExampleChart(ChartForm form)
+    {
+        lock (Examples)
+        {
+            if (!Examples.TryGetValue(form, out var known))
+            {
+                var book = Workbook.Create(System.Globalization.CultureInfo.InvariantCulture, "A");
+                var sheet = book.Sheets[0];
+                double[,] prices = { { 5, 9, 4, 8 }, { 8, 10, 6, 7 }, { 7, 8, 3, 4 }, { 4, 9, 3, 8 }, { 8, 12, 7, 11 } };
+                for (var r = 0; r < prices.GetLength(0); r++)
+                {
+                    for (var c = 0; c < prices.GetLength(1); c++)
+                    {
+                        sheet.Cells.Set(r, c, new Cell(prices[r, c]));
+                    }
+                }
+                known = (SketchChart(sheet, form, new ChartSource(sheet, [0, 1, 2, 3, 4], [0, 1, 2, 3], 0, 0, false), "", bare: true), sheet);
+                Examples[form] = known;
+            }
+            return known;
+        }
+    }
+
+    private static readonly Dictionary<ChartForm, (Chart, Sheet)> Examples = [];
+
     private static XElement MakeChart(Sheet sheet, ChartForm form, ChartSource source, string? title, bool bare = false)
     {
-        CheckSource(source);
+        CheckSource(source, form);
         IChartEdit edit;
         if (form.IsNewer)
         {
@@ -241,15 +277,23 @@ public sealed partial class Editor
         foreach (var (pattern, type, rel, make) in isNewer ? NewerChartEdit.Beside : [])
         {
             var beside = package.FreeName(pattern);
-            package.Set(beside, make(), type);
+            package.Set(beside, make(space), type);
             package.AddRel(chart, rel, beside);
         }
         var link = package.AddRel(part, isNewer ? NewerChartRel : Office + "chart", chart);
-        return ChartFrame(link, space.Name.Namespace, about, size);
+        return ChartFrame(link, space, about, size);
     }
 
-    private XElement ChartFrame(string link, XNamespace kind, XElement about, (double X, double Y) size)
+    /// <summary>What a chart is called in the box that programs show which do not know it.</summary>
+    private static (string Hungarian, string English) NameOfKind(XElement space) => (string?)space.Descendants().FirstOrDefault(e => e.Name.LocalName == "series")?.Attribute("layoutId") switch
     {
+        "waterfall" => ("vízesésdiagram", "a waterfall chart"), "clusteredColumn" => ("hisztogram", "a histogram"), "paretoLine" => ("Pareto-diagram", "a Pareto chart"), "funnel" => ("tölcsérdiagram", "a funnel chart"),
+        "treemap" => ("fatérkép", "a treemap"), "sunburst" => ("napkitörés-diagram", "a sunburst chart"), "boxWhisker" => ("dobozdiagram", "a box and whisker chart"), "regionMap" => ("térképdiagram", "a map chart"), _ => ("diagram", "a chart"),
+    };
+
+    private XElement ChartFrame(string link, XElement space, XElement about, (double X, double Y) size)
+    {
+        var kind = space.Name.Namespace;
         var isNewer = kind == Chart.Newer;
         var frame = new XElement(Xdr + "graphicFrame", new XAttribute("macro", ""),
             new XElement(Xdr + "nvGraphicFramePr", about, new XElement(Xdr + "cNvGraphicFramePr")),
@@ -260,9 +304,12 @@ public sealed partial class Editor
         {
             return frame;
         }
-        // Programs older than these charts show a box with a few words instead, as Excel has it.
+        // Programs older than these charts show a box with a few words instead, as Excel has it. Funnels are a little younger than the others.
+        var (needs, language) = space.Descendants().Any(e => (string?)e.Attribute("layoutId") == "funnel") ? ("cx2", "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex") : ("cx1", "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex");
+        var (hungarian, english) = NameOfKind(space);
+        var words = Hungarian ? $"Itt egy {hungarian} van. Ez a program nem tudja megmutatni, de a fájlban megmarad. Az Excel 2019 és az újabbak, valamint a Mátrix mutatja." : $"There is {english} here. This program cannot show it, but it stays in the file. Excel 2019 and newer show it, and so does Mátrix.";
         return new XElement(Mc + "AlternateContent", new XAttribute(XNamespace.Xmlns + "mc", Mc),
-            new XElement(Mc + "Choice", new XAttribute(XNamespace.Xmlns + "cx1", "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex"), new XAttribute("Requires", "cx1"), frame),
+            new XElement(Mc + "Choice", new XAttribute(XNamespace.Xmlns + needs, language), new XAttribute("Requires", needs), frame),
             new XElement(Mc + "Fallback", new XElement(Xdr + "sp", new XAttribute("macro", ""), new XAttribute("textlink", ""),
                 new XElement(Xdr + "nvSpPr", new XElement(Xdr + "cNvPr", new XAttribute("id", 0), new XAttribute("name", "")), new XElement(Xdr + "cNvSpPr", new XElement(Dml + "spLocks", new XAttribute("noTextEdit", 1)))),
                 new XElement(Xdr + "spPr",
@@ -270,7 +317,7 @@ public sealed partial class Editor
                     new XElement(Dml + "prstGeom", new XAttribute("prst", "rect"), new XElement(Dml + "avLst")), new XElement(Dml + "solidFill", new XElement(Dml + "prstClr", new XAttribute("val", "white"))),
                     new XElement(Dml + "ln", new XAttribute("w", 9525), new XElement(Dml + "solidFill", new XElement(Dml + "prstClr", new XAttribute("val", "gray"))))),
                 new XElement(Xdr + "txBody", new XElement(Dml + "bodyPr", new XAttribute("vertOverflow", "clip"), new XAttribute("horzOverflow", "clip")), new XElement(Dml + "lstStyle"),
-                    new XElement(Dml + "p", new XElement(Dml + "r", new XElement(Dml + "rPr", new XAttribute("lang", Book.Culture.Name), new XAttribute("sz", 1100)), new XElement(Dml + "t", Hungarian ? "Ezt a diagramot az Excel 2016 és az újabbak mutatják." : "Excel 2016 and newer show this chart.")))))));
+                    new XElement(Dml + "p", new XElement(Dml + "r", new XElement(Dml + "rPr", new XAttribute("lang", Book.Culture.Name), new XAttribute("sz", 1100)), new XElement(Dml + "t", words)))))));
     }
 
     // ---- Changing one ----
@@ -286,6 +333,8 @@ public sealed partial class Editor
         {
             throw new EditRefusedException("refused.chartKind");
         }
+        // One of a pivot table may have come with a file as it was before the table was refreshed.
+        space = ChartEdit.Current(space, sheet);
         var before = new XElement(space);
         change(EditOf(space, sheet));
         if (XNode.DeepEquals(before, space))
@@ -296,6 +345,7 @@ public sealed partial class Editor
         Do(name, sheet, Area.Of(drawing.From.Row, drawing.From.Col), () =>
         {
             var package = Book.Package!.Clone();
+            TellTable(package, space, sheet);
             package.Set(part, space);
             Book.SetPackage(package);
         }, drawing);
@@ -314,19 +364,50 @@ public sealed partial class Editor
         }
     }
 
+    /// <summary>The newer kinds of charts hold no copy of their numbers; before the sheet with their cells goes, they get one.</summary>
+    private void RememberCharts(Sheet gone)
+    {
+        OoxmlPackage? package = null;
+        foreach (var sheet in Book.Sheets.Where(s => s != gone))
+        {
+            foreach (var part in Drawing.Of(sheet).Select(d => d.ChartPart).OfType<string>())
+            {
+                if (Chart.Space(package ?? Book.Package!, part) is { } space && space.Name.Namespace == Chart.Newer && Chart.Read(space, Book) is { } chart && chart.Groups.SelectMany(g => g.Series).Any(s => ChartSource.AreasOf(s.ValueXml, sheet) is var (on, _) && on == gone))
+                {
+                    space = new XElement(space);
+                    NewerChartEdit.Remember(space, sheet, chart.VisibleOnly);
+                    (package ??= Book.Package!.Clone()).Set(part, space);
+                }
+            }
+        }
+        if (package is not null)
+        {
+            Book.SetPackage(package);
+        }
+    }
+
     private static int AxisAt(Sheet sheet, Drawing drawing, string axis) => Math.Max(0, Chart.Of(sheet, drawing)?.Axes.ToList().FindIndex(a => a.Id == axis) ?? 0);
 
     /// <summary>What a chart would look like in another form; null when it cannot be changed.</summary>
     public static Chart? SketchChart(Sheet sheet, Drawing drawing, ChartForm form, bool bare = false)
     {
-        if (drawing.ChartPart is not { } part || sheet.Book.Package is not { } package || Chart.Space(package, part) is not { } space || Chart.Read(space, sheet.Book) is not { } chart)
+        if (drawing.ChartPart is not { } part || sheet.Book.Package is not { } package || Chart.Space(package, part) is not { } space || Chart.Read(space, sheet.Book) is not { } chart || chart.IsTied && !CanShowPivot(form))
+        {
+            return null;
+        }
+        space = ChartEdit.Current(space, sheet);
+        if (form.Kind == ChartKind.Stock && (ChartSource.Of(chart, sheet) is not { } cells || cells.Prices.Count < 3))
         {
             return null;
         }
         if (chart.IsNewer || form.IsNewer)
         {
             // It would be made anew from its cells.
-            return ChartSource.Of(chart, sheet) is { } source ? SketchChart(sheet, form, source, "", bare) : null;
+            return ChartSource.Of(chart, sheet) is { } source && source.Lines.Count >= form.Least ? SketchChart(sheet, form, source, "", bare) : null;
+        }
+        if (chart.Groups.Sum(g => g.Series.Count) < form.Least)
+        {
+            return null;
         }
         var edit = new ChartEdit(space, sheet);
         edit.SetForm(form);
@@ -340,9 +421,17 @@ public sealed partial class Editor
     public void SetChartForm(Sheet sheet, Drawing drawing, ChartForm form)
     {
         var chart = Chart.Of(sheet, drawing);
-        if (form.IsMixed && chart is not null && chart.Groups.Sum(g => g.Series.Count) < 2)
+        if (chart is { IsTied: true })
         {
-            throw new EditRefusedException("refused.chartOneSeries");
+            CheckPivotForm(form, chart.Groups.Sum(g => g.Series.Count));
+        }
+        if (chart is not null)
+        {
+            CheckForm(form, chart.Groups.Sum(g => g.Series.Count) is var series && chart.IsNewer && ChartSource.Of(chart, sheet) is { } cells ? cells.Lines.Count : series);
+            if (form.Kind == ChartKind.Stock && ChartForm.Of(chart)?.Kind != ChartKind.Stock && (ChartSource.Of(chart, sheet) ?? throw new EditRefusedException("refused.chartPlaces")).Prices.Count < 3)
+            {
+                throw new EditRefusedException("refused.chartStock");
+            }
         }
         if (chart is null || !chart.IsNewer && !form.IsNewer)
         {
@@ -379,11 +468,55 @@ public sealed partial class Editor
             // Newer files wrap it together with what older programs show instead.
             var whole = old.AncestorsAndSelf().TakeWhile(e => e != anchor).Last();
             var frame = ChartFrame(package, part, space, about, drawing.Size);
+            // A macro that starts with a click on the chart stays.
+            frame.DescendantsAndSelf().First(e => e.Name.LocalName == "graphicFrame").SetAttributeValue("macro", (string?)old.Attribute("macro") ?? "");
             Rename(frame, anchor.Name.Namespace);
             whole.ReplaceWith(frame);
             package.Set(part, root);
             UnlinkUnused(package, part, whole, root);
         });
+    }
+
+    /// <summary>What a chart had before an edit and has no more after it, by the names the texts know it by: the panel tells it, for undoing brings it back.</summary>
+    /// <param name="before">The chart as it was.</param>
+    /// <param name="after">As it is now.</param>
+    public static IReadOnlyList<string> LostBetween(Chart before, Chart after)
+    {
+        var lost = new List<string>();
+        void Add(string key, Func<Chart, bool> has)
+        {
+            if (has(before) && !has(after))
+            {
+                lost.Add(key);
+            }
+        }
+        static IEnumerable<ChartSeries> All(Chart c) => c.Groups.SelectMany(g => g.Series);
+        static bool Has(Chart c, Func<ChartErrors, bool> which) => c.Groups.Any(g => g.CanHaveErrors && g.Series.Any(s => s.Errors.Any(which)));
+        Add("trend", c => c.Groups.Any(g => g.CanHaveTrend && g.Series.Any(s => s.Trends.Count > 0)));
+        Add("errors", c => Has(c, e => !e.Across));
+        Add("errorsAcross", c => Has(c, e => e.Across));
+        Add("table", c => c.Table is not null);
+        Add("labels", c => All(c).Any(s => s.Labels is not null));
+        // The newer kinds never show what is hidden.
+        Add("hidden", c => !c.VisibleOnly);
+        // Between the prices of a stock they belong to the kind.
+        Add("between", c => c.Groups.Any(g => g.Kind != ChartKind.Stock && (g.HighLow ?? g.Drops) is not null || g.Kind != ChartKind.Stock && g.UpDown is not null));
+        static HashSet<string> Words(Chart c) => [.. c.Axes.Select(a => a.Title is { } t ? string.Concat(t.Xml.Descendants().Where(e => e.Name.LocalName is "t" or "v").Select(e => e.Value)) : "").Where(t => t.Length > 0)];
+        static HashSet<double> Limits(Chart c) => [.. c.Axes.Where(a => a.Kind == AxisKind.Value).SelectMany(a => new[] { a.Min, a.Max }).OfType<double>()];
+        // Colours somebody has chosen; those of the theme come by themselves.
+        static HashSet<string> Colors(Chart c) => [.. All(c).SelectMany(s => s.Xml.Elements().Where(e => e.Name.LocalName is "spPr" or "marker" or "dPt" or "dataPt").Concat(s.Xml.Parent?.Elements().Where(e => e.Name.LocalName is "upDownBars" or "hiLowLines" or "bandFmts") ?? [])).SelectMany(e => e.Descendants()).Where(e => e.Name.LocalName == "srgbClr" && e.Parent is { Name.LocalName: "solidFill" }).Select(e => ((string?)e.Attribute("val"))?.ToUpperInvariant() ?? "")];
+        static bool Powers(Chart c) => c.Axes.Any(a => a.Kind == AxisKind.Value && a.LogBase is not null);
+        if (Words(before).Except(Words(after)).Any() || Limits(before).Except(Limits(after)).Any() || Powers(before) && !Powers(after))
+        {
+            lost.Add("axes");
+        }
+        bool IsGone(Func<Chart, ChartLook> of) => of(before).Fill.Value is { } fill && fill != Rgb.White && of(after).Fill.Value != fill;
+        if (Colors(before).Except(Colors(after)).Any() || IsGone(c => c.Look) || IsGone(c => c.PlotLook))
+        {
+            lost.Add("colors");
+        }
+        lost.AddRange(before.Kept.Except(after.Kept).Where(k => k is not ("depth" or "more")));
+        return lost;
     }
 
     /// <summary>The marks of one series among columns, lines and areas, and whether it has an axis of its own at the right side.</summary>
@@ -394,9 +527,16 @@ public sealed partial class Editor
     /// <param name="second">The axis at the right side.</param>
     public void SetChartSeries(Sheet sheet, Drawing drawing, int series, ChartKind kind, bool second)
     {
-        if (kind is not (ChartKind.Column or ChartKind.Line or ChartKind.Area) || Chart.Of(sheet, drawing) is { } chart && !ChartEdit.CanMix(chart))
+        if (Chart.Of(sheet, drawing) is { } chart)
         {
-            throw new EditRefusedException("refused.chartMix");
+            if (!ChartEdit.MarksOf(chart).Contains(kind))
+            {
+                throw new EditRefusedException("refused.chartMix");
+            }
+            if (kind != ChartKind.Bar && chart.Groups.Any(g => g.Kind == ChartKind.Bar && g.Series.Any(s => s.Index == series)) && !chart.Groups.Any(g => g.Kind == ChartKind.Bar && g.Series.Any(s => s.Index != series)))
+            {
+                throw new EditRefusedException("refused.chartLastBar");
+            }
         }
         ChangeChart("undo.chartSeries", sheet, drawing, e => ((ChartEdit)e).SetSeries(series, kind, second), n => new ChartSeriesStep(n, series, kind, second));
     }
@@ -411,9 +551,77 @@ public sealed partial class Editor
         ChangeChart("undo.chartTrend", sheet, drawing, e => (e as ChartEdit)?.SetTrend(series, trend), n => new ChartTrendStep(n, series, trend is null ? null : TrendLook.Of(trend)));
     }
 
+    /// <summary>The marks a series of a chart can have; none where there is no choice.</summary>
+    public static IReadOnlyList<ChartKind> MarksOf(Chart chart) => ChartEdit.MarksOf(chart);
+
+    /// <summary>Bars that show how far the values of a series may be off; null takes them away.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="drawing">The chart.</param>
+    /// <param name="series">The number the series has in the file.</param>
+    /// <param name="across">Those of the x of points.</param>
+    /// <param name="look">What they are like.</param>
+    public void SetChartErrors(Sheet sheet, Drawing drawing, int series, bool across, ErrorLook? look)
+    {
+        if (look is { } l)
+        {
+            if (Chart.Of(sheet, drawing) is { } chart && (chart.IsNewer || chart.Groups.FirstOrDefault(g => g.Series.Any(s => s.Index == series)) is { CanHaveErrors: false } || across && chart.Groups.FirstOrDefault(g => g.Series.Any(s => s.Index == series)) is { Kind: not (ChartKind.Scatter or ChartKind.Bubble) }))
+            {
+                throw new EditRefusedException("refused.chartErrors");
+            }
+            if (l.Kind != ErrorKind.Custom && l.Kind != ErrorKind.Standard && !(l.Amount > 0 && l.Amount <= 1e300))
+            {
+                throw new EditRefusedException("refused.chartErrorSize");
+            }
+            if (l.Kind == ErrorKind.Custom)
+            {
+                // What stays as it is has to be there; without numbers of its own there is no bar that way.
+                var now = Chart.Of(sheet, drawing)?.Groups.SelectMany(g => g.Series).FirstOrDefault(s => s.Index == series)?.Errors.FirstOrDefault(e => e.Across == across && e.Kind == ErrorKind.Custom);
+                bool plus = l.KeepsPlus && now is { Plus: true, PlusXml: not null }, minus = l.KeepsMinus && now is { Minus: true, MinusXml: not null };
+                look = l with { Up = l.Up && (plus || l.Plus is not null), Down = l.Down && (minus || l.Minus is not null), KeepsPlus = plus, KeepsMinus = minus, Plus = plus ? null : l.Plus, Minus = minus ? null : l.Minus };
+                if ((look.Plus ?? look.Minus) is not null && (l.On is null || Book.FindSheet(l.On) is not { IsWorksheet: true }) || look is { Up: false, Down: false })
+                {
+                    throw new EditRefusedException("refused.chartErrorCells");
+                }
+            }
+            else
+            {
+                look = l with { On = null, Plus = null, Minus = null, KeepsPlus = false, KeepsMinus = false };
+            }
+        }
+        string? Formula(Area? cells) => cells is { } a ? Printer.SheetPrefix(new SheetSpec(look!.On!)) + A1.AbsRange(a) : null;
+        ChangeChart("undo.chartErrors", sheet, drawing, e => (e as ChartEdit)?.SetErrors(series, across, look is { } x ? new ChartErrors(across, x.Up, x.Down, x.Kind, x.Amount) : null, Formula(look?.Plus), Formula(look?.Minus), look is { KeepsPlus: true }, look is { KeepsMinus: true }), n => new ChartErrorsStep(n, series, across, look));
+    }
+
+    /// <summary>The values as a table below the chart.</summary>
+    public void SetChartTable(Sheet sheet, Drawing drawing, bool shown)
+    {
+        if (shown && Chart.Of(sheet, drawing) is { } chart && (chart.IsNewer || !Chart.CanHaveTable(chart.Groups)))
+        {
+            throw new EditRefusedException("refused.chartTable");
+        }
+        ChangeChart("undo.chartTable", sheet, drawing, e => (e as ChartEdit)?.SetTable(shown), n => new ChartTableStep(n, shown));
+    }
+
+    /// <summary>What a box chart shows of its values.</summary>
+    public void SetChartBox(Sheet sheet, Drawing drawing, ChartBox box)
+    {
+        CheckChartIs(sheet, drawing, ChartKind.Box);
+        ChangeChart("undo.chartBox", sheet, drawing, e => (e as NewerChartEdit)?.SetBox(box), n => new ChartBoxStep(n, box.Inclusive, box.MeanLine, box.Mean, box.Inner, box.Outliers));
+    }
+
+    /// <summary>What only one kind of chart has is not written into another one.</summary>
+    private static void CheckChartIs(Sheet sheet, Drawing drawing, ChartKind kind)
+    {
+        if (Chart.Of(sheet, drawing) is { } chart && chart.Groups[0].Kind != kind)
+        {
+            throw new EditRefusedException("refused.chartOther");
+        }
+    }
+
     /// <summary>The steps of a histogram.</summary>
     public void SetChartBins(Sheet sheet, Drawing drawing, ChartBins bins)
     {
+        CheckChartIs(sheet, drawing, ChartKind.Histogram);
         if (bins.Width <= 0 || bins.Count is < 1 or > ChartSteps.Most || bins.Under >= bins.Over)
         {
             throw new EditRefusedException(bins.Under >= bins.Over ? "refused.chartLimits" : "refused.chartBins", ChartSteps.Most);
@@ -422,12 +630,22 @@ public sealed partial class Editor
     }
 
     /// <summary>The bars of a waterfall that are sums, standing on the ground.</summary>
-    public void SetChartTotals(Sheet sheet, Drawing drawing, IReadOnlySet<int> points) =>
+    public void SetChartTotals(Sheet sheet, Drawing drawing, IReadOnlySet<int> points)
+    {
+        CheckChartIs(sheet, drawing, ChartKind.Waterfall);
         ChangeChart("undo.chartTotals", sheet, drawing, e => (e as NewerChartEdit)?.SetTotals(points), n => new ChartTotalsStep(n, [.. points.Order()]));
+    }
 
     public void SetChartSource(Sheet sheet, Drawing drawing, ChartSource source)
     {
-        CheckSource(source);
+        var chart = Chart.Of(sheet, drawing);
+        // Without enough series there would be neither prices nor a surface; all others can be drawn of a single one.
+        CheckSource(source, chart?.Groups.FirstOrDefault(g => g.Kind == ChartKind.Stock || g.IsSurface) is { } needy ? new ChartForm(needy.Kind) : null);
+        if (chart is { IsTied: true })
+        {
+            // Which numbers it shows is decided in the table.
+            throw new EditRefusedException("refused.chartPivot");
+        }
         ChangeChart("undo.chartData", sheet, drawing, e => e.SetSource(source), n => new ChartDataStep(n, ChartCells.Of(source)));
     }
 

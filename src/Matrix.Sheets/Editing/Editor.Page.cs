@@ -221,7 +221,7 @@ public sealed record PageSettings
             Notes = (string?)setup?.Attribute("cellComments") switch { "atEnd" => NotesOnPaper.AtEnd, "asDisplayed" => NotesOnPaper.AsShown, _ => NotesOnPaper.None },
             Errors = (string?)setup?.Attribute("errors") switch { "blank" => ErrorsOnPaper.Blank, "dash" => ErrorsOnPaper.Dash, "NA" => ErrorsOnPaper.NotAvailable, _ => ErrorsOnPaper.Shown },
             Plain = Sheet.Flag(setup, "blackAndWhite", false),
-            FirstNumber = Sheet.Flag(setup, "useFirstPageNumber", false) ? (int)Math.Clamp(Number(setup, "firstPageNumber", 1), -32_768, 32_767) : null,
+            FirstNumber = Sheet.Flag(setup, "useFirstPageNumber", false) ? (int)Math.Clamp(Number(setup, "firstPageNumber", 1) is var first && first > int.MaxValue ? first - 4_294_967_296 : first, int.MinValue, int.MaxValue) : null,
             OverThenDown = (string?)setup?.Attribute("pageOrder") == "overThenDown",
         }.Print(printed);
     }
@@ -261,10 +261,7 @@ public sealed partial class Editor
     /// <param name="on">False takes the breaks away: at the beginning of the area and inside it.</param>
     public void BreakPage(Sheet sheet, Area area, bool rows, bool on)
     {
-        if (!sheet.IsWorksheet)
-        {
-            throw new EditRefusedException("refused.notWorksheet");
-        }
+        CheckWorksheet(sheet);
         using var note = Note(sheet, area, () => new PageBreakStep(rows, on));
         var (first, last) = rows ? (area.Row1, area.Row2) : (area.Col1, area.Col2);
         if (on && first == 0)
@@ -283,6 +280,42 @@ public sealed partial class Editor
             throw new EditRefusedException("refused.breaksMany", MaxBreaks);
         }
         Do(on ? "undo.break" : "undo.unbreak", sheet, area, () => SetBreaks(sheet, rows, then));
+    }
+
+    /// <summary>Lets a page begin somewhere else: earlier or later than now. It need not be a break somebody has set; from now on it is one. Those it is moved over are gone.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="rows">Rows, not columns.</param>
+    /// <param name="from">The row or column the page begins with now.</param>
+    /// <param name="to">The one it is to begin with.</param>
+    /// <param name="scale">In percent: how small everything has to be printed so that the page before has room for more; null to leave it as it is.</param>
+    public void MoveBreak(Sheet sheet, bool rows, int from, int to, int? scale = null)
+    {
+        CheckWorksheet(sheet);
+        using var note = Note(sheet, [], () => new MoveBreakStep(rows, from, to) { Scale = scale });
+        if (to <= 0)
+        {
+            throw new EditRefusedException(rows ? "refused.breakFirstRow" : "refused.breakFirstCol");
+        }
+        to = Math.Min(to, (rows ? A1.MaxRows : A1.MaxCols) - 1);
+        var now = PageBreaks.Of(sheet) is var b && rows ? b.Rows : b.Cols;
+        var (low, high) = (Math.Min(from, to), Math.Max(from, to));
+        var then = now.Where(i => i < low || i > high).Append(to).Order().ToList();
+        var page = PageSettings.Of(sheet);
+        var scaled = scale is { } percent && !page.FitWidth && !page.FitHeight ? page with { Scale = Math.Clamp(percent, 10, 400) } : page;
+        if (from == to && now.Contains(to) && scaled == page)
+        {
+            note?.Keep();
+            return;
+        }
+        if (then.Count > MaxBreaks)
+        {
+            throw new EditRefusedException("refused.breaksMany", MaxBreaks);
+        }
+        Do("undo.moveBreak", sheet, Area.Of(0, 0), () =>
+        {
+            SetBreaks(sheet, rows, then);
+            SetPage(sheet, scaled);
+        });
     }
 
     /// <summary>Takes away every page break somebody has set on a sheet.</summary>
@@ -331,10 +364,15 @@ public sealed partial class Editor
     public void SetPages(IReadOnlyList<(Sheet Sheet, PageSettings Page)> pages)
     {
         var changed = pages.Where(p => PageSettings.Of(p.Sheet) != p.Page).ToList();
-        if (changed.Count < 2 || Recorder is not null)
+        if (changed.Count < 2)
         {
-            // While it is recorded, every sheet is a step of its own.
             changed.ForEach(p => SetPage(p.Sheet, p.Page));
+            return;
+        }
+        if (Recorder is not null)
+        {
+            // In a recording every sheet has a line of its own; for the user it is one step all the same.
+            Book.History.Run("undo.page", () => changed.ForEach(p => SetPage(p.Sheet, p.Page)), new Place(changed[0].Sheet, Area.Of(0, 0)));
             return;
         }
         Do("undo.page", changed[0].Sheet, Area.Of(0, 0), () => changed.ForEach(p => SetPage(p.Sheet, p.Page)));
@@ -374,7 +412,7 @@ public sealed partial class Editor
             setup.SetAttributeValue("pageOrder", page.OverThenDown ? "overThenDown" : null);
             if (page.FirstNumber != old.FirstNumber)
             {
-                setup.SetAttributeValue("firstPageNumber", page.FirstNumber);
+                setup.SetAttributeValue("firstPageNumber", page.FirstNumber is { } first ? unchecked((uint)first) : null);
                 setup.SetAttributeValue("useFirstPageNumber", page.FirstNumber is null ? null : 1);
             }
             if (page.Paper != old.Paper || page.Landscape != old.Landscape)

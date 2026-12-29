@@ -61,6 +61,9 @@ internal sealed record PivotField
     /// <summary>The column of the data; for days put together that of the days, for a calculated field -1.</summary>
     public required int Column { get; init; }
 
+    /// <summary>It stands beside the columns of the list: days or items of one of them put together, or a calculated field.</summary>
+    public bool IsBeside { get; init; }
+
     /// <summary>What a calculated field is worked out from.</summary>
     public PivotFormula? Formula { get; init; }
 
@@ -120,6 +123,9 @@ internal sealed record PivotValue(int Field, string Name, PivotFunction Function
     public const int Previous = 1048828, Next = 1048829;
 
     public XElement? Xml { get; init; }
+
+    /// <summary>It has got another number format than the file says.</summary>
+    public bool IsReformatted { get; init; }
 
     public PivotShow Show { get; init; }
 
@@ -206,6 +212,9 @@ internal sealed record PivotSetup
     /// <summary>Shown where a group has no data.</summary>
     public CellValue Missing { get; init; }
 
+    /// <summary>What is missing is shown as if it were a result of nothing.</summary>
+    public bool MissingIsNought { get; init; }
+
     /// <summary>Shown in place of errors.</summary>
     public string? ErrorText { get; init; }
 
@@ -230,6 +239,8 @@ internal sealed record PivotSetup
         "dragOff", "multipleItemSelectionAllowed", "showAll", "insertPageBreak", "includeNewItemsInFilter", "itemPageCount", "sortType", "dataSourceSort", "nonAutoSortDefault", "defaultSubtotal", "showPropCell", "showPropTip",
         "showPropAsCaption", "defaultAttributeDrillState", "topAutoShow", "measureFilter", "insertBlankRow", "sumSubtotal", "countASubtotal", "avgSubtotal", "maxSubtotal", "minSubtotal", "productSubtotal", "countSubtotal", "stdDevSubtotal",
         "stdDevPSubtotal", "varSubtotal", "varPSubtotal",
+        // By which result it was to be sorted, had Excel done it.
+        "rankBy",
     ];
 
     private static readonly Dictionary<string, bool> FieldFlags = new() { ["autoShow"] = false, ["hideNewItems"] = false, ["serverField"] = false };
@@ -318,7 +329,7 @@ internal sealed record PivotSetup
         for (var i = 0; i < cached.Count; i++)
         {
             var own = Flag(cached[i], "databaseField", true);
-            fields.Add(ReadField(table, i, described[i], cached, own ? column : -1, calculated));
+            fields.Add(ReadField(table, i, described[i], cached, own ? column : -1, calculated) with { IsBeside = !own });
             column += own ? 1 : 0;
         }
         // By their names they are found in the list again.
@@ -360,9 +371,8 @@ internal sealed record PivotSetup
         {
             throw Cannot("setting", "rowFields");
         }
-        if (values.Any(v => fields[v.Field].Formula is not null) && rows.Concat(columns).Any(f => fields[f].HasOwnSubtotals))
+        if (AreOddTotals(fields, values, rows, columns))
         {
-            // Excel itself leaves half of these totals empty.
             throw Cannot("calculated");
         }
         var pages = new List<PivotPage>();
@@ -383,7 +393,7 @@ internal sealed record PivotSetup
             TotalColumn = Flag(xml, "rowGrandTotals", true), TotalRow = Flag(xml, "colGrandTotals", true), ValuesRow = values.Count > 1 && columns.Count == 0 && !down && Number(place, "firstDataRow") == 2,
             // Excel takes the text as if it were typed in: a dash alone is a nought.
             Missing = !Flag(xml, "showMissing", true) || missing == "-" ? 0.0 : missing is not { Length: > 0 } ? CellValue.Empty : double.TryParse(missing, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : TableInfo.Unescape(missing),
-            ErrorText = Flag(xml, "showError", false) ? Text(xml, "errorCaption") ?? "" : null, Filters = [.. (table.Element("filters")?.Elements() ?? []).Select(PivotFilter.Read)],
+            MissingIsNought = !Flag(xml, "showMissing", true), ErrorText = Flag(xml, "showError", false) ? Text(xml, "errorCaption") ?? "" : null, Filters = [.. (table.Element("filters")?.Elements() ?? []).Select(PivotFilter.Read)],
         };
         foreach (var f in setup.Filters)
         {
@@ -417,10 +427,96 @@ internal sealed record PivotSetup
         };
     }
 
+    /// <summary>Totals of their own kinds under calculated fields: Excel itself leaves half of them empty.</summary>
+    internal static bool AreOddTotals(IReadOnlyList<PivotField> fields, IReadOnlyList<PivotValue> values, IReadOnlyList<int> rows, IReadOnlyList<int> columns) => values.Any(v => fields[v.Field].Formula is not null) && rows.Concat(columns).Any(f => fields[f].HasOwnSubtotals);
+
     /// <summary>The formulas of items that are worked out from others, in the order in which Excel works them out.</summary>
     private static List<PivotCalculatedItem> ReadCalculatedItems(PivotTable table, PivotSetup setup, List<XElement> cached, List<XElement> elements)
     {
         var all = new List<PivotCalculatedItem>();
+        foreach (var made in FormulasOfItems(cached, elements))
+        {
+            // Where the table does not show the field, its items change nothing.
+            if (setup.Rows.Contains(made.Field) || setup.Columns.Contains(made.Field))
+            {
+                all.Add(made);
+            }
+            else if (setup.Pages.Any(p => p.Field == made.Field) || setup.Fields.Any(f => f.Group is not null && f.Column == setup.Fields[made.Field].Column))
+            {
+                throw Cannot("calculated");
+            }
+        }
+        return AreOddItems(setup, all) ? throw Cannot("calculated") : all;
+    }
+
+    /// <summary>Averages of such items would be anything but averages, and totals of their own were never seen with them.</summary>
+    internal static bool AreOddItems(PivotSetup setup, IReadOnlyList<PivotCalculatedItem> items) => items.Count > 0
+        && (setup.Values.Any(v => setup.Fields[v.Field].Formula is null && v.Function is not (PivotFunction.Sum or PivotFunction.Count or PivotFunction.CountNums or PivotFunction.Max or PivotFunction.Min)) || setup.Fields.Any(f => f.HasOwnSubtotals || f.ShowsAll));
+
+    /// <summary>Where a result is held against the item before or after, Excel leaves all items in their usual order, whatever they should be sorted by.</summary>
+    internal bool IsUnsorted => Values.Any(v => v.HasBaseItem && v.BaseItem >= PivotValue.Previous && (Rows.Contains(v.BaseField) || Columns.Contains(v.BaseField)));
+
+    /// <summary>
+    /// Settings that Excel does not work out sensibly, or not the same way twice, when they come together (measured with about 3500 tables): averages under groups turn into sums, results "from the line
+    /// before" are held against the name of another value. A table that has come with such a thing is worked out as long as its cells say what is meant; a new one is not made.
+    /// </summary>
+    /// <param name="hasItems">The copy of the data has calculated items, shown or not.</param>
+    /// <returns>The reasons, as the texts for them are called; what follows a "|" only tells them apart.</returns>
+    internal static HashSet<string> Oddities(PivotSetup s, bool hasItems)
+    {
+        var odd = new HashSet<string>();
+        var placed = s.Rows.Concat(s.Columns).Select(f => s.Fields[f]).ToList();
+        var (isSorted, isFiltered) = (placed.Exists(f => f is { Sort: not null, Order: not PivotOrder.Manual }), s.Filters.Any(f => f.IsOfResults));
+        if (hasItems)
+        {
+            // Each by itself: a table that has one of them does not get another.
+            odd.UnionWith(new[] { (isSorted, "sorted " + string.Join(',', placed.Where(f => f.Sort is not null).Select(f => f.Source + s.Rows.Contains(f.Number)))), (isFiltered, "filtered"), (s.Values.GroupBy(v => v.Field).Any(g => g.Count() > 1), "twice"),
+                (s.Values.Any(v => s.Fields[v.Field].Column is >= 0 and var c && placed.Concat(s.Pages.Select(p => s.Fields[p.Field])).Any(f => f.Column == c)), "both"),
+                (s.CalculatedItems.Count > 0 && placed.Exists(f => f.Entries.Any(e => e.Hidden)), "hidden"),
+                (s.Values.Any(v => s.Fields[v.Field].Formula is not null), "fields") }.Where(o => o.Item1).Select(o => "pivot.itemsBeside|" + o.Item2));
+        }
+        if (s.Rows.Any(f => s.Fields[f].HasOwnSubtotals) && s.Columns.Any(f => s.Fields[f].HasOwnSubtotals))
+        {
+            // Where a row and a column with totals of different kinds cross, it is anybody's guess which of them is meant.
+            odd.Add("pivot.totalsAcross");
+        }
+        bool IsDeep(IReadOnlyList<int> fields, IReadOnlyList<int> others) => fields.Count > 1 && others.Count > 0 && s.Fields[fields[^1]].HasOwnSubtotals && fields.SkipLast(1).Any(f => s.Fields[f].HasOwnSubtotals);
+        if (IsDeep(s.Rows, s.Columns) || IsDeep(s.Columns, s.Rows))
+        {
+            // The last column, that of all together, comes to nothing then.
+            odd.Add("pivot.totalsDeep");
+        }
+        if (isSorted && isFiltered && (placed.Exists(f => f.HasOwnSubtotals) || s.Values.Any(v => v.Show == PivotShow.PercentOfRunningTotal) && placed.Exists(f => f.Subtotals.Count == 0)))
+        {
+            odd.Add("pivot.totalsBeside");
+        }
+        if (placed.Exists(f => f.Sort is { } sort && f.Order != PivotOrder.Manual && (s.Values[sort.Value].HasBaseItem || s.IsUnsorted)))
+        {
+            odd.Add("pivot.sortedByChange");
+        }
+        if (s is { Several: true, ValuesDown: true })
+        {
+            // From one line to the next Excel goes over the names of the values, too, unless it is the innermost field.
+            if (s.Values.Any(v => v.Show == PivotShow.PercentOfParent || v.HasBase && s.Rows.Contains(v.BaseField) && (v.BaseField != s.Rows[^1] || v is { Show: PivotShow.PercentOfRunningTotal, Function: not (PivotFunction.Sum or PivotFunction.Count or PivotFunction.CountNums) })))
+            {
+                odd.Add("pivot.downAndChange");
+            }
+            if (s.Values.Any(v => v.Show == PivotShow.PercentOfParentRow) && s.Rows.Any(f => s.Fields[f].Entries.Any(e => e.Folded)))
+            {
+                odd.Add("pivot.downAndChange|folded");
+            }
+            var below = s.Rows.Skip(s.ValuesAt).ToHashSet();
+            if (below.Any(f => s.Fields[f].HasOwnSubtotals || s.Filters.Any(x => x.IsOfResults && x.Field == f)))
+            {
+                odd.Add("pivot.namesFirst");
+            }
+        }
+        return odd;
+    }
+
+    /// <summary>The items of a copy of the data that are worked out from others, whether a table shows them or not.</summary>
+    internal static IEnumerable<PivotCalculatedItem> FormulasOfItems(IReadOnlyList<XElement> cached, IEnumerable<XElement> elements)
+    {
         foreach (var e in elements)
         {
             if (Number(e, "field") is not null || e.Elements().ToList() is not [var area] || area.Elements().ToList() is not [var references] || references.Elements().ToList() is not [var reference] || reference.Elements().ToList() is not [var x]
@@ -436,19 +532,8 @@ internal sealed record PivotSetup
             {
                 throw Cannot("calculated");
             }
-            // Where the table does not show the field, its items change nothing.
-            if (setup.Rows.Contains(field) || setup.Columns.Contains(field))
-            {
-                all.Add(new PivotCalculatedItem(field, item, formula!, parts));
-            }
-            else if (setup.Pages.Any(p => p.Field == field) || setup.Fields.Any(f => f.Group is not null && f.Column == setup.Fields[field].Column))
-            {
-                throw Cannot("calculated");
-            }
+            yield return new PivotCalculatedItem(field, item, formula!, parts);
         }
-        // Averages of such items would be anything but averages, and totals of their own were never seen with them.
-        return all.Count > 0 && (setup.Values.Any(v => setup.Fields[v.Field].Formula is null && v.Function is not (PivotFunction.Sum or PivotFunction.Count or PivotFunction.CountNums or PivotFunction.Max or PivotFunction.Min)) || setup.Fields.Any(f => f.HasOwnSubtotals || f.ShowsAll))
-            ? throw Cannot("calculated") : all;
     }
 
     private static void CheckCache(XElement cache)

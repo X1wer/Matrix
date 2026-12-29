@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using System.Windows.Input;
 using Matrix.Common.Editing;
+using Matrix.Sheets.Formulas;
 using Matrix.Sheets.UI.Grid;
 
 namespace Matrix.Sheets.UI;
@@ -59,20 +60,104 @@ public sealed partial class WorkbookViewModel
         if (!MayGoAside || !MayTakeLong(cells))
         {
             var clock = Stopwatch.StartNew();
-            var done = work();
+            var done = Hurried(work);
             _isSlow |= clock.ElapsedMilliseconds > Noticed;
+            GoOnWithFormulas();
             return done;
         }
         _texts = _view is null ? null : SheetView.Grid.Texts;
         var last = Book.History.LastNumber;
-        var result = Shell.Aside(() => Held(work), sign => Tell(sign, text, canStop), canStop, patience, CatchUpUnlessPlaying);
+        T result;
+        try
+        {
+            result = Hurried(() => Shell.Aside(() => Held(work), sign => Tell(sign, text, canStop), canStop, patience, CatchUpUnlessPlaying));
+        }
+        catch (CalledOffException)
+        {
+            // Taking it back works out the same formulas once more, and may leave one of them behind as well.
+            GoOnWithFormulas();
+            throw;
+        }
         if (Book.History.Next(false) is { } step && step.Number > last)
         {
             // A list of a million rows may have become a short one by it.
             step.IsLong = true;
         }
+        GoOnWithFormulas();
         return result;
     }
+
+    /// <summary>
+    /// Does something after which formulas are worked out, on the thread of the window or on another one: a formula that groups a long list may not hold it up, it is broken off after a moment.
+    /// By then the edit is through and can no longer be called off; what is left of the formula can (<see cref="GoOnWithFormulas"/>).
+    /// </summary>
+    private T Hurried<T>(Func<T> work)
+    {
+        if (_isHurried)
+        {
+            // A part of something that is being done already: that goes on with what is left.
+            return work();
+        }
+        var calculator = Book.Calculator;
+        _ = calculator.TakeUnfinished();
+        calculator.MostAtOnce = MayGoAside ? TimeSpan.FromMilliseconds(Noticed) : null;
+        _isHurried = true;
+        try
+        {
+            return work();
+        }
+        finally
+        {
+            calculator.MostAtOnce = null;
+            _isHurried = false;
+        }
+    }
+
+    /// <summary>
+    /// A formula was broken off, because the window would have stood still: it is gone on with on another thread, where the user can call it off. One that has just been written is waited for
+    /// however long it takes; one that shows what it gave before has no more than a moment, and then says that its result is old: numbers are typed one after the other.
+    /// </summary>
+    private void GoOnWithFormulas()
+    {
+        if (_isGoingOn || _isHurried || Book.Calculator.TakeUnfinished() is not (var left and not Unfinished.Nothing) || !MayGoAside)
+        {
+            return;
+        }
+        _isGoingOn = true;
+        try
+        {
+            Work(() =>
+            {
+                if (left == Unfinished.New)
+                {
+                    Editor.CatchUpTables();
+                }
+                else
+                {
+                    Editor.GoOnWithFormulas();
+                }
+                return true;
+            }, Loc.Get("Busy_Formula"), cells: Matrix.Sheets.Model.Workbook.Many + 1L);
+            if (Book.Calculator.TakeUnfinished() != Unfinished.Nothing)
+            {
+                Shell.ShowToast(Loc.Get("Busy_FormulaOld"));
+            }
+        }
+        catch (CalledOffException)
+        {
+            Shell.ShowToast(Loc.Get(left == Unfinished.New ? "Busy_FormulaOff" : "Busy_FormulaOld"));
+        }
+        finally
+        {
+            _isGoingOn = false;
+        }
+        ContentChanged?.Invoke();
+        OnPlaceChanged();
+    }
+
+    private bool _isGoingOn;
+
+    private bool _isHurried;
 
     /// <summary>
     /// Finds something out for a panel, which changes nothing: a list of a million rows is gone through on another thread, too. When the user calls it off, the
@@ -80,16 +165,24 @@ public sealed partial class WorkbookViewModel
     /// </summary>
     /// <param name="question">What is asked. It must not touch the window.</param>
     /// <param name="patience">How long the window waits without a word.</param>
+    /// <param name="cells">So many cells are looked at, when that is known: it may be more than the workbook has.</param>
     /// <returns>The answer; "default" when it was called off.</returns>
-    internal T? FindOut<T>(Func<T> question, int? patience = null)
+    internal T? FindOut<T>(Func<T> question, int? patience = null, long cells = 0)
     {
         if (Shell.IsAway && !ShellViewModel.IsAside || _isOff)
         {
             return default;
         }
+        // The notice takes away what was said last, which nobody has read yet: why something was refused, before the panel had to look once more.
+        var said = ShellViewModel.IsAside ? null : Shell.Toast;
         try
         {
-            return Work(question, Loc.Get("Busy_Look"), patience: patience);
+            var answer = Work(question, Loc.Get("Busy_Look"), patience: patience, cells: cells);
+            if (said is not null && Shell.Toast is null)
+            {
+                Shell.ShowToast(said);
+            }
+            return answer;
         }
         catch (CalledOffException)
         {

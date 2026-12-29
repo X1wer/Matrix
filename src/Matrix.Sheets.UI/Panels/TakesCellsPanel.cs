@@ -28,6 +28,16 @@ internal static class CellWords
         return shown.Length == 0 ? plain : shown == plain || InputParser.TryNumber(shown, sheet.Book.Culture, sheet.Book.Date1904, out var read) && Math.Abs(read - value) <= 1e-9 * Math.Max(1e-3, Math.Abs(value)) ? shown : Loc.F("Value_Exactly", shown, plain);
     }
 
+    /// <summary>Two values of a cell, to be compared: as it would show them, and with all of their digits only when they would look the same otherwise.</summary>
+    public static (string First, string Second) Both(Sheet sheet, CellPos at, CellValue first, CellValue second)
+    {
+        var (a, b) = (Shown(first), Shown(second));
+        return a != b || first == second || !first.IsNumber || !second.IsNumber ? (a, b) : (Value(sheet, at, first.Number), Value(sheet, at, second.Number));
+
+        string Shown(CellValue v) => v.IsEmpty ? Loc.Get("Cell_Empty") : v.IsError ? Errors.Name(v.Error, sheet.Book.Culture.TwoLetterISOLanguageName == "hu") : v.IsText ? Short(v.Text, 60) : v.IsBool ? Loc.Get(v.Bool ? "Suspect_True" : "Suspect_False")
+            : NumberFormat.For(sheet.Book.Styles[sheet.StyleAt(at.Row, at.Col)].Format).Format(v, sheet.Book.Culture, sheet.Book.Date1904).Text.Trim() is { Length: > 0 } text ? text : Plain(sheet, v.Number);
+    }
+
     private static string Plain(Sheet sheet, double value) => NumberFormat.For("General").Format(value, sheet.Book.Culture, sheet.Book.Date1904).Text;
 
     /// <summary>
@@ -37,6 +47,12 @@ internal static class CellWords
     {
         const int Beside = 20, Above = 5000;
         string? beside = null, above = null;
+        if (DataTables.At(sheet, at.Row, at.Col) is { ArrayArea: { } results })
+        {
+            // In a "what if" table the numbers are called what stands above their column; those of a second number have their name at the beginning of the row.
+            var title = results.Row1 - 2;
+            return title < 0 ? "" : Words(title, at.Col) ?? (at.Col >= results.Col1 ? Words(title, results.Col1) : null) ?? "";
+        }
         for (var c = at.Col - 1; c >= Math.Max(0, at.Col - Beside) && beside is null; c--)
         {
             // A word above numbers is what those are called.

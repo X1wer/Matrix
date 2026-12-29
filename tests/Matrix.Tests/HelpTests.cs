@@ -70,7 +70,7 @@ public partial class HelpTests
 
     /// <summary>What has been changed in one language has been changed in the other.</summary>
     [Theory]
-    [InlineData("MANUAL", 33)]
+    [InlineData("MANUAL", 38)]
     [InlineData("PRIVACY", 1)]
     [InlineData("DISCLAIMER", 1)]
     public void BothLanguagesHaveTheSameParts(string name, int chapters)
@@ -104,13 +104,14 @@ public partial class HelpTests
     public void TheNamesOfTheButtonsAreRight(string language)
     {
         string[] own = language == "hu"
-            ? ["Mennyi", "Vevő", "Az egész munkafüzetet", "Csak a kijelölést", "legyen piros, ami 10 000 fölött van", "mutasd azokat, ahol a város Pécs, és az összeg legalább 1000"]
-            : ["Price", "Customer", "The whole workbook", "Only the selection", "make red what is over 10,000", "show those where the town is Leeds and the amount is at least 1000"];
+            ? ["Mennyi", "Vevő", "Az egész munkafüzetet", "Csak a kijelölést", "legyen piros, ami 10 000 fölött van", "mutasd azokat, ahol a város Pécs, és az összeg legalább 1000", "kinti", "?", "óvatos terv", "bátor terv", "Eredeti számok", "Mi lenne, ha"]
+            : ["Price", "Customer", "The whole workbook", "Only the selection", "make red what is over 10,000", "show those where the town is Leeds and the amount is at least 1000", "outside", "?", "careful plan", "bold plan", "Original numbers", "What if"];
         var labels = Labels(language);
         var named = new[] { "MANUAL", "DISCLAIMER" }.SelectMany(n => Quoted().Matches(Source(n, language))).Select(m => m.Groups[1].Value).Distinct().ToList();
         Assert.True(named.Count > 45);
         var styles = Sheets.Model.BuiltInCellStyles.All.Select(s => language == "hu" ? s.Hungarian : s.English).ToHashSet();
         Assert.DoesNotContain(named, n => !labels.Contains(n) && !own.Contains(n) && !styles.Contains(n));
+        // The mark on the button beside a cell is the same in every language, and is no text of the program.
         // These two are a part of what the program writes there.
         Assert.Contains(labels, l => l.StartsWith(own[2], StringComparison.Ordinal));
         Assert.Contains(labels, l => l.StartsWith(own[3], StringComparison.Ordinal));
@@ -143,9 +144,10 @@ public partial class HelpTests
         }
         // The signs of the errors are those the program shows.
         var shown = string.Join(" ", Read("MANUAL", language).SelectMany(x => x.Blocks).SelectMany(b => b.Cells).SelectMany(x => x).Where(r => r.Code && r.Text.StartsWith('#') && !r.Text.StartsWith("##")).Select(r => r.Text));
-        foreach (var (formula, sign) in new[] { ("=1/0", 0), ("=1+\"x\"", 1), ("=#REF!+1", 2), ("=nincsilyen", 3), ("=NA()", 4) })
+        foreach (var (formula, sign) in new[] { ("=1/0", 0), ("=1+\"x\"", 1), ("=#REF!+1", 2), ("=nincsilyen", 3), ("=NA()", 4), ("=SEQUENCE(3)", 5) })
         {
-            c["F3"] = language == "hu" ? formula.Replace("NA()", "HIÁNYZIK()").Replace("#REF!", "#HIV!") : formula;
+            c["F4"] = sign == 5 ? "x" : "";
+            c["F3"] = language == "hu" ? formula.Replace("NA()", "HIÁNYZIK()").Replace("SEQUENCE", "SORSZÁMLISTA").Replace("#REF!", "#HIV!") : formula;
             Assert.Equal(shown.Split(' ')[sign], c.Ed.Shown(c.S, 2, 5));
         }
     }

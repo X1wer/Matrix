@@ -399,6 +399,7 @@ internal sealed partial class UiTest
         await Settle();
         Check(!panel.HasOwn, "another cell has it not");
         Choose("Fontos dolog");
+        await Settle();
         Go("D1");
         Book.FillColorCommand.Execute(0xB7E1CD);
         await Settle();

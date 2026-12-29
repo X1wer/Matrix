@@ -112,6 +112,9 @@ public sealed partial class Editor
     /// <summary>The formula of the cell is not to be seen as long as the sheet is protected.</summary>
     public bool IsFormulaHidden(Sheet sheet, int row, int col) => IsGuarded(sheet) && Book.Styles[sheet.StyleAt(row, col)].HidesFormula;
 
+    /// <summary>The same for a formula that stands somewhere.</summary>
+    internal static bool IsHidden(Formulas.Formula f) => f.Sheet is { IsProtected: true } sheet && sheet.Book.Styles[sheet.StyleAt(f.Row, f.Col)].HidesFormula;
+
     /// <summary>A cell as it may be copied: of a hidden formula only the result.</summary>
     private Cell? Seen(Sheet sheet, int row, int col) => sheet.Cells.Get(row, col) is not { } cell ? null : cell.Formula is not null && IsFormulaHidden(sheet, row, col) ? new Cell(cell.Value, null, cell.Style) : cell;
 

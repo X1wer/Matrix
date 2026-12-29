@@ -11,9 +11,6 @@ internal sealed partial class VbaCompiler
     /// <summary>Types inside of types. They are made and copied one inside of the other.</summary>
     private const int MostInside = 40;
 
-    /// <summary>Public members of any class, by their names: a thing nobody knows may have them.</summary>
-    private readonly HashSet<string> _members = new(StringComparer.OrdinalIgnoreCase);
-    private bool _anyDefault, _anyEach;
 
     private readonly Dictionary<VbaClass, Source> _classes = [];
     private readonly Dictionary<VbaShape, int> _inside = [];
@@ -64,6 +61,10 @@ internal sealed partial class VbaCompiler
         }
         if (!Same(name, "IUnknown"))
         {
+            for (var i = 0; i < _sources.Count; i++)
+            {
+                _reading.Check();
+            }
             var missing = _sources.Values.Select(s => s.Head.Refused.TryGetValue(said, out var r) ? new Refused(r.Key, r.What) : null).FirstOrDefault(r => r is not null) ?? Missing(name, false);
             Problem(source.Module, v.At, missing.Key == "macro.vba.unknown" ? "macro.vba.unsupported" : missing.Key, missing.What == name ? said : missing.What);
         }
@@ -84,7 +85,7 @@ internal sealed partial class VbaCompiler
         {
             return new VbaKind(VbaType.Record, Shape: ShapeOf(source, name, at));
         }
-        if (_types.TryGetValue(name, out var having) && having.Where(s => only is null || only == s).ToList() is { Count: > 0 } found)
+        if (_names.Types.TryGetValue(name, out var having) && having.Select(m => _sources[m.Name]).Where(s => only is null || only == s).ToList() is { Count: > 0 } found)
         {
             if (found.Count > 1)
             {
@@ -174,7 +175,7 @@ internal sealed partial class VbaCompiler
     private Field FieldOf(Source source, VbaSlot slot, string name)
     {
         var slots = LayoutOf(source).Slots;
-        slot = slot with { Rank = source.Head.Variables.FindIndex(v => Same(v.Variable.Name, name)) };
+        slot = slot with { Rank = source.Head.RankOf(name) };
         slots.Add(slot);
         return source.Fields[name] = new Field(slots.Count - 1, slot);
     }
@@ -189,7 +190,8 @@ internal sealed partial class VbaCompiler
         var made = LayoutOf(source);
         Creates(made);
         var slot = new VbaSlot(new VbaKind(VbaType.Object, made), null, true) { IsStanding = true };
-        _program.Shared.Add(slot);
+        // A window is another one each time; what a class of this kind has kept must not be taken for empty.
+        _program.AddShared(slot, source.Module.Kind == VbaModuleKind.Class ? source.Module.Name + "." + source.Module.Name : null);
         return source.Variables[Each] = new Shared(_program.Shared.Count - 1, slot, made.Name, default, source.Module.Name) { IsWritten = true };
     }
 
@@ -219,7 +221,7 @@ internal sealed partial class VbaCompiler
         }
         else
         {
-            _program.Shared.Add(slot);
+            _program.AddShared(slot, null);
             made = source.Variables[variable.Name] = new Shared(_program.Shared.Count - 1, slot, variable.Name, variable.At, source.Module.Name);
         }
         foreach (var e in kind.Class is VbaUserClass teller ? _classes[teller].Head.Events : [])

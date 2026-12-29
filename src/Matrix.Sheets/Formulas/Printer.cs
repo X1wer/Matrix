@@ -130,6 +130,9 @@ public sealed class Printer
             case CallNode c:
                 WriteCall(c);
                 break;
+            case FunctionNode f:
+                _sb.Append(_syntax.File ? FunctionTable.GivenOn + f.Function.Name : _syntax.Hungarian ? f.Function.Hungarian : f.Function.Name);
+                break;
             case InvokeNode i:
                 Write(i.Target);
                 WriteArgs(i.Args);
@@ -363,7 +366,7 @@ public sealed class Printer
     {
         if (s is not null)
         {
-            _sb.Append(SheetPrefix(s));
+            _sb.Append(SheetPrefix(s.Book is { } mark && _syntax.BookShown is { } shown ? s with { Book = shown(mark) } : s));
         }
     }
 

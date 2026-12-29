@@ -14,9 +14,11 @@ public sealed class VbaProgram
     /// <summary>More reasons than these are not collected.</summary>
     public const int MostProblems = 50;
 
-    internal VbaProgram(VbaModule module, VbaProcedure procedure, string digest)
+    private readonly Func<string> _digest;
+
+    internal VbaProgram(VbaModule module, VbaProcedure procedure, Func<string> digest)
     {
-        (Module, Procedure, Digest) = (module, procedure, digest);
+        (Module, Procedure, _digest) = (module, procedure, digest);
     }
 
     public VbaModule Module { get; }
@@ -27,7 +29,7 @@ public sealed class VbaProgram
     /// The user's consent is for this: the macro by its name, and all texts of the project, for it can call the others. Any change
     /// makes another one of it.
     /// </summary>
-    public string Digest { get; }
+    public string Digest => field ??= _digest();
 
     /// <summary>Why it cannot run here; empty when it can.</summary>
     public IReadOnlyList<VbaProblem> Problems { get; internal set; } = [];
@@ -50,6 +52,22 @@ public sealed class VbaProgram
 
     /// <summary>The variables that belong to the modules.</summary>
     internal List<VbaSlot> Shared { get; } = [];
+
+    /// <summary>What each of them is called, with its module (and its procedure) before it; null for one that is not kept from one macro to the next.</summary>
+    internal List<string?> SharedNames { get; } = [];
+
+    internal void AddShared(VbaSlot slot, string? name)
+    {
+        Shared.Add(slot);
+        SharedNames.Add(name);
+    }
+
+    /// <summary>The procedures that hear when cells are changed: those of the sheets, by the names of their modules, and that of the workbook. Only there when the user has allowed them.</summary>
+    internal Dictionary<string, int> ChangeOfSheets { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    internal int ChangeOfBook { get; set; } = -1;
+
+    internal bool Hears => ChangeOfBook >= 0 || ChangeOfSheets.Count > 0;
 
     /// <summary>Whether a procedure is a macro: something the user can start.</summary>
     public static bool IsMacro(VbaModule module, VbaProcedure p) => p is { Kind: VbaProcedureKind.Sub, NeedsValues: false } && module.Kind is VbaModuleKind.Standard or VbaModuleKind.Document;

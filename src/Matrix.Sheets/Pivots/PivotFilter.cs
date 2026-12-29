@@ -177,6 +177,11 @@ internal sealed record PivotFilter
         var way = Top ? -1 : 1;
         var order = Enumerable.Range(0, results.Count).Where(i => !results[i].IsError).OrderBy(i => way * Of(results[i])).ToList();
         var stay = new bool[results.Count];
+        if (Type == "count" && order.Count < Low)
+        {
+            // Errors come last, and are all the same.
+            return [.. results.Select(_ => true)];
+        }
         if (order.Count == 0)
         {
             return stay;

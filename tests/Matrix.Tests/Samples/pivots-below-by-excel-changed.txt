@@ -1,0 +1,7967 @@
+=closed below 2
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	-12784
+D13	n	8979
+E13	n	-3805
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	20571
+D16	n	-1131
+E16	n	19440
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	2310
+D28	n	-8338
+E28	n	-6028
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	-19891
+D31	n	-2964
+E31	n	-22855
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	n	0
+D34	n	6682
+E34	n	6682
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	11956
+D43	n	1946
+E43	n	13902
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	-7584
+D52	n	10925
+E52	n	3341
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	377
+D55	n	94274
+E55	n	94651
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 2
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+C10	s	Mall
+D10	n	-12784
+E10	n	8979
+F10	n	-3805
+C11	s	Market
+D11	n	20571
+E11	n	-1131
+F11	n	19440
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+D18	e	#N/A
+E18	e	#N/A
+F18	e	#N/A
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+C22	s	Mall
+D22	n	2310
+E22	n	-8338
+F22	n	-6028
+C23	s	Market
+D23	n	-19891
+E23	n	-2964
+F23	n	-22855
+C24	s	Yard
+D24	n	0
+E24	n	6682
+F24	n	6682
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+C33	s	Mall
+D33	n	11956
+E33	n	1946
+F33	n	13902
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+C40	s	Mall
+D40	n	-7584
+E40	n	10925
+F40	n	3341
+C41	s	Market
+D41	n	377
+E41	n	94274
+F41	n	94651
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 3
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	1
+D10	n	1
+E10	n	1
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	0.21081548243718748
+D13	n	1.6645204262877442
+E13	n	0.87193295412473493
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	7.0237188872620795
+D16	n	0.94971321862078162
+E16	n	1.7504053115108469
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	1
+D25	n	1
+E25	n	1
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	1.1313918434673795
+D28	n	0.40340583858042356
+E28	n	0.80898057483284214
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	0.47428166016317841
+E31	n	0.10474362489717576
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	e	#NULL!
+D34	n	3.4988780852655199
+E34	n	3.4988780852655199
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	1
+E40	n	1
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	2.0603050727208232
+E43	n	2.2328840014189431
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	1
+D49	n	1
+E49	n	1
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	0.23347483323226198
+D52	n	10.16526845637584
+E52	n	1.3013710986830236
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	1.1632034632034631
+D55	n	8.7803086572583968
+E55	n	7.5606848270603733
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 3
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	1
+E9	n	1
+F9	n	1
+C10	s	Mall
+D10	n	0.21081548243718748
+E10	n	1.6645204262877442
+F10	n	0.87193295412473493
+C11	s	Market
+D11	n	7.0237188872620795
+E11	n	0.94971321862078162
+F11	n	1.7504053115108469
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+D18	e	#N/A
+E18	e	#N/A
+F18	e	#N/A
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	1
+E21	n	1
+F21	n	1
+C22	s	Mall
+D22	n	1.1313918434673795
+E22	n	0.40340583858042356
+F22	n	0.80898057483284214
+C23	s	Market
+D23	e	#NULL!
+E23	n	0.47428166016317841
+F23	n	0.10474362489717576
+C24	s	Yard
+D24	e	#NULL!
+E24	n	3.4988780852655199
+F24	n	3.4988780852655199
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	1
+F32	n	1
+C33	s	Mall
+D33	n	2.0603050727208232
+F33	n	2.2328840014189431
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	1
+E39	n	1
+F39	n	1
+C40	s	Mall
+D40	n	0.23347483323226198
+E40	n	10.16526845637584
+F40	n	1.3013710986830236
+C41	s	Market
+D41	n	1.1632034632034631
+E41	n	8.7803086572583968
+F41	n	7.5606848270603733
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+E48	n	1
+F48	n	1
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 4
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	-0.78918451756281249
+D13	n	0.66452042628774421
+E13	n	-0.12806704587526505
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	6.0237188872620795
+D16	n	-5.0286781379218354E-2
+E16	n	0.75040531151084688
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	0.13139184346737956
+D28	n	-0.59659416141957644
+E28	n	-0.19101942516715784
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	-0.52571833983682159
+E31	n	-0.89525637510282419
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	e	#NULL!
+D34	n	2.4988780852655199
+E34	n	2.4988780852655199
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1.060305072720823
+E43	n	1.2328840014189428
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	-0.76652516676773808
+D52	n	9.1652684563758395
+E52	n	0.30137109868302364
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	0.16320346320346321
+D55	n	7.7803086572583977
+E55	n	6.5606848270603733
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 4
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+C10	s	Mall
+D10	n	-0.78918451756281249
+E10	n	0.66452042628774421
+F10	n	-0.12806704587526505
+C11	s	Market
+D11	n	6.0237188872620795
+E11	n	-5.0286781379218354E-2
+F11	n	0.75040531151084688
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+D18	e	#N/A
+E18	e	#N/A
+F18	e	#N/A
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+C22	s	Mall
+D22	n	0.13139184346737956
+E22	n	-0.59659416141957644
+F22	n	-0.19101942516715784
+C23	s	Market
+D23	e	#NULL!
+E23	n	-0.52571833983682159
+F23	n	-0.89525637510282419
+C24	s	Yard
+D24	e	#NULL!
+E24	n	2.4988780852655199
+F24	n	2.4988780852655199
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+C33	s	Mall
+D33	n	1.060305072720823
+F33	n	1.2328840014189428
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+C40	s	Mall
+D40	n	-0.76652516676773808
+E40	n	9.1652684563758395
+F40	n	0.30137109868302364
+C41	s	Market
+D41	n	0.16320346320346321
+E41	n	7.7803086572583977
+F41	n	6.5606848270603733
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 5
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	16199
+D10	n	13512
+E10	n	29711
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	19614
+D13	n	36003
+E13	n	55617
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	43600
+D16	n	57363
+E16	n	100963
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	24060
+D21	n	60504
+E21	n	84564
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	17581
+D25	n	13976
+E25	n	31557
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	37472
+D28	n	19614
+E28	n	57086
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	37472
+D31	n	22288
+E31	n	59760
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	n	37472
+D34	n	31644
+E34	n	69116
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	11276
+D40	n	0
+E40	n	11276
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	34508
+D43	n	1946
+E43	n	36454
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	9894
+D49	n	1192
+E49	n	11086
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	12204
+D52	n	13309
+E52	n	25513
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	14891
+D55	n	119700
+E55	n	134591
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+C61	n	0
+D61	n	-10838
+E61	n	-10838
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 5
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	16199
+E9	n	13512
+F9	n	29711
+C10	s	Mall
+D10	n	19614
+E10	n	36003
+F10	n	55617
+C11	s	Market
+D11	n	43600
+E11	n	57363
+F11	n	100963
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+D18	e	#N/A
+E18	e	#N/A
+F18	e	#N/A
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	17581
+E21	n	13976
+F21	n	31557
+C22	s	Mall
+D22	n	37472
+E22	n	19614
+F22	n	57086
+C23	s	Market
+D23	n	37472
+E23	n	22288
+F23	n	59760
+C24	s	Yard
+D24	n	37472
+E24	n	31644
+F24	n	69116
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	11276
+E32	n	0
+F32	n	11276
+C33	s	Mall
+D33	n	34508
+E33	n	1946
+F33	n	36454
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	9894
+E39	n	1192
+F39	n	11086
+C40	s	Mall
+D40	n	12204
+E40	n	13309
+F40	n	25513
+C41	s	Market
+D41	n	14891
+E41	n	119700
+F41	n	134591
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+D48	n	0
+E48	n	-10838
+F48	n	-10838
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 12
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	1
+D10	n	1
+E10	n	1
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	1
+D13	n	1
+E13	n	1
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	1
+D16	n	1
+E16	n	1
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	1
+D25	n	1
+E25	n	1
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	1
+D28	n	1
+E28	n	1
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	1
+D31	n	1
+E31	n	1
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	n	1
+D34	n	1
+E34	n	1
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	1
+D40	n	1
+E40	n	1
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1
+D43	n	1
+E43	n	1
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	1
+D49	n	1
+E49	n	1
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	1
+D52	n	1
+E52	n	1
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	1
+D55	n	1
+E55	n	1
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+C61	n	1
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 12
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	1
+E9	n	1
+F9	n	1
+C10	s	Mall
+D10	n	1
+E10	n	1
+F10	n	1
+C11	s	Market
+D11	n	1
+E11	n	1
+F11	n	1
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	1
+E21	n	1
+F21	n	1
+C22	s	Mall
+D22	n	1
+E22	n	1
+F22	n	1
+C23	s	Market
+E23	n	1
+F23	n	1
+C24	s	Yard
+E24	n	1
+F24	n	1
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	1
+F32	n	1
+C33	s	Mall
+D33	n	1
+E33	n	1
+F33	n	1
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	1
+E39	n	1
+F39	n	1
+C40	s	Mall
+D40	n	1
+E40	n	1
+F40	n	1
+C41	s	Market
+D41	n	1
+E41	n	1
+F41	n	1
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+E48	n	1
+F48	n	1
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 13
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	0.37153669724770644
+D10	n	0.23555253386329167
+E10	n	0.29427612095520139
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	0.4498623853211009
+D13	n	0.62763453794257618
+E13	n	0.55086516842803801
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	1
+D16	n	1
+E16	n	1
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	0.46917698548249359
+D25	n	0.44166350650992287
+E25	n	0.45658024191214769
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	1
+D28	n	0.61983314372392873
+E28	n	0.82594478847155506
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	1
+D31	n	0.70433573505245861
+E31	n	0.86463336998668905
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	n	1
+D34	n	1
+E34	n	1
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	0.32676480816042658
+D40	n	0
+E40	n	0.30932133647885007
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1
+D43	n	1
+E43	n	1
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	0.66442817809415078
+D49	n	9.9582289055973258E-3
+E49	n	8.2368063243456094E-2
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	0.81955543616949833
+D52	n	0.11118629908103592
+E52	n	0.18955948020298535
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	1
+D55	n	1
+E55	n	1
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 13
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	0.10482686321838337
+E9	n	5.1905546656217945E-2
+F9	n	7.161865734602868E-2
+C10	s	Mall
+D10	n	0.12692598896014393
+E10	n	0.13830338930312425
+F10	n	0.13406532481619862
+C11	s	Market
+D11	n	0.28214403582452713
+E11	n	0.22035656252520947
+F11	n	0.24337230324213571
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+D18	e	#N/A
+E18	e	#N/A
+F18	e	#N/A
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	0.11377005261080302
+E21	n	5.3687975138195829E-2
+F21	n	7.6068458478968301E-2
+C22	s	Mall
+D22	n	0.2424885621655202
+E22	n	7.5346017770504647E-2
+F22	n	0.13760636374593227
+C23	s	Market
+D23	n	0.2424885621655202
+E23	n	8.5618030186040972E-2
+F23	n	0.14405206701217307
+C24	s	Yard
+D24	n	0.2424885621655202
+E24	n	0.12155854931833635
+F24	n	0.16660479691454744
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	7.2969177705444213E-2
+E32	n	0
+F32	n	2.7180908762203207E-2
+C33	s	Mall
+D33	n	0.22330794468423812
+E33	n	7.47544359036413E-3
+F33	n	8.7872725081354713E-2
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	6.402598831302457E-2
+E39	n	4.5789973071500732E-3
+F39	n	2.6722911895865977E-2
+C40	s	Mall
+D40	n	7.8974445256938738E-2
+E40	n	5.1125734195352622E-2
+F40	n	6.149933710979872E-2
+C41	s	Market
+D41	n	9.6362542143647548E-2
+E41	n	0.45982045106196628
+F41	n	0.32443292756417985
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+D48	n	0
+E48	n	-4.1633534240681627E-2
+F48	n	-2.6125105459804749E-2
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 14
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	2
+D10	n	1
+E10	n	2
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	1
+D13	n	3
+E13	n	1
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	3
+D16	n	2
+E16	n	3
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	1
+D25	n	4
+E25	n	4
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	2
+D28	n	2
+E28	n	3
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+D31	n	1
+E31	n	1
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+D34	n	3
+E34	n	2
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	1
+E40	n	1
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	2
+D43	n	1
+E43	n	2
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	3
+D49	n	1
+E49	n	1
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	1
+D52	n	2
+E52	n	2
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	2
+D55	n	3
+E55	n	3
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 14
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	2
+E9	n	1
+F9	n	2
+C10	s	Mall
+D10	n	1
+E10	n	3
+F10	n	1
+C11	s	Market
+D11	n	3
+E11	n	2
+F11	n	3
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	1
+E21	n	4
+F21	n	4
+C22	s	Mall
+D22	n	2
+E22	n	2
+F22	n	3
+C23	s	Market
+E23	n	1
+F23	n	1
+C24	s	Yard
+E24	n	3
+F24	n	2
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	1
+F32	n	1
+C33	s	Mall
+D33	n	2
+E33	n	1
+F33	n	2
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	3
+E39	n	1
+F39	n	1
+C40	s	Mall
+D40	n	1
+E40	n	2
+F40	n	2
+C41	s	Market
+D41	n	2
+E41	n	3
+F41	n	3
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+E48	n	1
+F48	n	1
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below 15
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	2
+D10	n	3
+E10	n	2
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	3
+D13	n	1
+E13	n	3
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	1
+D16	n	2
+E16	n	1
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	2
+D25	n	1
+E25	n	1
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	1
+D28	n	3
+E28	n	2
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+D31	n	4
+E31	n	4
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+D34	n	2
+E34	n	3
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	2
+E40	n	2
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1
+D43	n	1
+E43	n	1
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	1
+D49	n	3
+E49	n	3
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	3
+D52	n	2
+E52	n	2
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	2
+D55	n	1
+E55	n	1
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed between 15
+D6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	Shop
+D7	s	x
+E7	s	y
+F7	s	Végösszeg
+B8	s	Clothes
+B9	s	V1 Amount
+C9	s	Corner
+D9	n	2
+E9	n	3
+F9	n	2
+C10	s	Mall
+D10	n	3
+E10	n	1
+F10	n	3
+C11	s	Market
+D11	n	1
+E11	n	2
+F11	n	1
+B12	s	V2 Pieces
+C12	s	Corner
+D12	n	12
+E12	n	13
+F12	n	25
+C13	s	Mall
+D13	n	6
+E13	n	5
+F13	n	11
+C14	s	Market
+D14	n	7
+E14	n	19
+F14	n	26
+B15	s	Clothes V1 Amount
+B16	s	Clothes V2 Pieces
+D16	n	25
+E16	n	37
+F16	n	62
+B17	s	Food
+B18	s	V1 Amount
+B19	s	V2 Pieces
+D19	n	27
+E19	n	15
+F19	n	42
+B20	s	Fun
+B21	s	V1 Amount
+C21	s	Corner
+D21	n	2
+E21	n	1
+F21	n	1
+C22	s	Mall
+D22	n	1
+E22	n	3
+F22	n	2
+C23	s	Market
+E23	n	4
+F23	n	4
+C24	s	Yard
+E24	n	2
+F24	n	3
+B25	s	V2 Pieces
+C25	s	Corner
+D25	n	10
+E25	n	14
+F25	n	24
+C26	s	Mall
+D26	n	12
+E26	n	4
+F26	n	16
+C27	s	Market
+E27	n	6
+F27	n	6
+C28	s	Yard
+E28	n	1
+F28	n	1
+B29	s	Fun V1 Amount
+B30	s	Fun V2 Pieces
+D30	n	22
+E30	n	25
+F30	n	47
+B31	s	Rent
+B32	s	V1 Amount
+C32	s	Corner
+D32	n	2
+F32	n	2
+C33	s	Mall
+D33	n	1
+E33	n	1
+F33	n	1
+B34	s	V2 Pieces
+C34	s	Corner
+D34	n	10
+F34	n	10
+C35	s	Mall
+D35	n	6
+E35	n	5
+F35	n	11
+B36	s	Rent V1 Amount
+B37	s	Rent V2 Pieces
+D37	n	16
+E37	n	5
+F37	n	21
+B38	s	Travel
+B39	s	V1 Amount
+C39	s	Corner
+D39	n	1
+E39	n	3
+F39	n	3
+C40	s	Mall
+D40	n	3
+E40	n	2
+F40	n	2
+C41	s	Market
+D41	n	2
+E41	n	1
+F41	n	1
+B42	s	V2 Pieces
+C42	s	Corner
+D42	n	14
+E42	n	2
+F42	n	16
+C43	s	Mall
+D43	n	2
+E43	n	8
+F43	n	10
+C44	s	Market
+D44	n	4
+E44	n	29
+F44	n	33
+B45	s	Travel V1 Amount
+B46	s	Travel V2 Pieces
+D46	n	20
+E46	n	39
+F46	n	59
+B47	s	Zoo
+B48	s	V1 Amount
+C48	s	Market
+E48	n	1
+F48	n	1
+B49	s	V2 Pieces
+C49	s	Market
+E49	n	2
+F49	n	2
+B50	s	Zoo V1 Amount
+B51	s	Zoo V2 Pieces
+E51	n	2
+F51	n	2
+B52	s	Összes V1 Amount
+B53	s	Összes V2 Pieces
+D53	n	110
+E53	n	123
+F53	n	233
+=closed below item 2
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	12784
+D10	n	-8979
+E10	n	3805
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	20571
+D16	n	-1131
+E16	n	19440
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	e	#N/A
+D21	e	#N/A
+E21	e	#N/A
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	-2310
+D25	n	8338
+E25	n	6028
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	-19891
+D31	n	-2964
+E31	n	-22855
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	n	-19891
+D34	n	3718
+E34	n	-16173
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	-11956
+D40	n	-1946
+E40	n	-13902
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	7584
+D49	n	-10925
+E49	n	-3341
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	377
+D55	n	94274
+E55	n	94651
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+C61	e	#N/A
+D61	e	#N/A
+E61	e	#N/A
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed below next 2
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	12784
+D10	n	-8979
+E10	n	3805
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	-20571
+D13	n	1131
+E13	n	-19440
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	-2310
+D25	n	8338
+E25	n	6028
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	19891
+D28	n	2964
+E28	n	22855
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	n	0
+D31	n	-6682
+E31	n	-6682
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	-11956
+D40	n	-1946
+E40	n	-13902
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	7584
+D49	n	-10925
+E49	n	-3341
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	-377
+D52	n	-94274
+E52	n	-94651
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed below item 3
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	4.7434846266471453
+D10	n	0.60077364279044954
+E10	n	1.1468771713116652
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	1
+D13	n	1
+E13	n	1
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	7.0237188872620795
+D16	n	0.94971321862078162
+E16	n	1.7504053115108469
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	e	#N/A
+D21	e	#N/A
+E21	e	#N/A
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	0.88386707556181188
+D25	n	2.4788932245477118
+E25	n	1.236123624113753
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+C28	n	1
+D28	n	1
+E28	n	1
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	0.47428166016317841
+E31	n	0.10474362489717576
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	e	#NULL!
+D34	n	1.6594537069882938
+E34	n	0.36648517372400014
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	0.48536501377410468
+D40	e	#NULL!
+E40	n	0.44785129875287949
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1
+D43	n	1
+E43	n	1
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	4.2831168831168833
+D49	n	9.8374185029297678E-2
+E49	n	0.7684203230054758
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	1
+D52	n	1
+E52	n	1
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	1.1632034632034631
+D55	n	8.7803086572583968
+E55	n	7.5606848270603733
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+C61	e	#N/A
+D61	e	#N/A
+E61	e	#N/A
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed below next 3
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	4.7434846266471453
+D10	n	0.60077364279044954
+E10	n	1.1468771713116652
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	0.14237471858584175
+D13	n	1.0529494382022473
+E13	n	0.57129625545803375
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	1
+D16	n	1
+E16	n	1
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	n	1
+D21	n	1
+E21	n	1
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	0.88386707556181188
+D25	n	2.4788932245477118
+E25	n	1.236123624113753
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+D28	n	2.1084517576664172
+E28	n	9.5471204188481682
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	0.2858058999572467
+E31	n	0.2858058999572467
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+D34	n	1
+E34	n	1
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	0.48536501377410468
+D40	e	#NULL!
+E40	n	0.44785129875287949
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+C43	n	1
+D43	n	1
+E43	n	1
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	4.2831168831168833
+D49	n	9.8374185029297678E-2
+E49	n	0.7684203230054758
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	0.8596948269445478
+D52	n	0.11389121260256976
+E52	n	0.1322631511395515
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	1
+D55	n	1
+E55	n	1
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+D61	n	1
+E61	n	1
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed below item 4
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	3.7434846266471449
+D10	n	-0.39922635720955046
+E10	n	0.14687717131166525
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+C16	n	6.0237188872620795
+D16	n	-5.0286781379218354E-2
+E16	n	0.75040531151084688
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+C21	e	#N/A
+D21	e	#N/A
+E21	e	#N/A
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	-0.11613292443818812
+D25	n	1.478893224547712
+E25	n	0.23612362411375298
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	-0.52571833983682159
+E31	n	-0.89525637510282419
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+C34	e	#NULL!
+D34	n	0.65945370698829375
+E34	n	-0.63351482627599986
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	-0.51463498622589532
+D40	e	#NULL!
+E40	n	-0.55214870124712045
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	3.2831168831168833
+D49	n	-0.90162581497070227
+E49	n	-0.23157967699452417
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+C55	n	0.16320346320346321
+D55	n	7.7803086572583977
+E55	n	6.5606848270603733
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+C61	e	#N/A
+D61	e	#N/A
+E61	e	#N/A
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=closed below next 4
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	V1 Amount
+C10	n	3.7434846266471449
+D10	n	-0.39922635720955046
+E10	n	0.14687717131166525
+B11	s	V2 Pieces
+C11	n	12
+D11	n	13
+E11	n	25
+B12	s	Mall
+B13	s	V1 Amount
+C13	n	-0.85762528141415828
+D13	n	5.2949438202247193E-2
+E13	n	-0.42870374454196619
+B14	s	V2 Pieces
+C14	n	6
+D14	n	5
+E14	n	11
+B15	s	Market
+B16	s	V1 Amount
+B17	s	V2 Pieces
+C17	n	7
+D17	n	19
+E17	n	26
+B18	s	Clothes V1 Amount
+B19	s	Clothes V2 Pieces
+C19	n	25
+D19	n	37
+E19	n	62
+B20	s	Food
+B21	s	V1 Amount
+B22	s	V2 Pieces
+C22	n	27
+D22	n	15
+E22	n	42
+B23	s	Fun
+B24	s	Corner
+B25	s	V1 Amount
+C25	n	-0.11613292443818812
+D25	n	1.478893224547712
+E25	n	0.23612362411375298
+B26	s	V2 Pieces
+C26	n	10
+D26	n	14
+E26	n	24
+B27	s	Mall
+B28	s	V1 Amount
+D28	n	1.1084517576664175
+E28	n	8.5471204188481682
+B29	s	V2 Pieces
+C29	n	12
+D29	n	4
+E29	n	16
+B30	s	Market
+B31	s	V1 Amount
+C31	e	#NULL!
+D31	n	-0.7141941000427533
+E31	n	-0.7141941000427533
+B32	s	V2 Pieces
+D32	n	6
+E32	n	6
+B33	s	Yard
+B34	s	V1 Amount
+B35	s	V2 Pieces
+D35	n	1
+E35	n	1
+B36	s	Fun V1 Amount
+B37	s	Fun V2 Pieces
+C37	n	22
+D37	n	25
+E37	n	47
+B38	s	Rent
+B39	s	Corner
+B40	s	V1 Amount
+C40	n	-0.51463498622589532
+D40	e	#NULL!
+E40	n	-0.55214870124712045
+B41	s	V2 Pieces
+C41	n	10
+E41	n	10
+B42	s	Mall
+B43	s	V1 Amount
+B44	s	V2 Pieces
+C44	n	6
+D44	n	5
+E44	n	11
+B45	s	Rent V1 Amount
+B46	s	Rent V2 Pieces
+C46	n	16
+D46	n	5
+E46	n	21
+B47	s	Travel
+B48	s	Corner
+B49	s	V1 Amount
+C49	n	3.2831168831168833
+D49	n	-0.90162581497070227
+E49	n	-0.23157967699452417
+B50	s	V2 Pieces
+C50	n	14
+D50	n	2
+E50	n	16
+B51	s	Mall
+B52	s	V1 Amount
+C52	n	-0.14030517305545218
+D52	n	-0.88610878739743026
+E52	n	-0.86773684886044844
+B53	s	V2 Pieces
+C53	n	2
+D53	n	8
+E53	n	10
+B54	s	Market
+B55	s	V1 Amount
+B56	s	V2 Pieces
+C56	n	4
+D56	n	29
+E56	n	33
+B57	s	Travel V1 Amount
+B58	s	Travel V2 Pieces
+C58	n	20
+D58	n	39
+E58	n	59
+B59	s	Zoo
+B60	s	Market
+B61	s	V1 Amount
+B62	s	V2 Pieces
+D62	n	2
+E62	n	2
+B63	s	Zoo V1 Amount
+B64	s	Zoo V2 Pieces
+D64	n	2
+E64	n	2
+B65	s	Összes V1 Amount
+B66	s	Összes V2 Pieces
+C66	n	110
+D66	n	123
+E66	n	233
+=part of nothing 3
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+C8	e	#DIV/0!
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+B12	s	Corner
+C12	e	#DIV/0!
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+B16	s	Corner
+C16	e	#DIV/0!
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+B21	s	Corner
+C21	e	#DIV/0!
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+B24	s	Corner
+C24	e	#DIV/0!
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+B28	s	Market
+C28	e	#DIV/0!
+B29	s	Végösszeg
+=part of nothing 4
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+B12	s	Corner
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+B16	s	Corner
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+B21	s	Corner
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+B24	s	Corner
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+B28	s	Market
+B29	s	Végösszeg
+=part of nothing 6
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+C7	e	#DIV/0!
+B8	s	Corner
+C8	e	#DIV/0!
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+C11	e	#DIV/0!
+B12	s	Corner
+C12	e	#DIV/0!
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+C15	e	#DIV/0!
+B16	s	Corner
+C16	e	#DIV/0!
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+C20	e	#DIV/0!
+B21	s	Corner
+C21	e	#DIV/0!
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+C23	e	#DIV/0!
+B24	s	Corner
+C24	e	#DIV/0!
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+C27	e	#DIV/0!
+B28	s	Market
+C28	e	#DIV/0!
+B29	s	Végösszeg
+C29	e	#DIV/0!
+=part of nothing 7
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+C7	e	#DIV/0!
+B8	s	Corner
+C8	e	#DIV/0!
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+C11	e	#DIV/0!
+B12	s	Corner
+C12	e	#DIV/0!
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+C15	e	#DIV/0!
+B16	s	Corner
+C16	e	#DIV/0!
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+C20	e	#DIV/0!
+B21	s	Corner
+C21	e	#DIV/0!
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+C23	e	#DIV/0!
+B24	s	Corner
+C24	e	#DIV/0!
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+C27	e	#DIV/0!
+B28	s	Market
+C28	e	#DIV/0!
+B29	s	Végösszeg
+C29	e	#DIV/0!
+=part of nothing 8
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+C7	e	#DIV/0!
+B8	s	Corner
+C8	e	#DIV/0!
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+C11	e	#DIV/0!
+B12	s	Corner
+C12	e	#DIV/0!
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+C15	e	#DIV/0!
+B16	s	Corner
+C16	e	#DIV/0!
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+C20	e	#DIV/0!
+B21	s	Corner
+C21	e	#DIV/0!
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+C23	e	#DIV/0!
+B24	s	Corner
+C24	e	#DIV/0!
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+C27	e	#DIV/0!
+B28	s	Market
+C28	e	#DIV/0!
+B29	s	Végösszeg
+C29	e	#DIV/0!
+=part of nothing 9
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+C7	e	#DIV/0!
+B8	s	Corner
+C8	e	#DIV/0!
+B9	s	Mall
+C9	e	#DIV/0!
+B10	s	Market
+C10	e	#DIV/0!
+B11	s	Food
+C11	e	#DIV/0!
+B12	s	Corner
+C12	e	#DIV/0!
+B13	s	Mall
+C13	e	#DIV/0!
+B14	s	Market
+C14	e	#DIV/0!
+B15	s	Fun
+C15	e	#DIV/0!
+B16	s	Corner
+C16	e	#DIV/0!
+B17	s	Mall
+C17	e	#DIV/0!
+B18	s	Market
+C18	e	#DIV/0!
+B19	s	Yard
+C19	e	#DIV/0!
+B20	s	Rent
+C20	e	#DIV/0!
+B21	s	Corner
+C21	e	#DIV/0!
+B22	s	Mall
+C22	e	#DIV/0!
+B23	s	Travel
+C23	e	#DIV/0!
+B24	s	Corner
+C24	e	#DIV/0!
+B25	s	Mall
+C25	e	#DIV/0!
+B26	s	Market
+C26	e	#DIV/0!
+B27	s	Zoo
+C27	e	#DIV/0!
+B28	s	Market
+C28	e	#DIV/0!
+B29	s	Végösszeg
+C29	e	#DIV/0!
+=part of nothing 10
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	Mall
+B10	s	Market
+B11	s	Food
+B12	s	Corner
+B13	s	Mall
+B14	s	Market
+B15	s	Fun
+B16	s	Corner
+B17	s	Mall
+B18	s	Market
+B19	s	Yard
+B20	s	Rent
+B21	s	Corner
+B22	s	Mall
+B23	s	Travel
+B24	s	Corner
+B25	s	Mall
+B26	s	Market
+B27	s	Zoo
+B28	s	Market
+B29	s	Végösszeg
+=part of nothing 11
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	Mall
+B10	s	Market
+B11	s	Food
+B12	s	Corner
+B13	s	Mall
+B14	s	Market
+B15	s	Fun
+B16	s	Corner
+B17	s	Mall
+B18	s	Market
+B19	s	Yard
+B20	s	Rent
+B21	s	Corner
+B22	s	Mall
+B23	s	Travel
+B24	s	Corner
+B25	s	Mall
+B26	s	Market
+B27	s	Zoo
+B28	s	Market
+B29	s	Végösszeg
+=part of nothing 12
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	Mall
+B10	s	Market
+B11	s	Food
+B12	s	Corner
+B13	s	Mall
+B14	s	Market
+B15	s	Fun
+B16	s	Corner
+B17	s	Mall
+B18	s	Market
+B19	s	Yard
+B20	s	Rent
+B21	s	Corner
+B22	s	Mall
+B23	s	Travel
+B24	s	Corner
+B25	s	Mall
+B26	s	Market
+B27	s	Zoo
+B28	s	Market
+B29	s	Végösszeg
+=part of nothing 13
+B6	s	Sorcímkék
+C6	s	V1 Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	Mall
+B10	s	Market
+B11	s	Food
+B12	s	Corner
+B13	s	Mall
+B14	s	Market
+B15	s	Fun
+B16	s	Corner
+B17	s	Mall
+B18	s	Market
+B19	s	Yard
+B20	s	Rent
+B21	s	Corner
+B22	s	Mall
+B23	s	Travel
+B24	s	Corner
+B25	s	Mall
+B26	s	Market
+B27	s	Zoo
+B28	s	Market
+B29	s	Végösszeg
+=days by hand up
+B6	s	Sorcímkék
+C6	s	V1 Amount
+B7	s	Csoport1
+C7	n	8589
+B8	n	45930
+C8	n	10084
+B9	n	45934
+C9	n	-10838
+B10	n	45941
+C10	n	9343
+B11	n	45901
+C11	n	100
+B12	n	45901
+C12	n	100
+B13	n	45908
+C13	n	-11566
+B14	n	45908
+C14	n	-11566
+B15	n	45912
+C15	n	99999
+B16	n	45912
+C16	n	99999
+B17	n	45919
+C17	n	10825
+B18	n	45919
+C18	n	10825
+B19	n	45923
+C19	n	11579
+B20	n	45923
+C20	n	11579
+B21	n	45945
+C21	n	10097
+B22	n	45945
+C22	n	10097
+B23	n	45952
+C23	n	8602
+B24	n	45952
+C24	n	8602
+B25	n	45956
+C25	n	9356
+B26	n	45956
+C26	n	9356
+B27	n	45963
+C27	n	7861
+B28	n	45963
+C28	n	7861
+B29	n	45967
+C29	n	8615
+B30	n	45967
+C30	n	8615
+B31	n	45974
+C31	n	7120
+B32	n	45974
+C32	n	7120
+B33	n	45985
+C33	n	6379
+B34	n	45985
+C34	n	6379
+B35	n	45989
+C35	n	7133
+B36	n	45989
+C36	n	7133
+B37	n	45996
+C37	n	5638
+B38	n	45996
+C38	n	5638
+B39	n	46000
+C39	n	6392
+B40	n	46000
+C40	n	6392
+B41	n	46007
+C41	n	4897
+B42	n	46007
+C42	n	4897
+B43	n	46011
+C43	n	5651
+B44	n	46011
+C44	n	5651
+B45	n	46018
+C45	n	4156
+B46	n	46018
+C46	n	4156
+B47	n	46022
+C47	n	4910
+B48	n	46022
+C48	n	4910
+B49	n	46029
+C49	n	3415
+B50	n	46029
+C50	n	3415
+B51	n	46033
+C51	n	4169
+B52	n	46033
+C52	n	4169
+B53	n	46040
+C53	n	2674
+B54	n	46040
+C54	n	2674
+B55	n	46044
+C55	n	3428
+B56	n	46044
+C56	n	3428
+B57	n	46051
+C57	n	1933
+B58	n	46051
+C58	n	1933
+B59	n	46055
+C59	n	2687
+B60	n	46055
+C60	n	2687
+B61	n	46062
+C61	n	1192
+B62	n	46062
+C62	n	1192
+B63	n	46066
+C63	n	1946
+B64	n	46066
+C64	n	1946
+B65	n	46073
+C65	n	451
+B66	n	46073
+C66	n	451
+B67	n	46077
+C67	n	1205
+B68	n	46077
+C68	n	1205
+B69	n	46084
+C69	n	12671
+B70	n	46084
+C70	n	12671
+B71	n	46088
+C71	n	464
+B72	n	46088
+C72	n	464
+B73	n	46095
+C73	n	-11930
+B74	n	46095
+C74	n	-11930
+B75	n	46099
+C75	n	12684
+B76	n	46099
+C76	n	12684
+B77	n	46106
+C77	n	11189
+B78	n	46106
+C78	n	11189
+B79	n	46110
+C79	n	11943
+B80	n	46110
+C80	n	11943
+B81	n	46117
+C81	n	10448
+B82	n	46117
+C82	n	10448
+B83	n	46121
+C83	n	-11202
+B84	n	46121
+C84	n	-11202
+B85	n	46128
+C85	n	9707
+B86	n	46128
+C86	n	9707
+B87	n	46132
+C87	n	10461
+B88	n	46132
+C88	n	10461
+B89	n	46139
+C89	n	8966
+B90	n	46139
+C90	n	8966
+B91	n	46143
+C91	n	9720
+B92	n	46143
+C92	n	9720
+B93	n	46150
+C93	n	8225
+B94	n	46150
+C94	n	8225
+B95	n	46154
+C95	n	8979
+B96	n	46154
+C96	n	8979
+B97	n	46165
+C97	n	8238
+B98	n	46165
+C98	n	8238
+B99	n	46176
+C99	n	7497
+B100	n	46176
+C100	n	7497
+B101	n	46187
+C101	n	6756
+B102	n	46187
+C102	n	6756
+B103	n	46198
+C103	n	6015
+B104	n	46198
+C104	n	6015
+B105	n	46209
+C105	n	5274
+B106	n	46209
+C106	n	5274
+B107	n	46220
+C107	n	4533
+B108	n	46220
+C108	n	4533
+B109	n	46231
+C109	n	3792
+B110	n	46231
+C110	n	3792
+B111	n	46242
+C111	n	3051
+B112	n	46242
+C112	n	3051
+B113	n	46253
+C113	n	2310
+B114	n	46253
+C114	n	2310
+B115	n	46264
+C115	n	1569
+B116	n	46264
+C116	n	1569
+B117	n	46275
+C117	n	828
+B118	n	46275
+C118	n	828
+B119	n	46286
+C119	n	13048
+B120	n	46286
+C120	n	13048
+B121	n	46297
+C121	n	12307
+B122	n	46297
+C122	n	12307
+B123	n	46600
+C123	n	7874
+B124	n	46600
+C124	n	7874
+B125	s	Végösszeg
+C125	n	414850
+=days by hand down
+B6	s	Sorcímkék
+C6	s	V1 Amount
+B7	n	46600
+C7	n	7874
+B8	n	46600
+C8	n	7874
+B9	n	46297
+C9	n	12307
+B10	n	46297
+C10	n	12307
+B11	n	46286
+C11	n	13048
+B12	n	46286
+C12	n	13048
+B13	n	46275
+C13	n	828
+B14	n	46275
+C14	n	828
+B15	n	46264
+C15	n	1569
+B16	n	46264
+C16	n	1569
+B17	n	46253
+C17	n	2310
+B18	n	46253
+C18	n	2310
+B19	n	46242
+C19	n	3051
+B20	n	46242
+C20	n	3051
+B21	n	46231
+C21	n	3792
+B22	n	46231
+C22	n	3792
+B23	n	46220
+C23	n	4533
+B24	n	46220
+C24	n	4533
+B25	n	46209
+C25	n	5274
+B26	n	46209
+C26	n	5274
+B27	n	46198
+C27	n	6015
+B28	n	46198
+C28	n	6015
+B29	n	46187
+C29	n	6756
+B30	n	46187
+C30	n	6756
+B31	n	46176
+C31	n	7497
+B32	n	46176
+C32	n	7497
+B33	n	46165
+C33	n	8238
+B34	n	46165
+C34	n	8238
+B35	n	46154
+C35	n	8979
+B36	n	46154
+C36	n	8979
+B37	n	46150
+C37	n	8225
+B38	n	46150
+C38	n	8225
+B39	n	46143
+C39	n	9720
+B40	n	46143
+C40	n	9720
+B41	n	46139
+C41	n	8966
+B42	n	46139
+C42	n	8966
+B43	n	46132
+C43	n	10461
+B44	n	46132
+C44	n	10461
+B45	n	46128
+C45	n	9707
+B46	n	46128
+C46	n	9707
+B47	n	46121
+C47	n	-11202
+B48	n	46121
+C48	n	-11202
+B49	n	46117
+C49	n	10448
+B50	n	46117
+C50	n	10448
+B51	n	46110
+C51	n	11943
+B52	n	46110
+C52	n	11943
+B53	n	46106
+C53	n	11189
+B54	n	46106
+C54	n	11189
+B55	n	46099
+C55	n	12684
+B56	n	46099
+C56	n	12684
+B57	n	46095
+C57	n	-11930
+B58	n	46095
+C58	n	-11930
+B59	n	46088
+C59	n	464
+B60	n	46088
+C60	n	464
+B61	n	46084
+C61	n	12671
+B62	n	46084
+C62	n	12671
+B63	n	46077
+C63	n	1205
+B64	n	46077
+C64	n	1205
+B65	n	46073
+C65	n	451
+B66	n	46073
+C66	n	451
+B67	n	46066
+C67	n	1946
+B68	n	46066
+C68	n	1946
+B69	n	46062
+C69	n	1192
+B70	n	46062
+C70	n	1192
+B71	n	46055
+C71	n	2687
+B72	n	46055
+C72	n	2687
+B73	n	46051
+C73	n	1933
+B74	n	46051
+C74	n	1933
+B75	n	46044
+C75	n	3428
+B76	n	46044
+C76	n	3428
+B77	n	46040
+C77	n	2674
+B78	n	46040
+C78	n	2674
+B79	n	46033
+C79	n	4169
+B80	n	46033
+C80	n	4169
+B81	n	46029
+C81	n	3415
+B82	n	46029
+C82	n	3415
+B83	n	46022
+C83	n	4910
+B84	n	46022
+C84	n	4910
+B85	n	46018
+C85	n	4156
+B86	n	46018
+C86	n	4156
+B87	n	46011
+C87	n	5651
+B88	n	46011
+C88	n	5651
+B89	n	46007
+C89	n	4897
+B90	n	46007
+C90	n	4897
+B91	n	46000
+C91	n	6392
+B92	n	46000
+C92	n	6392
+B93	n	45996
+C93	n	5638
+B94	n	45996
+C94	n	5638
+B95	n	45989
+C95	n	7133
+B96	n	45989
+C96	n	7133
+B97	n	45985
+C97	n	6379
+B98	n	45985
+C98	n	6379
+B99	n	45974
+C99	n	7120
+B100	n	45974
+C100	n	7120
+B101	n	45967
+C101	n	8615
+B102	n	45967
+C102	n	8615
+B103	n	45963
+C103	n	7861
+B104	n	45963
+C104	n	7861
+B105	n	45956
+C105	n	9356
+B106	n	45956
+C106	n	9356
+B107	n	45952
+C107	n	8602
+B108	n	45952
+C108	n	8602
+B109	n	45945
+C109	n	10097
+B110	n	45945
+C110	n	10097
+B111	n	45923
+C111	n	11579
+B112	n	45923
+C112	n	11579
+B113	n	45919
+C113	n	10825
+B114	n	45919
+C114	n	10825
+B115	n	45912
+C115	n	99999
+B116	n	45912
+C116	n	99999
+B117	n	45908
+C117	n	-11566
+B118	n	45908
+C118	n	-11566
+B119	n	45901
+C119	n	100
+B120	n	45901
+C120	n	100
+B121	s	Csoport1
+C121	n	8589
+B122	n	45930
+C122	n	10084
+B123	n	45934
+C123	n	-10838
+B124	n	45941
+C124	n	9343
+B125	s	Végösszeg
+C125	n	414850
+=numbers by hand up
+B6	s	Sorcímkék
+C6	s	V1 Amount
+B7	n	1
+C7	n	62650
+B8	n	1
+C8	n	62650
+B9	n	2
+C9	n	45304
+B10	n	2
+C10	n	45304
+B11	n	5
+C11	n	32511
+B12	n	5
+C12	n	32511
+B13	n	6
+C13	n	42807
+B14	n	6
+C14	n	42807
+B15	n	7
+C15	n	8689
+B16	n	7
+C16	n	8689
+B17	n	25
+C17	n	6392
+B18	n	25
+C18	n	6392
+B19	s	Csoport1
+C19	n	216497
+B20	n	3
+C20	n	53471
+B21	n	4
+C21	n	163026
+B22	s	Végösszeg
+C22	n	414850
+=numbers by hand down
+B6	s	Sorcímkék
+C6	s	V1 Amount
+B7	s	Csoport1
+C7	n	216497
+B8	n	3
+C8	n	53471
+B9	n	4
+C9	n	163026
+B10	n	25
+C10	n	6392
+B11	n	25
+C11	n	6392
+B12	n	7
+C12	n	8689
+B13	n	7
+C13	n	8689
+B14	n	6
+C14	n	42807
+B15	n	6
+C15	n	42807
+B16	n	5
+C16	n	32511
+B17	n	5
+C17	n	32511
+B18	n	2
+C18	n	45304
+B19	n	2
+C19	n	45304
+B20	n	1
+C20	n	62650
+B21	n	1
+C21	n	62650
+B22	s	Végösszeg
+C22	n	414850
+=totals of one
+B6	s	Sorcímkék
+C6	s	V1 Amount
+D6	s	V2 Weight
+B7	s	Clothes
+B8	s	x
+B9	n	1
+C9	n	3792
+D9	n	2.3612945838837513E-2
+B10	n	2
+C10	n	23232
+D10	n	0.32546235138705415
+B11	n	4
+C11	n	31847
+D11	n	0.3773117569352708
+B12	n	5
+C12	n	40185
+D12	n	0.82067371202113604
+B13	n	6
+C13	n	43600
+D13	n	1
+B14	s	x Összeg
+B15	s	x Mennyiség
+B16	s	x Szórásp
+B17	s	y
+B18	n	1
+C18	n	6015
+D18	n	0.33413010073416427
+B19	n	2
+C19	n	10171
+D19	n	0.42922998121905415
+B20	n	3
+C20	n	26270
+D20	n	0.53167150418302889
+B21	n	6
+C21	n	45710
+D21	n	0.84394741335154511
+B22	n	7
+C22	n	57363
+D22	n	1
+B23	s	y Összeg
+B24	s	y Mennyiség
+B25	s	y Szórásp
+B26	s	Food
+B27	s	x
+B28	n	1
+C28	n	9720
+D28	n	5.0722799898554403E-2
+B29	n	2
+C29	n	10548
+D29	n	0.26096880547806239
+B30	n	4
+C30	n	20645
+D30	n	0.43494800913010395
+B31	n	6
+C31	n	27024
+D31	n	0.53639360892721277
+B32	n	7
+C32	n	24060
+D32	n	1
+B33	s	x Összeg
+B34	s	x Mennyiség
+B35	s	x Szórásp
+B36	s	y
+B37	n	1
+C37	n	11943
+D37	n	8.4082909659757531E-3
+B38	n	2
+C38	n	27665
+D38	n	0.31012905748924519
+B39	n	3
+C39	n	53384
+D39	n	0.74579585451701214
+B40	n	4
+C40	n	60504
+D40	n	1
+B41	s	y Összeg
+B42	s	y Mennyiség
+B43	s	y Szórásp
+B44	s	Fun
+B45	s	x
+B46	n	2
+C46	n	5274
+D46	n	0.16353802099904549
+B47	n	4
+C47	n	10925
+D47	n	0.48170537702831689
+B48	n	5
+C48	n	28506
+D48	n	0.79096404708876866
+B49	n	6
+C49	n	37472
+D49	n	1
+B50	s	x Összeg
+B51	s	x Mennyiség
+B52	s	x Szórásp
+B53	s	y
+B54	n	1
+C54	n	9356
+D54	n	0.26888150609080846
+B55	n	4
+C55	n	16563
+D55	n	0.54108527131782946
+B56	n	5
+C56	n	28970
+D56	n	0.95880398671096345
+B57	n	6
+C57	n	31644
+D57	n	1
+B58	s	y Összeg
+B59	s	y Mennyiség
+B60	s	y Szórásp
+B61	s	Rent
+B62	s	x
+B63	n	1
+C63	n	10925
+D63	n	3.5833333333333335E-2
+B64	n	4
+C64	n	32575
+D64	n	0.70250000000000001
+B65	n	6
+C65	n	34508
+D65	n	1
+B66	s	x Összeg
+B67	s	x Mennyiség
+B68	s	x Szórásp
+B69	s	y
+B70	n	5
+C70	n	1946
+D70	n	1
+B71	s	y Összeg
+B72	s	y Mennyiség
+B73	s	y Szórásp
+B74	s	Travel
+B75	s	x
+B76	n	1
+C76	n	10899
+D76	n	0.15525630870204818
+B77	n	2
+C77	n	19965
+D77	n	0.39130926785108067
+B78	n	4
+C78	n	22652
+D78	n	0.7703971936177435
+B79	n	5
+C79	n	14891
+D79	n	1
+B80	s	x Összeg
+B81	s	x Mennyiség
+B82	s	x Szórásp
+B83	s	y
+B84	n	2
+C84	n	1656
+D84	n	0.33140000000000003
+B85	n	3
+C85	n	13309
+D85	n	0.8
+B86	n	4
+C86	n	113308
+D86	n	0.90579999999999994
+B87	n	25
+C87	n	119700
+D87	n	1
+B88	s	y Összeg
+B89	s	y Mennyiség
+B90	s	y Szórásp
+B91	s	Zoo
+B92	s	y
+B93	n	2
+C93	n	-10838
+D93	n	1
+B94	s	y Összeg
+B95	s	y Mennyiség
+B96	s	y Szórásp
+B97	s	Végösszeg
+=totals of one or none
+B6	s	Sorcímkék
+C6	s	V1 Amount
+D6	s	V2 Weight
+B7	s	Clothes
+B8	s	x
+B9	n	1
+C9	n	3792
+D9	n	2.3612945838837513E-2
+B10	n	2
+C10	n	23232
+D10	n	0.32546235138705415
+B11	n	4
+C11	n	31847
+D11	n	0.3773117569352708
+B12	n	5
+C12	n	40185
+D12	n	0.82067371202113604
+B13	n	6
+C13	n	43600
+D13	n	1
+B14	s	x Összeg
+B15	s	x Szórás
+B16	s	x Variancia
+B17	s	y
+B18	n	1
+C18	n	6015
+D18	n	0.33413010073416427
+B19	n	2
+C19	n	10171
+D19	n	0.42922998121905415
+B20	n	3
+C20	n	26270
+D20	n	0.53167150418302889
+B21	n	6
+C21	n	45710
+D21	n	0.84394741335154511
+B22	n	7
+C22	n	57363
+D22	n	1
+B23	s	y Összeg
+B24	s	y Szórás
+B25	s	y Variancia
+B26	s	Food
+B27	s	x
+B28	n	1
+C28	n	9720
+D28	n	5.0722799898554403E-2
+B29	n	2
+C29	n	10548
+D29	n	0.26096880547806239
+B30	n	4
+C30	n	20645
+D30	n	0.43494800913010395
+B31	n	6
+C31	n	27024
+D31	n	0.53639360892721277
+B32	n	7
+C32	n	24060
+D32	n	1
+B33	s	x Összeg
+B34	s	x Szórás
+B35	s	x Variancia
+B36	s	y
+B37	n	1
+C37	n	11943
+D37	n	8.4082909659757531E-3
+B38	n	2
+C38	n	27665
+D38	n	0.31012905748924519
+B39	n	3
+C39	n	53384
+D39	n	0.74579585451701214
+B40	n	4
+C40	n	60504
+D40	n	1
+B41	s	y Összeg
+B42	s	y Szórás
+B43	s	y Variancia
+B44	s	Fun
+B45	s	x
+B46	n	2
+C46	n	5274
+D46	n	0.16353802099904549
+B47	n	4
+C47	n	10925
+D47	n	0.48170537702831689
+B48	n	5
+C48	n	28506
+D48	n	0.79096404708876866
+B49	n	6
+C49	n	37472
+D49	n	1
+B50	s	x Összeg
+B51	s	x Szórás
+B52	s	x Variancia
+B53	s	y
+B54	n	1
+C54	n	9356
+D54	n	0.26888150609080846
+B55	n	4
+C55	n	16563
+D55	n	0.54108527131782946
+B56	n	5
+C56	n	28970
+D56	n	0.95880398671096345
+B57	n	6
+C57	n	31644
+D57	n	1
+B58	s	y Összeg
+B59	s	y Szórás
+B60	s	y Variancia
+B61	s	Rent
+B62	s	x
+B63	n	1
+C63	n	10925
+D63	n	3.5833333333333335E-2
+B64	n	4
+C64	n	32575
+D64	n	0.70250000000000001
+B65	n	6
+C65	n	34508
+D65	n	1
+B66	s	x Összeg
+B67	s	x Szórás
+B68	s	x Variancia
+B69	s	y
+B70	n	5
+C70	n	1946
+D70	n	1
+B71	s	y Összeg
+B72	s	y Szórás
+D72	e	#DIV/0!
+B73	s	y Variancia
+D73	e	#DIV/0!
+B74	s	Travel
+B75	s	x
+B76	n	1
+C76	n	10899
+D76	n	0.15525630870204818
+B77	n	2
+C77	n	19965
+D77	n	0.39130926785108067
+B78	n	4
+C78	n	22652
+D78	n	0.7703971936177435
+B79	n	5
+C79	n	14891
+D79	n	1
+B80	s	x Összeg
+B81	s	x Szórás
+B82	s	x Variancia
+B83	s	y
+B84	n	2
+C84	n	1656
+D84	n	0.33140000000000003
+B85	n	3
+C85	n	13309
+D85	n	0.8
+B86	n	4
+C86	n	113308
+D86	n	0.90579999999999994
+B87	n	25
+C87	n	119700
+D87	n	1
+B88	s	y Összeg
+B89	s	y Szórás
+B90	s	y Variancia
+B91	s	Zoo
+B92	s	y
+B93	n	2
+C93	n	-10838
+D93	n	1
+B94	s	y Összeg
+B95	s	y Szórás
+D95	e	#DIV/0!
+B96	s	y Variancia
+D96	e	#DIV/0!
+B97	s	Végösszeg
+=errors above 2
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+B13	s	Corner
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+B17	s	Corner
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+B22	s	Corner
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+B25	s	Corner
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+B29	s	Market
+B30	s	Végösszeg
+=errors above 3
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+B13	s	Corner
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+B17	s	Corner
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+B22	s	Corner
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+B25	s	Corner
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+B29	s	Market
+B30	s	Végösszeg
+=errors above 4
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+B13	s	Corner
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+B17	s	Corner
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+B22	s	Corner
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+B25	s	Corner
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+B29	s	Market
+B30	s	Végösszeg
+=errors above 5
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	e	#DIV/0!
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+B13	s	Corner
+C13	e	#DIV/0!
+D13	e	#DIV/0!
+E13	e	#DIV/0!
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+B17	s	Corner
+C17	e	#DIV/0!
+D17	e	#DIV/0!
+E17	e	#DIV/0!
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+B22	s	Corner
+C22	e	#DIV/0!
+D22	e	#DIV/0!
+E22	e	#DIV/0!
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+B25	s	Corner
+C25	e	#DIV/0!
+D25	e	#DIV/0!
+E25	e	#DIV/0!
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+B29	s	Market
+C29	e	#DIV/0!
+D29	e	#DIV/0!
+E29	e	#DIV/0!
+B30	s	Végösszeg
+=errors above 12
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+B9	s	Corner
+B10	s	Mall
+B11	s	Market
+B12	s	Food
+B13	s	Corner
+B14	s	Mall
+B15	s	Market
+B16	s	Fun
+B17	s	Corner
+B18	s	Mall
+B19	s	Market
+B20	s	Yard
+B21	s	Rent
+B22	s	Corner
+B23	s	Mall
+B24	s	Travel
+B25	s	Corner
+B26	s	Mall
+B27	s	Market
+B28	s	Zoo
+B29	s	Market
+B30	s	Végösszeg
+=errors above 13
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	e	#DIV/0!
+D8	e	#DIV/0!
+E8	e	#DIV/0!
+B9	s	Corner
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	e	#DIV/0!
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+C12	e	#DIV/0!
+D12	e	#DIV/0!
+E12	e	#DIV/0!
+B13	s	Corner
+C13	e	#DIV/0!
+D13	e	#DIV/0!
+E13	e	#DIV/0!
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+C16	e	#DIV/0!
+D16	e	#DIV/0!
+E16	e	#DIV/0!
+B17	s	Corner
+C17	e	#DIV/0!
+D17	e	#DIV/0!
+E17	e	#DIV/0!
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+C21	e	#DIV/0!
+D21	e	#DIV/0!
+E21	e	#DIV/0!
+B22	s	Corner
+C22	e	#DIV/0!
+D22	e	#DIV/0!
+E22	e	#DIV/0!
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+C24	e	#DIV/0!
+D24	e	#DIV/0!
+E24	e	#DIV/0!
+B25	s	Corner
+C25	e	#DIV/0!
+D25	e	#DIV/0!
+E25	e	#DIV/0!
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+C28	e	#DIV/0!
+D28	e	#DIV/0!
+E28	e	#DIV/0!
+B29	s	Market
+C29	e	#DIV/0!
+D29	e	#DIV/0!
+E29	e	#DIV/0!
+B30	s	Végösszeg
+C30	e	#DIV/0!
+D30	e	#DIV/0!
+E30	e	#DIV/0!
+=errors above 14
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	e	#DIV/0!
+D8	e	#DIV/0!
+E8	e	#DIV/0!
+B9	s	Corner
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	e	#DIV/0!
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+C12	e	#DIV/0!
+D12	e	#DIV/0!
+E12	e	#DIV/0!
+B13	s	Corner
+C13	e	#DIV/0!
+D13	e	#DIV/0!
+E13	e	#DIV/0!
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+C16	e	#DIV/0!
+D16	e	#DIV/0!
+E16	e	#DIV/0!
+B17	s	Corner
+C17	e	#DIV/0!
+D17	e	#DIV/0!
+E17	e	#DIV/0!
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+C21	e	#DIV/0!
+D21	e	#DIV/0!
+E21	e	#DIV/0!
+B22	s	Corner
+C22	e	#DIV/0!
+D22	e	#DIV/0!
+E22	e	#DIV/0!
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+C24	e	#DIV/0!
+D24	e	#DIV/0!
+E24	e	#DIV/0!
+B25	s	Corner
+C25	e	#DIV/0!
+D25	e	#DIV/0!
+E25	e	#DIV/0!
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+C28	e	#DIV/0!
+D28	e	#DIV/0!
+E28	e	#DIV/0!
+B29	s	Market
+C29	e	#DIV/0!
+D29	e	#DIV/0!
+E29	e	#DIV/0!
+B30	s	Végösszeg
+C30	e	#DIV/0!
+D30	e	#DIV/0!
+E30	e	#DIV/0!
+=errors above 15
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	e	#DIV/0!
+D8	e	#DIV/0!
+E8	e	#DIV/0!
+B9	s	Corner
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	e	#DIV/0!
+B10	s	Mall
+C10	e	#DIV/0!
+D10	e	#DIV/0!
+E10	e	#DIV/0!
+B11	s	Market
+C11	e	#DIV/0!
+D11	e	#DIV/0!
+E11	e	#DIV/0!
+B12	s	Food
+C12	e	#DIV/0!
+D12	e	#DIV/0!
+E12	e	#DIV/0!
+B13	s	Corner
+C13	e	#DIV/0!
+D13	e	#DIV/0!
+E13	e	#DIV/0!
+B14	s	Mall
+C14	e	#DIV/0!
+D14	e	#DIV/0!
+E14	e	#DIV/0!
+B15	s	Market
+C15	e	#DIV/0!
+D15	e	#DIV/0!
+E15	e	#DIV/0!
+B16	s	Fun
+C16	e	#DIV/0!
+D16	e	#DIV/0!
+E16	e	#DIV/0!
+B17	s	Corner
+C17	e	#DIV/0!
+D17	e	#DIV/0!
+E17	e	#DIV/0!
+B18	s	Mall
+C18	e	#DIV/0!
+D18	e	#DIV/0!
+E18	e	#DIV/0!
+B19	s	Market
+C19	e	#DIV/0!
+D19	e	#DIV/0!
+E19	e	#DIV/0!
+B20	s	Yard
+C20	e	#DIV/0!
+D20	e	#DIV/0!
+E20	e	#DIV/0!
+B21	s	Rent
+C21	e	#DIV/0!
+D21	e	#DIV/0!
+E21	e	#DIV/0!
+B22	s	Corner
+C22	e	#DIV/0!
+D22	e	#DIV/0!
+E22	e	#DIV/0!
+B23	s	Mall
+C23	e	#DIV/0!
+D23	e	#DIV/0!
+E23	e	#DIV/0!
+B24	s	Travel
+C24	e	#DIV/0!
+D24	e	#DIV/0!
+E24	e	#DIV/0!
+B25	s	Corner
+C25	e	#DIV/0!
+D25	e	#DIV/0!
+E25	e	#DIV/0!
+B26	s	Mall
+C26	e	#DIV/0!
+D26	e	#DIV/0!
+E26	e	#DIV/0!
+B27	s	Market
+C27	e	#DIV/0!
+D27	e	#DIV/0!
+E27	e	#DIV/0!
+B28	s	Zoo
+C28	e	#DIV/0!
+D28	e	#DIV/0!
+E28	e	#DIV/0!
+B29	s	Market
+C29	e	#DIV/0!
+D29	e	#DIV/0!
+E29	e	#DIV/0!
+B30	s	Végösszeg
+C30	e	#DIV/0!
+D30	e	#DIV/0!
+E30	e	#DIV/0!
+=sorted beside 2
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+C9	n	43600
+E9	n	57363
+G9	n	100963
+B10	s	Corner
+C10	n	16199
+E10	n	13512
+G10	n	29711
+B11	s	Mall
+C11	n	3415
+D11	n	-6
+E11	n	22491
+F11	n	-8
+G11	n	25906
+H11	n	-14
+B12	s	Market
+C12	n	23986
+D12	n	1
+E12	n	21360
+F12	n	14
+G12	n	45346
+H12	n	15
+B13	s	Food
+C13	n	24060
+E13	n	60504
+G13	n	84564
+B14	s	Corner
+C14	n	828
+E14	n	6015
+G14	n	6843
+B15	s	Mall
+C15	n	16476
+D15	n	8
+E15	n	35426
+F15	n	6
+G15	n	51902
+H15	n	14
+B16	s	Market
+C16	n	6756
+D16	n	5
+E16	n	19063
+F16	n	-3
+G16	n	25819
+H16	n	2
+B17	s	Fun
+C17	n	37472
+E17	n	31644
+G17	n	69116
+B18	s	Corner
+C18	n	17581
+E18	n	13976
+G18	n	31557
+B19	s	Mall
+C19	n	19891
+D19	n	2
+E19	n	5638
+F19	n	-10
+G19	n	25529
+H19	n	-8
+B20	s	Market
+D20	n	-12
+E20	n	2674
+F20	n	2
+G20	n	2674
+H20	n	-10
+B21	s	Yard
+D21	n	0
+E21	n	9356
+F21	n	-5
+G21	n	9356
+H21	n	-5
+B22	s	Rent
+C22	n	34508
+E22	n	1946
+G22	n	36454
+B23	s	Corner
+C23	n	11276
+G23	n	11276
+B24	s	Mall
+C24	n	23232
+D24	n	-4
+E24	n	1946
+F24	n	5
+G24	n	25178
+H24	n	1
+B25	s	Travel
+C25	n	14891
+E25	n	119700
+G25	n	134591
+B26	s	Corner
+C26	n	9894
+E26	n	1192
+G26	n	11086
+B27	s	Mall
+C27	n	2310
+D27	n	-12
+E27	n	12117
+F27	n	6
+G27	n	14427
+H27	n	-6
+B28	s	Market
+C28	n	2687
+D28	n	2
+E28	n	106391
+F28	n	21
+G28	n	109078
+H28	n	23
+B29	s	Zoo
+E29	n	-10838
+G29	n	-10838
+B30	s	Market
+E30	n	-10838
+G30	n	-10838
+B31	s	Végösszeg
+C31	n	154531
+E31	n	260319
+G31	n	414850
+=sorted beside 3
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+C9	n	43600
+E9	n	57363
+G9	n	100963
+B10	s	Corner
+C10	n	16199
+D10	n	1
+E10	n	13512
+F10	n	1
+G10	n	29711
+H10	n	1
+B11	s	Mall
+C11	n	3415
+D11	n	0.5
+E11	n	22491
+F11	n	0.38461538461538464
+G11	n	25906
+H11	n	0.44
+B12	s	Market
+C12	n	23986
+D12	n	1.1666666666666667
+E12	n	21360
+F12	n	3.8
+G12	n	45346
+H12	n	2.3636363636363638
+B13	s	Food
+C13	n	24060
+E13	n	60504
+G13	n	84564
+B14	s	Corner
+C14	n	828
+D14	n	1
+E14	n	6015
+F14	n	1
+G14	n	6843
+H14	n	1
+B15	s	Mall
+C15	n	16476
+D15	n	5
+E15	n	35426
+F15	n	4
+G15	n	51902
+H15	n	4.5
+B16	s	Market
+C16	n	6756
+D16	n	1.5
+E16	n	19063
+F16	n	0.625
+G16	n	25819
+H16	n	1.1111111111111112
+B17	s	Fun
+C17	n	37472
+E17	n	31644
+G17	n	69116
+B18	s	Corner
+C18	n	17581
+D18	n	1
+E18	n	13976
+F18	n	1
+G18	n	31557
+H18	n	1
+B19	s	Mall
+C19	n	19891
+D19	n	1.2
+E19	n	5638
+F19	n	0.2857142857142857
+G19	n	25529
+H19	n	0.66666666666666663
+B20	s	Market
+D20	e	#NULL!
+E20	n	2674
+F20	n	1.5
+G20	n	2674
+H20	n	0.375
+B21	s	Yard
+D21	e	#NULL!
+E21	n	9356
+F21	n	0.16666666666666666
+G21	n	9356
+H21	n	0.16666666666666666
+B22	s	Rent
+C22	n	34508
+E22	n	1946
+G22	n	36454
+B23	s	Corner
+C23	n	11276
+D23	n	1
+G23	n	11276
+H23	n	1
+B24	s	Mall
+C24	n	23232
+D24	n	0.6
+E24	n	1946
+G24	n	25178
+H24	n	1.1000000000000001
+B25	s	Travel
+C25	n	14891
+E25	n	119700
+G25	n	134591
+B26	s	Corner
+C26	n	9894
+D26	n	1
+E26	n	1192
+F26	n	1
+G26	n	11086
+H26	n	1
+B27	s	Mall
+C27	n	2310
+D27	n	0.14285714285714285
+E27	n	12117
+F27	n	4
+G27	n	14427
+H27	n	0.625
+B28	s	Market
+C28	n	2687
+D28	n	2
+E28	n	106391
+F28	n	3.625
+G28	n	109078
+H28	n	3.3
+B29	s	Zoo
+E29	n	-10838
+G29	n	-10838
+B30	s	Market
+E30	n	-10838
+F30	n	1
+G30	n	-10838
+H30	n	1
+B31	s	Végösszeg
+C31	n	154531
+E31	n	260319
+G31	n	414850
+=sorted beside 4
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+C9	n	43600
+E9	n	57363
+G9	n	100963
+B10	s	Corner
+C10	n	16199
+E10	n	13512
+G10	n	29711
+B11	s	Mall
+C11	n	3415
+D11	n	-0.5
+E11	n	22491
+F11	n	-0.61538461538461542
+G11	n	25906
+H11	n	-0.56000000000000005
+B12	s	Market
+C12	n	23986
+D12	n	0.16666666666666666
+E12	n	21360
+F12	n	2.8
+G12	n	45346
+H12	n	1.3636363636363635
+B13	s	Food
+C13	n	24060
+E13	n	60504
+G13	n	84564
+B14	s	Corner
+C14	n	828
+E14	n	6015
+G14	n	6843
+B15	s	Mall
+C15	n	16476
+D15	n	4
+E15	n	35426
+F15	n	3
+G15	n	51902
+H15	n	3.5
+B16	s	Market
+C16	n	6756
+D16	n	0.5
+E16	n	19063
+F16	n	-0.375
+G16	n	25819
+H16	n	0.1111111111111111
+B17	s	Fun
+C17	n	37472
+E17	n	31644
+G17	n	69116
+B18	s	Corner
+C18	n	17581
+E18	n	13976
+G18	n	31557
+B19	s	Mall
+C19	n	19891
+D19	n	0.2
+E19	n	5638
+F19	n	-0.7142857142857143
+G19	n	25529
+H19	n	-0.33333333333333331
+B20	s	Market
+D20	e	#NULL!
+E20	n	2674
+F20	n	0.5
+G20	n	2674
+H20	n	-0.625
+B21	s	Yard
+D21	e	#NULL!
+E21	n	9356
+F21	n	-0.83333333333333337
+G21	n	9356
+H21	n	-0.83333333333333337
+B22	s	Rent
+C22	n	34508
+E22	n	1946
+G22	n	36454
+B23	s	Corner
+C23	n	11276
+G23	n	11276
+B24	s	Mall
+C24	n	23232
+D24	n	-0.4
+E24	n	1946
+G24	n	25178
+H24	n	0.1
+B25	s	Travel
+C25	n	14891
+E25	n	119700
+G25	n	134591
+B26	s	Corner
+C26	n	9894
+E26	n	1192
+G26	n	11086
+B27	s	Mall
+C27	n	2310
+D27	n	-0.8571428571428571
+E27	n	12117
+F27	n	3
+G27	n	14427
+H27	n	-0.375
+B28	s	Market
+C28	n	2687
+D28	n	1
+E28	n	106391
+F28	n	2.625
+G28	n	109078
+H28	n	2.2999999999999998
+B29	s	Zoo
+E29	n	-10838
+G29	n	-10838
+B30	s	Market
+E30	n	-10838
+G30	n	-10838
+B31	s	Végösszeg
+C31	n	154531
+E31	n	260319
+G31	n	414850
+=sorted beside 5
+C6	s	Oszlopcímkék
+C7	s	y
+E7	s	x
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Travel
+C9	n	119700
+E9	n	14891
+G9	n	134591
+B10	s	Market
+C10	n	106391
+D10	n	29
+E10	n	2687
+F10	n	4
+G10	n	109078
+H10	n	33
+B11	s	Mall
+C11	n	12117
+D11	n	37
+E11	n	2310
+F11	n	6
+G11	n	14427
+H11	n	43
+B12	s	Corner
+C12	n	1192
+D12	n	39
+E12	n	9894
+F12	n	20
+G12	n	11086
+H12	n	59
+B13	s	Clothes
+C13	n	57363
+E13	n	43600
+G13	n	100963
+B14	s	Market
+C14	n	21360
+D14	n	19
+E14	n	23986
+F14	n	7
+G14	n	45346
+H14	n	26
+B15	s	Corner
+C15	n	13512
+D15	n	32
+E15	n	16199
+F15	n	19
+G15	n	29711
+H15	n	51
+B16	s	Mall
+C16	n	22491
+D16	n	37
+E16	n	3415
+F16	n	25
+G16	n	25906
+H16	n	62
+B17	s	Food
+C17	n	60504
+E17	n	24060
+G17	n	84564
+B18	s	Mall
+C18	n	35426
+D18	n	8
+E18	n	16476
+F18	n	10
+G18	n	51902
+H18	n	18
+B19	s	Market
+C19	n	19063
+D19	n	13
+E19	n	6756
+F19	n	25
+G19	n	25819
+H19	n	38
+B20	s	Corner
+C20	n	6015
+D20	n	15
+E20	n	828
+F20	n	27
+G20	n	6843
+H20	n	42
+B21	s	Fun
+C21	n	31644
+E21	n	37472
+G21	n	69116
+B22	s	Corner
+C22	n	13976
+D22	n	14
+E22	n	17581
+F22	n	10
+G22	n	31557
+H22	n	24
+B23	s	Mall
+C23	n	5638
+D23	n	18
+E23	n	19891
+F23	n	22
+G23	n	25529
+H23	n	40
+B24	s	Yard
+C24	n	9356
+D24	n	19
+F24	n	22
+G24	n	9356
+H24	n	41
+B25	s	Market
+C25	n	2674
+D25	n	25
+F25	n	22
+G25	n	2674
+H25	n	47
+B26	s	Rent
+C26	n	1946
+E26	n	34508
+G26	n	36454
+B27	s	Mall
+C27	n	1946
+D27	n	5
+E27	n	23232
+F27	n	6
+G27	n	25178
+H27	n	11
+B28	s	Corner
+D28	n	5
+E28	n	11276
+F28	n	16
+G28	n	11276
+H28	n	21
+B29	s	Zoo
+C29	n	-10838
+G29	n	-10838
+B30	s	Market
+C30	n	-10838
+D30	n	2
+F30	n	0
+G30	n	-10838
+H30	n	2
+B31	s	Végösszeg
+C31	n	260319
+E31	n	154531
+G31	n	414850
+=innermost closed
+B6	s	V1 Amount
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	n	43600
+D8	n	57363
+E8	n	100963
+B9	s	Corner
+C9	n	16199
+D9	n	13512
+E9	n	29711
+B10	s	Mall
+C10	n	3415
+D10	n	22491
+E10	n	25906
+B11	s	Market
+C11	n	23986
+D11	n	21360
+E11	n	45346
+B12	s	Food
+C12	n	24060
+D12	n	60504
+E12	n	84564
+B13	s	Fun
+C13	n	37472
+D13	n	31644
+E13	n	69116
+B14	s	Corner
+C14	n	17581
+D14	n	13976
+E14	n	31557
+B15	s	Mall
+C15	n	19891
+D15	n	5638
+E15	n	25529
+B16	s	Market
+D16	n	2674
+E16	n	2674
+B17	s	Yard
+D17	n	9356
+E17	n	9356
+B18	s	Rent
+C18	n	34508
+D18	n	1946
+E18	n	36454
+B19	s	Corner
+C19	n	11276
+E19	n	11276
+B20	s	Mall
+C20	n	23232
+D20	n	1946
+E20	n	25178
+B21	s	Travel
+C21	n	14891
+D21	n	119700
+E21	n	134591
+B22	s	Corner
+C22	n	9894
+D22	n	1192
+E22	n	11086
+B23	s	Mall
+C23	n	2310
+D23	n	12117
+E23	n	14427
+B24	s	Market
+C24	n	2687
+D24	n	106391
+E24	n	109078
+B25	s	Zoo
+D25	n	-10838
+E25	n	-10838
+B26	s	Market
+D26	n	-10838
+E26	n	-10838
+B27	s	Végösszeg
+C27	n	154531
+D27	n	260319
+E27	n	414850
+=innermost all closed
+B6	s	V1 Amount
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	n	43600
+D8	n	57363
+E8	n	100963
+B9	s	Food
+C9	n	24060
+D9	n	60504
+E9	n	84564
+B10	s	Fun
+C10	n	37472
+D10	n	31644
+E10	n	69116
+B11	s	Rent
+C11	n	34508
+D11	n	1946
+E11	n	36454
+B12	s	Travel
+C12	n	14891
+D12	n	119700
+E12	n	134591
+B13	s	Zoo
+D13	n	-10838
+E13	n	-10838
+B14	s	Market
+D14	n	-10838
+E14	n	-10838
+B15	s	Végösszeg
+C15	n	154531
+D15	n	260319
+E15	n	414850
+=innermost below closed
+B6	s	Sorcímkék
+C6	s	V1 Amount
+B7	s	x
+C7	n	154531
+B8	s	y
+C8	n	260319
+B9	s	Clothes
+C9	n	57363
+B10	s	Corner
+C10	n	13512
+B11	s	Mall
+C11	n	22491
+B12	s	Market
+C12	n	21360
+B13	s	Food
+C13	n	60504
+B14	s	Corner
+C14	n	6015
+B15	s	Mall
+C15	n	35426
+B16	s	Market
+C16	n	19063
+B17	s	Fun
+C17	n	31644
+B18	s	Corner
+C18	n	13976
+B19	s	Mall
+C19	n	5638
+B20	s	Market
+C20	n	2674
+B21	s	Yard
+C21	n	9356
+B22	s	Rent
+C22	n	1946
+B23	s	Mall
+C23	n	1946
+B24	s	Travel
+C24	n	119700
+B25	s	Corner
+C25	n	1192
+B26	s	Mall
+C26	n	12117
+B27	s	Market
+C27	n	106391
+B28	s	Zoo
+C28	n	-10838
+B29	s	Market
+C29	n	-10838
+B30	s	Végösszeg
+C30	n	414850
+=closed ranks 13
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+D9	n	25
+F9	n	37
+H9	n	62
+B10	s	Corner
+C10	n	0.37153669724770644
+D10	n	12
+E10	n	0.23555253386329167
+F10	n	13
+G10	n	0.29427612095520139
+H10	n	25
+B11	s	Mall
+C11	n	0.4498623853211009
+D11	n	6
+E11	n	0.62763453794257618
+F11	n	5
+G11	n	0.55086516842803801
+H11	n	11
+B12	s	Market
+C12	n	1
+D12	n	7
+E12	n	1
+F12	n	19
+G12	n	1
+H12	n	26
+B13	s	Food
+C13	e	#N/A
+D13	n	27
+E13	e	#N/A
+F13	n	15
+G13	e	#N/A
+H13	n	42
+B14	s	Fun
+D14	n	22
+F14	n	25
+H14	n	47
+B15	s	Corner
+C15	n	0.46917698548249359
+D15	n	10
+E15	n	0.44166350650992287
+F15	n	14
+G15	n	0.45658024191214769
+H15	n	24
+B16	s	Mall
+C16	n	1
+D16	n	12
+E16	n	0.61983314372392873
+F16	n	4
+G16	n	0.82594478847155506
+H16	n	16
+B17	s	Market
+C17	n	1
+E17	n	0.70433573505245861
+F17	n	6
+G17	n	0.86463336998668905
+H17	n	6
+B18	s	Yard
+C18	n	1
+E18	n	1
+F18	n	1
+G18	n	1
+H18	n	1
+B19	s	Rent
+D19	n	16
+F19	n	5
+H19	n	21
+B20	s	Corner
+C20	n	0.32676480816042658
+D20	n	10
+E20	n	0
+G20	n	0.30932133647885007
+H20	n	10
+B21	s	Mall
+C21	n	1
+D21	n	6
+E21	n	1
+F21	n	5
+G21	n	1
+H21	n	11
+B22	s	Travel
+D22	n	20
+F22	n	39
+H22	n	59
+B23	s	Corner
+C23	n	0.66442817809415078
+D23	n	14
+E23	n	9.9582289055973258E-3
+F23	n	2
+G23	n	8.2368063243456094E-2
+H23	n	16
+B24	s	Mall
+C24	n	0.81955543616949833
+D24	n	2
+E24	n	0.11118629908103592
+F24	n	8
+G24	n	0.18955948020298535
+H24	n	10
+B25	s	Market
+C25	n	1
+D25	n	4
+E25	n	1
+F25	n	29
+G25	n	1
+H25	n	33
+B26	s	Zoo
+F26	n	2
+H26	n	2
+B27	s	Market
+E27	n	1
+F27	n	2
+G27	n	1
+H27	n	2
+B28	s	Végösszeg
+D28	n	110
+F28	n	123
+H28	n	233
+=closed ranks 14
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+D9	n	25
+F9	n	37
+H9	n	62
+B10	s	Corner
+C10	n	2
+D10	n	12
+E10	n	1
+F10	n	13
+G10	n	2
+H10	n	25
+B11	s	Mall
+C11	n	1
+D11	n	6
+E11	n	3
+F11	n	5
+G11	n	1
+H11	n	11
+B12	s	Market
+C12	n	3
+D12	n	7
+E12	n	2
+F12	n	19
+G12	n	3
+H12	n	26
+B13	s	Food
+D13	n	27
+F13	n	15
+H13	n	42
+B14	s	Fun
+D14	n	22
+F14	n	25
+H14	n	47
+B15	s	Corner
+C15	n	1
+D15	n	10
+E15	n	4
+F15	n	14
+G15	n	4
+H15	n	24
+B16	s	Mall
+C16	n	2
+D16	n	12
+E16	n	2
+F16	n	4
+G16	n	3
+H16	n	16
+B17	s	Market
+E17	n	1
+F17	n	6
+G17	n	1
+H17	n	6
+B18	s	Yard
+E18	n	3
+F18	n	1
+G18	n	2
+H18	n	1
+B19	s	Rent
+D19	n	16
+F19	n	5
+H19	n	21
+B20	s	Corner
+C20	n	1
+D20	n	10
+G20	n	1
+H20	n	10
+B21	s	Mall
+C21	n	2
+D21	n	6
+E21	n	1
+F21	n	5
+G21	n	2
+H21	n	11
+B22	s	Travel
+D22	n	20
+F22	n	39
+H22	n	59
+B23	s	Corner
+C23	n	3
+D23	n	14
+E23	n	1
+F23	n	2
+G23	n	1
+H23	n	16
+B24	s	Mall
+C24	n	1
+D24	n	2
+E24	n	2
+F24	n	8
+G24	n	2
+H24	n	10
+B25	s	Market
+C25	n	2
+D25	n	4
+E25	n	3
+F25	n	29
+G25	n	3
+H25	n	33
+B26	s	Zoo
+F26	n	2
+H26	n	2
+B27	s	Market
+E27	n	1
+F27	n	2
+G27	n	1
+H27	n	2
+B28	s	Végösszeg
+D28	n	110
+F28	n	123
+H28	n	233
+=closed ranks 15
+C6	s	Oszlopcímkék
+C7	s	x
+E7	s	y
+G7	s	Összes V1 Amount
+H7	s	Összes V2 Pieces
+B8	s	Sorcímkék
+C8	s	V1 Amount
+D8	s	V2 Pieces
+E8	s	V1 Amount
+F8	s	V2 Pieces
+B9	s	Clothes
+D9	n	25
+F9	n	37
+H9	n	62
+B10	s	Corner
+C10	n	2
+D10	n	12
+E10	n	3
+F10	n	13
+G10	n	2
+H10	n	25
+B11	s	Mall
+C11	n	3
+D11	n	6
+E11	n	1
+F11	n	5
+G11	n	3
+H11	n	11
+B12	s	Market
+C12	n	1
+D12	n	7
+E12	n	2
+F12	n	19
+G12	n	1
+H12	n	26
+B13	s	Food
+D13	n	27
+F13	n	15
+H13	n	42
+B14	s	Fun
+D14	n	22
+F14	n	25
+H14	n	47
+B15	s	Corner
+C15	n	2
+D15	n	10
+E15	n	1
+F15	n	14
+G15	n	1
+H15	n	24
+B16	s	Mall
+C16	n	1
+D16	n	12
+E16	n	3
+F16	n	4
+G16	n	2
+H16	n	16
+B17	s	Market
+E17	n	4
+F17	n	6
+G17	n	4
+H17	n	6
+B18	s	Yard
+E18	n	2
+F18	n	1
+G18	n	3
+H18	n	1
+B19	s	Rent
+D19	n	16
+F19	n	5
+H19	n	21
+B20	s	Corner
+C20	n	2
+D20	n	10
+G20	n	2
+H20	n	10
+B21	s	Mall
+C21	n	1
+D21	n	6
+E21	n	1
+F21	n	5
+G21	n	1
+H21	n	11
+B22	s	Travel
+D22	n	20
+F22	n	39
+H22	n	59
+B23	s	Corner
+C23	n	1
+D23	n	14
+E23	n	3
+F23	n	2
+G23	n	3
+H23	n	16
+B24	s	Mall
+C24	n	3
+D24	n	2
+E24	n	2
+F24	n	8
+G24	n	2
+H24	n	10
+B25	s	Market
+C25	n	2
+D25	n	4
+E25	n	1
+F25	n	29
+G25	n	1
+H25	n	33
+B26	s	Zoo
+F26	n	2
+H26	n	2
+B27	s	Market
+E27	n	1
+F27	n	2
+G27	n	1
+H27	n	2
+B28	s	Végösszeg
+D28	n	110
+F28	n	123
+H28	n	233
+=errors filtered 1
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Food
+C8	e	#DIV/0!
+D8	n	5.7600913937547604
+E8	n	2.4465918296493463
+B9	s	Fun
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	n	3.6156099602427285
+B10	s	Végösszeg
+C10	n	5.3357613596947626
+D10	n	2.1862959096517036
+E10	n	1.4822530864197532
+=errors filtered 2
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	e	#DIV/0!
+D8	n	7.7907103082982481
+E8	n	1.9811039381512077
+B9	s	Travel
+C9	e	#DIV/0!
+D9	n	1.7173601147776183
+E9	n	1.5910794292537032
+B10	s	Végösszeg
+C10	n	6.8885879166175954
+D10	n	1.3935055838442347
+E10	n	1.2694633368183925
+=errors filtered 9
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Food
+C8	e	#DIV/0!
+D8	n	5.7600913937547604
+E8	n	2.4465918296493463
+B9	s	Fun
+C9	e	#DIV/0!
+D9	e	#DIV/0!
+E9	n	3.6156099602427285
+B10	s	Végösszeg
+C10	n	5.3357613596947626
+D10	n	2.1862959096517036
+E10	n	1.4822530864197532
+=errors filtered 11
+B6	s	V1 Bad
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	s	x
+D7	s	y
+E7	s	Végösszeg
+B8	s	Clothes
+C8	e	#DIV/0!
+D8	n	7.7907103082982481
+E8	n	1.9811039381512077
+B9	s	Travel
+C9	e	#DIV/0!
+D9	n	1.7173601147776183
+E9	n	1.5910794292537032
+B10	s	Végösszeg
+C10	n	6.8885879166175954
+D10	n	1.3935055838442347
+E10	n	1.2694633368183925
+=top and parts
+C6	s	Oszlopcímkék
+B7	s	Sorcímkék
+C7	n	45901
+D7	n	45901.083333333336
+E7	n	45902.072916666664
+F7	n	45902.15625
+G7	n	45903.145833333336
+H7	n	45904.21875
+I7	n	45905.208333333336
+J7	n	45905.291666666664
+K7	n	45906.28125
+L7	n	45906.364583333336
+M7	n	45907.354166666664
+N7	n	45908.427083333336
+O7	n	45909.416666666664
+P7	n	45909.5
+Q7	n	45910.489583333336
+R7	n	45910.572916666664
+S7	n	45911.5625
+T7	n	45912.552083333336
+U7	n	45912.635416666664
+V7	n	45913.625
+W7	n	45913.708333333336
+X7	n	45914.697916666664
+Y7	n	45915.770833333336
+Z7	n	45916.760416666664
+AA7	n	45916.84375
+AB7	n	45917.833333333336
+AC7	n	45917.916666666664
+AD7	n	45918.90625
+AE7	n	45919.979166666664
+AF7	n	45920.052083333336
+AG7	n	45920.96875
+AH7	n	45921.041666666664
+AI7	n	45922.114583333336
+AJ7	n	45923.104166666664
+AK7	n	45923.1875
+AL7	n	45924.177083333336
+AM7	n	45924.260416666664
+AN7	n	45925.25
+AO7	n	45926.322916666664
+AP7	n	45927.3125
+AQ7	n	45927.395833333336
+AR7	n	45928.385416666664
+AS7	n	45928.46875
+AT7	n	45929.458333333336
+AU7	n	45930.53125
+AV7	n	45931.520833333336
+AW7	n	45931.604166666664
+AX7	n	45932.59375
+AY7	n	45933.666666666664
+AZ7	n	45934.65625
+BA7	n	45934.739583333336
+BB7	n	45935.729166666664
+BC7	n	45935.8125
+BD7	n	45936.802083333336
+BE7	n	45937.875
+BF7	n	45938.864583333336
+BG7	n	45938.947916666664
+BH7	n	45939.020833333336
+BI7	n	45940.010416666664
+BJ7	n	45950.75
+BK7	s	Végösszeg
+B8	s	Travel
+B9	s	Corner
+B10	s	V1 Amount
+F10	n	1
+M10	n	1
+R10	n	0
+T10	n	0
+V10	n	1
+W10	n	1
+AC10	n	1
+AG10	n	0
+AL10	n	0
+AR10	n	0
+AY10	n	0
+BB10	n	0
+BC10	n	1
+BK10	n	8.2368063243456094E-2
+B11	s	V2 Pieces
+F11	n	2
+M11	n	2
+V11	n	5
+W11	n	1
+AC11	n	1
+BC11	n	5
+BK11	n	16
+B12	s	Mall
+B13	s	V1 Amount
+F13	n	0
+M13	n	0
+R13	n	1
+T13	n	0
+V13	n	0
+W13	n	0
+AC13	n	0
+AG13	n	0
+AL13	n	1
+AR13	n	1
+AY13	n	1
+BB13	n	0
+BC13	n	0
+BK13	n	0.10719141695952925
+B14	s	V2 Pieces
+R14	n	3
+AL14	n	3
+AR14	n	2
+AY14	n	2
+BK14	n	10
+B15	s	Market
+B16	s	V1 Amount
+F16	n	0
+M16	n	0
+R16	n	0
+T16	n	1
+V16	n	0
+W16	n	0
+AC16	n	0
+AG16	n	1
+AL16	n	0
+AR16	n	0
+AY16	n	0
+BB16	n	1
+BC16	n	0
+BK16	n	0.8104405197970147
+B17	s	V2 Pieces
+T17	n	4
+AG17	n	25
+BB17	n	4
+BK17	n	33
+B18	s	Travel V1 Amount
+C18	n	0
+D18	n	0
+E18	n	0
+F18	n	1
+G18	n	0
+H18	n	0
+I18	n	0
+J18	n	0
+K18	n	0
+L18	n	0
+M18	n	1
+N18	n	0
+O18	n	0
+P18	n	0
+Q18	n	0
+R18	n	1
+S18	n	0
+T18	n	1
+U18	n	0
+V18	n	1
+W18	n	1
+X18	n	0
+Y18	n	0
+Z18	n	0
+AA18	n	0
+AB18	n	0
+AC18	n	1
+AD18	n	0
+AE18	n	0
+AF18	n	0
+AG18	n	1
+AH18	n	0
+AI18	n	0
+AJ18	n	0
+AK18	n	0
+AL18	n	1
+AM18	n	0
+AN18	n	0
+AO18	n	0
+AP18	n	0
+AQ18	n	0
+AR18	n	1
+AS18	n	0
+AT18	n	0
+AU18	n	0
+AV18	n	0
+AW18	n	0
+AX18	n	0
+AY18	n	1
+AZ18	n	0
+BA18	n	0
+BB18	n	1
+BC18	n	1
+BD18	n	0
+BE18	n	0
+BF18	n	0
+BG18	n	0
+BH18	n	0
+BI18	n	0
+BJ18	n	0
+BK18	n	1
+B19	s	Travel V2 Pieces
+F19	n	2
+M19	n	2
+R19	n	3
+T19	n	4
+V19	n	5
+W19	n	1
+AC19	n	1
+AG19	n	25
+AL19	n	3
+AR19	n	2
+AY19	n	2
+BB19	n	4
+BC19	n	5
+BK19	n	59
+B20	s	Összes V1 Amount
+F20	n	1
+M20	n	1
+R20	n	1
+T20	n	1
+V20	n	1
+W20	n	1
+AC20	n	1
+AG20	n	1
+AL20	n	1
+AR20	n	1
+AY20	n	1
+BB20	n	1
+BC20	n	1
+BK20	n	1
+B21	s	Összes V2 Pieces
+F21	n	2
+M21	n	2
+R21	n	3
+T21	n	4
+V21	n	5
+W21	n	1
+AC21	n	1
+AG21	n	25
+AL21	n	3
+AR21	n	2
+AY21	n	2
+BB21	n	4
+BC21	n	5
+BK21	n	59
+=between two 5
+B6	s	Sorcímkék
+C6	s	Shop
+B7	s	Clothes
+B8	s	V1 Amount
+C8	s	Corner
+C9	s	x
+D9	n	16199
+C10	s	y
+D10	n	29711
+C11	s	Mall
+C12	s	x
+D12	n	3415
+C13	s	y
+D13	n	25906
+C14	s	Market
+C15	s	x
+D15	n	23986
+C16	s	y
+D16	n	45346
+B17	s	V2 Pieces
+C17	s	Corner
+D17	n	25
+C18	s	x
+D18	n	12
+C19	s	y
+D19	n	13
+C20	s	Mall
+D20	n	11
+C21	s	x
+D21	n	6
+C22	s	y
+D22	n	5
+C23	s	Market
+D23	n	26
+C24	s	x
+D24	n	7
+C25	s	y
+D25	n	19
+B26	s	Clothes V1 Amount
+B27	s	Clothes V2 Pieces
+D27	n	62
+B28	s	Food
+B29	s	V1 Amount
+C29	s	Corner
+C30	s	x
+D30	n	828
+C31	s	y
+D31	n	6843
+C32	s	Mall
+C33	s	x
+D33	n	16476
+C34	s	y
+D34	n	51902
+C35	s	Market
+C36	s	x
+D36	n	6756
+C37	s	y
+D37	n	25819
+B38	s	V2 Pieces
+C38	s	Corner
+D38	n	4
+C39	s	x
+D39	n	2
+C40	s	y
+D40	n	2
+C41	s	Mall
+D41	n	18
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+C44	s	Market
+D44	n	20
+C45	s	x
+D45	n	15
+C46	s	y
+D46	n	5
+B47	s	Food V1 Amount
+B48	s	Food V2 Pieces
+D48	n	42
+B49	s	Fun
+B50	s	V1 Amount
+C50	s	Corner
+C51	s	x
+D51	n	17581
+C52	s	y
+D52	n	31557
+C53	s	Mall
+C54	s	x
+D54	n	19891
+C55	s	y
+D55	n	25529
+C56	s	Market
+C57	s	y
+D57	n	2674
+C58	s	Yard
+C59	s	y
+D59	n	9356
+B60	s	V2 Pieces
+C60	s	Corner
+D60	n	24
+C61	s	x
+D61	n	10
+C62	s	y
+D62	n	14
+C63	s	Mall
+D63	n	16
+C64	s	x
+D64	n	12
+C65	s	y
+D65	n	4
+C66	s	Market
+D66	n	6
+C67	s	y
+D67	n	6
+C68	s	Yard
+D68	n	1
+C69	s	y
+D69	n	1
+B70	s	Fun V1 Amount
+B71	s	Fun V2 Pieces
+D71	n	47
+B72	s	Rent
+B73	s	V1 Amount
+C73	s	Corner
+C74	s	x
+D74	n	11276
+C75	s	Mall
+C76	s	x
+D76	n	23232
+C77	s	y
+D77	n	25178
+B78	s	V2 Pieces
+C78	s	Corner
+D78	n	10
+C79	s	x
+D79	n	10
+C80	s	Mall
+D80	n	11
+C81	s	x
+D81	n	6
+C82	s	y
+D82	n	5
+B83	s	Rent V1 Amount
+B84	s	Rent V2 Pieces
+D84	n	21
+B85	s	Travel
+B86	s	V1 Amount
+C86	s	Corner
+C87	s	x
+D87	n	9894
+C88	s	y
+D88	n	11086
+C89	s	Mall
+C90	s	x
+D90	n	2310
+C91	s	y
+D91	n	14427
+C92	s	Market
+C93	s	x
+D93	n	2687
+C94	s	y
+D94	n	109078
+B95	s	V2 Pieces
+C95	s	Corner
+D95	n	16
+C96	s	x
+D96	n	14
+C97	s	y
+D97	n	2
+C98	s	Mall
+D98	n	10
+C99	s	x
+D99	n	2
+C100	s	y
+D100	n	8
+C101	s	Market
+D101	n	33
+C102	s	x
+D102	n	4
+C103	s	y
+D103	n	29
+B104	s	Travel V1 Amount
+B105	s	Travel V2 Pieces
+D105	n	59
+B106	s	Zoo
+B107	s	V1 Amount
+C107	s	Market
+C108	s	y
+D108	n	-10838
+B109	s	V2 Pieces
+C109	s	Market
+D109	n	2
+C110	s	y
+D110	n	2
+B111	s	Zoo V1 Amount
+B112	s	Zoo V2 Pieces
+D112	n	2
+B113	s	Összes V1 Amount
+B114	s	Összes V2 Pieces
+D114	n	233
+=between below 5
+B6	s	Sorcímkék
+C6	s	Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	V1 Amount
+C9	s	x
+D9	n	16199
+C10	s	y
+D10	n	29711
+B11	s	V2 Pieces
+C11	s	x
+D11	n	12
+C12	s	y
+D12	n	13
+B13	s	Corner V1 Amount
+B14	s	Corner V2 Pieces
+D14	n	25
+B15	s	Mall
+B16	s	V1 Amount
+C16	s	x
+D16	n	3415
+C17	s	y
+D17	n	25906
+B18	s	V2 Pieces
+C18	s	x
+D18	n	6
+C19	s	y
+D19	n	5
+B20	s	Mall V1 Amount
+B21	s	Mall V2 Pieces
+D21	n	11
+B22	s	Market
+B23	s	V1 Amount
+C23	s	x
+D23	n	23986
+C24	s	y
+D24	n	45346
+B25	s	V2 Pieces
+C25	s	x
+D25	n	7
+C26	s	y
+D26	n	19
+B27	s	Market V1 Amount
+B28	s	Market V2 Pieces
+D28	n	26
+B29	s	Clothes V1 Amount
+B30	s	Clothes V2 Pieces
+D30	n	62
+B31	s	Food
+B32	s	Corner
+B33	s	V1 Amount
+C33	s	x
+D33	n	828
+C34	s	y
+D34	n	6843
+B35	s	V2 Pieces
+C35	s	x
+D35	n	2
+C36	s	y
+D36	n	2
+B37	s	Corner V1 Amount
+B38	s	Corner V2 Pieces
+D38	n	4
+B39	s	Mall
+B40	s	V1 Amount
+C40	s	x
+D40	n	16476
+C41	s	y
+D41	n	51902
+B42	s	V2 Pieces
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+B44	s	Mall V1 Amount
+B45	s	Mall V2 Pieces
+D45	n	18
+B46	s	Market
+B47	s	V1 Amount
+C47	s	x
+D47	n	6756
+C48	s	y
+D48	n	25819
+B49	s	V2 Pieces
+C49	s	x
+D49	n	15
+C50	s	y
+D50	n	5
+B51	s	Market V1 Amount
+B52	s	Market V2 Pieces
+D52	n	20
+B53	s	Food V1 Amount
+B54	s	Food V2 Pieces
+D54	n	42
+B55	s	Fun
+B56	s	Corner
+B57	s	V1 Amount
+C57	s	x
+D57	n	17581
+C58	s	y
+D58	n	31557
+B59	s	V2 Pieces
+C59	s	x
+D59	n	10
+C60	s	y
+D60	n	14
+B61	s	Corner V1 Amount
+B62	s	Corner V2 Pieces
+D62	n	24
+B63	s	Mall
+B64	s	V1 Amount
+C64	s	x
+D64	n	19891
+C65	s	y
+D65	n	25529
+B66	s	V2 Pieces
+C66	s	x
+D66	n	12
+C67	s	y
+D67	n	4
+B68	s	Mall V1 Amount
+B69	s	Mall V2 Pieces
+D69	n	16
+B70	s	Market
+B71	s	V1 Amount
+C71	s	y
+D71	n	2674
+B72	s	V2 Pieces
+C72	s	y
+D72	n	6
+B73	s	Market V1 Amount
+B74	s	Market V2 Pieces
+D74	n	6
+B75	s	Yard
+B76	s	V1 Amount
+C76	s	y
+D76	n	9356
+B77	s	V2 Pieces
+C77	s	y
+D77	n	1
+B78	s	Yard V1 Amount
+B79	s	Yard V2 Pieces
+D79	n	1
+B80	s	Fun V1 Amount
+B81	s	Fun V2 Pieces
+D81	n	47
+B82	s	Rent
+B83	s	Corner
+B84	s	V1 Amount
+C84	s	x
+D84	n	11276
+B85	s	V2 Pieces
+C85	s	x
+D85	n	10
+B86	s	Corner V1 Amount
+B87	s	Corner V2 Pieces
+D87	n	10
+B88	s	Mall
+B89	s	V1 Amount
+C89	s	x
+D89	n	23232
+C90	s	y
+D90	n	25178
+B91	s	V2 Pieces
+C91	s	x
+D91	n	6
+C92	s	y
+D92	n	5
+B93	s	Mall V1 Amount
+B94	s	Mall V2 Pieces
+D94	n	11
+B95	s	Rent V1 Amount
+B96	s	Rent V2 Pieces
+D96	n	21
+B97	s	Travel
+B98	s	Corner
+B99	s	V1 Amount
+C99	s	x
+D99	n	9894
+C100	s	y
+D100	n	11086
+B101	s	V2 Pieces
+C101	s	x
+D101	n	14
+C102	s	y
+D102	n	2
+B103	s	Corner V1 Amount
+B104	s	Corner V2 Pieces
+D104	n	16
+B105	s	Mall
+B106	s	V1 Amount
+C106	s	x
+D106	n	2310
+C107	s	y
+D107	n	14427
+B108	s	V2 Pieces
+C108	s	x
+D108	n	2
+C109	s	y
+D109	n	8
+B110	s	Mall V1 Amount
+B111	s	Mall V2 Pieces
+D111	n	10
+B112	s	Market
+B113	s	V1 Amount
+C113	s	x
+D113	n	2687
+C114	s	y
+D114	n	109078
+B115	s	V2 Pieces
+C115	s	x
+D115	n	4
+C116	s	y
+D116	n	29
+B117	s	Market V1 Amount
+B118	s	Market V2 Pieces
+D118	n	33
+B119	s	Travel V1 Amount
+B120	s	Travel V2 Pieces
+D120	n	59
+B121	s	Zoo
+B122	s	Market
+B123	s	V1 Amount
+C123	s	y
+D123	n	-10838
+B124	s	V2 Pieces
+C124	s	y
+D124	n	2
+B125	s	Market V1 Amount
+B126	s	Market V2 Pieces
+D126	n	2
+B127	s	Zoo V1 Amount
+B128	s	Zoo V2 Pieces
+D128	n	2
+B129	s	Összes V1 Amount
+B130	s	Összes V2 Pieces
+D130	n	233
+=between two 13
+B6	s	Sorcímkék
+C6	s	Shop
+B7	s	Clothes
+B8	s	V1 Amount
+C8	s	Corner
+C9	s	x
+D9	n	0.54521894247921643
+C10	s	y
+D10	n	1
+C11	s	Mall
+C12	s	x
+D12	n	0.13182274376592296
+C13	s	y
+D13	n	1
+C14	s	Market
+C15	s	x
+D15	n	0.52895514488598772
+C16	s	y
+D16	n	1
+B17	s	V2 Pieces
+C17	s	Corner
+D17	n	25
+C18	s	x
+D18	n	12
+C19	s	y
+D19	n	13
+C20	s	Mall
+D20	n	11
+C21	s	x
+D21	n	6
+C22	s	y
+D22	n	5
+C23	s	Market
+D23	n	26
+C24	s	x
+D24	n	7
+C25	s	y
+D25	n	19
+B26	s	Clothes V1 Amount
+B27	s	Clothes V2 Pieces
+D27	n	62
+B28	s	Food
+B29	s	V1 Amount
+C29	s	Corner
+C30	s	x
+D30	n	0.12099956159579132
+C31	s	y
+D31	n	1
+C32	s	Mall
+C33	s	x
+D33	n	0.31744441447343069
+C34	s	y
+D34	n	1
+C35	s	Market
+C36	s	x
+D36	n	0.2616677640497308
+C37	s	y
+D37	n	1
+B38	s	V2 Pieces
+C38	s	Corner
+D38	n	4
+C39	s	x
+D39	n	2
+C40	s	y
+D40	n	2
+C41	s	Mall
+D41	n	18
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+C44	s	Market
+D44	n	20
+C45	s	x
+D45	n	15
+C46	s	y
+D46	n	5
+B47	s	Food V1 Amount
+B48	s	Food V2 Pieces
+D48	n	42
+B49	s	Fun
+B50	s	V1 Amount
+C50	s	Corner
+C51	s	x
+D51	n	0.55711886427733937
+C52	s	y
+D52	n	1
+C53	s	Mall
+C54	s	x
+D54	n	0.77915311998119785
+C55	s	y
+D55	n	1
+C56	s	Market
+C57	s	y
+D57	n	1
+C58	s	Yard
+C59	s	y
+D59	n	1
+B60	s	V2 Pieces
+C60	s	Corner
+D60	n	24
+C61	s	x
+D61	n	10
+C62	s	y
+D62	n	14
+C63	s	Mall
+D63	n	16
+C64	s	x
+D64	n	12
+C65	s	y
+D65	n	4
+C66	s	Market
+D66	n	6
+C67	s	y
+D67	n	6
+C68	s	Yard
+D68	n	1
+C69	s	y
+D69	n	1
+B70	s	Fun V1 Amount
+B71	s	Fun V2 Pieces
+D71	n	47
+B72	s	Rent
+B73	s	V1 Amount
+C73	s	Corner
+C74	s	x
+D74	n	1
+C75	s	Mall
+C76	s	x
+D76	n	0.9227103026451664
+C77	s	y
+D77	n	1
+B78	s	V2 Pieces
+C78	s	Corner
+D78	n	10
+C79	s	x
+D79	n	10
+C80	s	Mall
+D80	n	11
+C81	s	x
+D81	n	6
+C82	s	y
+D82	n	5
+B83	s	Rent V1 Amount
+B84	s	Rent V2 Pieces
+D84	n	21
+B85	s	Travel
+B86	s	V1 Amount
+C86	s	Corner
+C87	s	x
+D87	n	0.89247699801551506
+C88	s	y
+D88	n	1
+C89	s	Mall
+C90	s	x
+D90	n	0.16011644832605532
+C91	s	y
+D91	n	1
+C92	s	Market
+C93	s	x
+D93	n	2.4633748326885349E-2
+C94	s	y
+D94	n	1
+B95	s	V2 Pieces
+C95	s	Corner
+D95	n	16
+C96	s	x
+D96	n	14
+C97	s	y
+D97	n	2
+C98	s	Mall
+D98	n	10
+C99	s	x
+D99	n	2
+C100	s	y
+D100	n	8
+C101	s	Market
+D101	n	33
+C102	s	x
+D102	n	4
+C103	s	y
+D103	n	29
+B104	s	Travel V1 Amount
+B105	s	Travel V2 Pieces
+D105	n	59
+B106	s	Zoo
+B107	s	V1 Amount
+C107	s	Market
+C108	s	y
+D108	n	1
+B109	s	V2 Pieces
+C109	s	Market
+D109	n	2
+C110	s	y
+D110	n	2
+B111	s	Zoo V1 Amount
+B112	s	Zoo V2 Pieces
+D112	n	2
+B113	s	Összes V1 Amount
+B114	s	Összes V2 Pieces
+D114	n	233
+=between below 13
+B6	s	Sorcímkék
+C6	s	Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	V1 Amount
+C9	s	x
+D9	n	3.9047848619983123E-2
+C10	s	y
+D10	n	7.161865734602868E-2
+B11	s	V2 Pieces
+C11	s	x
+D11	n	12
+C12	s	y
+D12	n	13
+B13	s	Corner V1 Amount
+B14	s	Corner V2 Pieces
+D14	n	25
+B15	s	Mall
+B16	s	V1 Amount
+C16	s	x
+D16	n	8.2318910449560075E-3
+C17	s	y
+D17	n	6.2446667470169942E-2
+B18	s	V2 Pieces
+C18	s	x
+D18	n	6
+C19	s	y
+D19	n	5
+B20	s	Mall V1 Amount
+B21	s	Mall V2 Pieces
+D21	n	11
+B22	s	Market
+B23	s	V1 Amount
+C23	s	x
+D23	n	5.7818488610341084E-2
+C24	s	y
+D24	n	0.10930697842593709
+B25	s	V2 Pieces
+C25	s	x
+D25	n	7
+C26	s	y
+D26	n	19
+B27	s	Market V1 Amount
+B28	s	Market V2 Pieces
+D28	n	26
+B29	s	Clothes V1 Amount
+B30	s	Clothes V2 Pieces
+D30	n	62
+B31	s	Food
+B32	s	Corner
+B33	s	V1 Amount
+C33	s	x
+D33	n	1.9959021333011934E-3
+C34	s	y
+D34	n	1.6495118717608774E-2
+B35	s	V2 Pieces
+C35	s	x
+D35	n	2
+C36	s	y
+D36	n	2
+B37	s	Corner V1 Amount
+B38	s	Corner V2 Pieces
+D38	n	4
+B39	s	Mall
+B40	s	V1 Amount
+C40	s	x
+D40	n	3.9715559840906349E-2
+C41	s	y
+D41	n	0.12511028082439435
+B42	s	V2 Pieces
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+B44	s	Mall V1 Amount
+B45	s	Mall V2 Pieces
+D45	n	18
+B46	s	Market
+B47	s	V1 Amount
+C47	s	x
+D47	n	1.6285404363022778E-2
+C48	s	y
+D48	n	6.2236953115583943E-2
+B49	s	V2 Pieces
+C49	s	x
+D49	n	15
+C50	s	y
+D50	n	5
+B51	s	Market V1 Amount
+B52	s	Market V2 Pieces
+D52	n	20
+B53	s	Food V1 Amount
+B54	s	Food V2 Pieces
+D54	n	42
+B55	s	Fun
+B56	s	Corner
+B57	s	V1 Amount
+C57	s	x
+D57	n	4.2379173195130772E-2
+C58	s	y
+D58	n	7.6068458478968301E-2
+B59	s	V2 Pieces
+C59	s	x
+D59	n	10
+C60	s	y
+D60	n	14
+B61	s	Corner V1 Amount
+B62	s	Corner V2 Pieces
+D62	n	24
+B63	s	Mall
+B64	s	V1 Amount
+C64	s	x
+D64	n	4.7947450885862358E-2
+C65	s	y
+D65	n	6.1537905266963962E-2
+B66	s	V2 Pieces
+C66	s	x
+D66	n	12
+C67	s	y
+D67	n	4
+B68	s	Mall V1 Amount
+B69	s	Mall V2 Pieces
+D69	n	16
+B70	s	Market
+B71	s	V1 Amount
+C71	s	y
+D71	n	6.4457032662408103E-3
+B72	s	V2 Pieces
+C72	s	y
+D72	n	6
+B73	s	Market V1 Amount
+B74	s	Market V2 Pieces
+D74	n	6
+B75	s	Yard
+B76	s	V1 Amount
+C76	s	y
+D76	n	2.2552729902374353E-2
+B77	s	V2 Pieces
+C77	s	y
+D77	n	1
+B78	s	Yard V1 Amount
+B79	s	Yard V2 Pieces
+D79	n	1
+B80	s	Fun V1 Amount
+B81	s	Fun V2 Pieces
+D81	n	47
+B82	s	Rent
+B83	s	Corner
+B84	s	V1 Amount
+C84	s	x
+D84	n	2.7180908762203207E-2
+B85	s	V2 Pieces
+C85	s	x
+D85	n	10
+B86	s	Corner V1 Amount
+B87	s	Corner V2 Pieces
+D87	n	10
+B88	s	Mall
+B89	s	V1 Amount
+C89	s	x
+D89	n	5.6000964203929131E-2
+C90	s	y
+D90	n	6.0691816319151499E-2
+B91	s	V2 Pieces
+C91	s	x
+D91	n	6
+C92	s	y
+D92	n	5
+B93	s	Mall V1 Amount
+B94	s	Mall V2 Pieces
+D94	n	11
+B95	s	Rent V1 Amount
+B96	s	Rent V2 Pieces
+D96	n	21
+B97	s	Travel
+B98	s	Corner
+B99	s	V1 Amount
+C99	s	x
+D99	n	2.3849584187055562E-2
+C100	s	y
+D100	n	2.6722911895865977E-2
+B101	s	V2 Pieces
+C101	s	x
+D101	n	14
+C102	s	y
+D102	n	2
+B103	s	Corner V1 Amount
+B104	s	Corner V2 Pieces
+D104	n	16
+B105	s	Mall
+B106	s	V1 Amount
+C106	s	x
+D106	n	5.5682776907315899E-3
+C107	s	y
+D107	n	3.4776425213932746E-2
+B108	s	V2 Pieces
+C108	s	x
+D108	n	2
+C109	s	y
+D109	n	8
+B110	s	Mall V1 Amount
+B111	s	Mall V2 Pieces
+D111	n	10
+B112	s	Market
+B113	s	V1 Amount
+C113	s	x
+D113	n	6.4770398939375676E-3
+C114	s	y
+D114	n	0.26293359045438108
+B115	s	V2 Pieces
+C115	s	x
+D115	n	4
+C116	s	y
+D116	n	29
+B117	s	Market V1 Amount
+B118	s	Market V2 Pieces
+D118	n	33
+B119	s	Travel V1 Amount
+B120	s	Travel V2 Pieces
+D120	n	59
+B121	s	Zoo
+B122	s	Market
+B123	s	V1 Amount
+C123	s	y
+D123	n	-2.6125105459804749E-2
+B124	s	V2 Pieces
+C124	s	y
+D124	n	2
+B125	s	Market V1 Amount
+B126	s	Market V2 Pieces
+D126	n	2
+B127	s	Zoo V1 Amount
+B128	s	Zoo V2 Pieces
+D128	n	2
+B129	s	Összes V1 Amount
+B130	s	Összes V2 Pieces
+D130	n	233
+=between two 15
+B6	s	Sorcímkék
+C6	s	Shop
+B7	s	Clothes
+B8	s	V1 Amount
+C8	s	Corner
+C9	s	x
+D9	n	1
+C10	s	y
+D10	n	2
+C11	s	Mall
+C12	s	x
+D12	n	2
+C13	s	y
+D13	n	1
+C14	s	Market
+C15	s	x
+D15	n	1
+C16	s	y
+D16	n	2
+B17	s	V2 Pieces
+C17	s	Corner
+D17	n	25
+C18	s	x
+D18	n	12
+C19	s	y
+D19	n	13
+C20	s	Mall
+D20	n	11
+C21	s	x
+D21	n	6
+C22	s	y
+D22	n	5
+C23	s	Market
+D23	n	26
+C24	s	x
+D24	n	7
+C25	s	y
+D25	n	19
+B26	s	Clothes V1 Amount
+B27	s	Clothes V2 Pieces
+D27	n	62
+B28	s	Food
+B29	s	V1 Amount
+C29	s	Corner
+C30	s	x
+D30	n	2
+C31	s	y
+D31	n	1
+C32	s	Mall
+C33	s	x
+D33	n	2
+C34	s	y
+D34	n	1
+C35	s	Market
+C36	s	x
+D36	n	2
+C37	s	y
+D37	n	1
+B38	s	V2 Pieces
+C38	s	Corner
+D38	n	4
+C39	s	x
+D39	n	2
+C40	s	y
+D40	n	2
+C41	s	Mall
+D41	n	18
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+C44	s	Market
+D44	n	20
+C45	s	x
+D45	n	15
+C46	s	y
+D46	n	5
+B47	s	Food V1 Amount
+B48	s	Food V2 Pieces
+D48	n	42
+B49	s	Fun
+B50	s	V1 Amount
+C50	s	Corner
+C51	s	x
+D51	n	1
+C52	s	y
+D52	n	2
+C53	s	Mall
+C54	s	x
+D54	n	1
+C55	s	y
+D55	n	2
+C56	s	Market
+C57	s	y
+D57	n	1
+C58	s	Yard
+C59	s	y
+D59	n	1
+B60	s	V2 Pieces
+C60	s	Corner
+D60	n	24
+C61	s	x
+D61	n	10
+C62	s	y
+D62	n	14
+C63	s	Mall
+D63	n	16
+C64	s	x
+D64	n	12
+C65	s	y
+D65	n	4
+C66	s	Market
+D66	n	6
+C67	s	y
+D67	n	6
+C68	s	Yard
+D68	n	1
+C69	s	y
+D69	n	1
+B70	s	Fun V1 Amount
+B71	s	Fun V2 Pieces
+D71	n	47
+B72	s	Rent
+B73	s	V1 Amount
+C73	s	Corner
+C74	s	x
+D74	n	1
+C75	s	Mall
+C76	s	x
+D76	n	1
+C77	s	y
+D77	n	2
+B78	s	V2 Pieces
+C78	s	Corner
+D78	n	10
+C79	s	x
+D79	n	10
+C80	s	Mall
+D80	n	11
+C81	s	x
+D81	n	6
+C82	s	y
+D82	n	5
+B83	s	Rent V1 Amount
+B84	s	Rent V2 Pieces
+D84	n	21
+B85	s	Travel
+B86	s	V1 Amount
+C86	s	Corner
+C87	s	x
+D87	n	1
+C88	s	y
+D88	n	2
+C89	s	Mall
+C90	s	x
+D90	n	2
+C91	s	y
+D91	n	1
+C92	s	Market
+C93	s	x
+D93	n	2
+C94	s	y
+D94	n	1
+B95	s	V2 Pieces
+C95	s	Corner
+D95	n	16
+C96	s	x
+D96	n	14
+C97	s	y
+D97	n	2
+C98	s	Mall
+D98	n	10
+C99	s	x
+D99	n	2
+C100	s	y
+D100	n	8
+C101	s	Market
+D101	n	33
+C102	s	x
+D102	n	4
+C103	s	y
+D103	n	29
+B104	s	Travel V1 Amount
+B105	s	Travel V2 Pieces
+D105	n	59
+B106	s	Zoo
+B107	s	V1 Amount
+C107	s	Market
+C108	s	y
+D108	n	1
+B109	s	V2 Pieces
+C109	s	Market
+D109	n	2
+C110	s	y
+D110	n	2
+B111	s	Zoo V1 Amount
+B112	s	Zoo V2 Pieces
+D112	n	2
+B113	s	Összes V1 Amount
+B114	s	Összes V2 Pieces
+D114	n	233
+=between below 15
+B6	s	Sorcímkék
+C6	s	Kind
+B7	s	Clothes
+B8	s	Corner
+B9	s	V1 Amount
+C9	s	x
+D9	n	1
+C10	s	y
+D10	n	2
+B11	s	V2 Pieces
+C11	s	x
+D11	n	12
+C12	s	y
+D12	n	13
+B13	s	Corner V1 Amount
+B14	s	Corner V2 Pieces
+D14	n	25
+B15	s	Mall
+B16	s	V1 Amount
+C16	s	x
+D16	n	2
+C17	s	y
+D17	n	1
+B18	s	V2 Pieces
+C18	s	x
+D18	n	6
+C19	s	y
+D19	n	5
+B20	s	Mall V1 Amount
+B21	s	Mall V2 Pieces
+D21	n	11
+B22	s	Market
+B23	s	V1 Amount
+C23	s	x
+D23	n	1
+C24	s	y
+D24	n	2
+B25	s	V2 Pieces
+C25	s	x
+D25	n	7
+C26	s	y
+D26	n	19
+B27	s	Market V1 Amount
+B28	s	Market V2 Pieces
+D28	n	26
+B29	s	Clothes V1 Amount
+B30	s	Clothes V2 Pieces
+D30	n	62
+B31	s	Food
+B32	s	Corner
+B33	s	V1 Amount
+C33	s	x
+D33	n	2
+C34	s	y
+D34	n	1
+B35	s	V2 Pieces
+C35	s	x
+D35	n	2
+C36	s	y
+D36	n	2
+B37	s	Corner V1 Amount
+B38	s	Corner V2 Pieces
+D38	n	4
+B39	s	Mall
+B40	s	V1 Amount
+C40	s	x
+D40	n	2
+C41	s	y
+D41	n	1
+B42	s	V2 Pieces
+C42	s	x
+D42	n	10
+C43	s	y
+D43	n	8
+B44	s	Mall V1 Amount
+B45	s	Mall V2 Pieces
+D45	n	18
+B46	s	Market
+B47	s	V1 Amount
+C47	s	x
+D47	n	2
+C48	s	y
+D48	n	1
+B49	s	V2 Pieces
+C49	s	x
+D49	n	15
+C50	s	y
+D50	n	5
+B51	s	Market V1 Amount
+B52	s	Market V2 Pieces
+D52	n	20
+B53	s	Food V1 Amount
+B54	s	Food V2 Pieces
+D54	n	42
+B55	s	Fun
+B56	s	Corner
+B57	s	V1 Amount
+C57	s	x
+D57	n	1
+C58	s	y
+D58	n	2
+B59	s	V2 Pieces
+C59	s	x
+D59	n	10
+C60	s	y
+D60	n	14
+B61	s	Corner V1 Amount
+B62	s	Corner V2 Pieces
+D62	n	24
+B63	s	Mall
+B64	s	V1 Amount
+C64	s	x
+D64	n	1
+C65	s	y
+D65	n	2
+B66	s	V2 Pieces
+C66	s	x
+D66	n	12
+C67	s	y
+D67	n	4
+B68	s	Mall V1 Amount
+B69	s	Mall V2 Pieces
+D69	n	16
+B70	s	Market
+B71	s	V1 Amount
+C71	s	y
+D71	n	1
+B72	s	V2 Pieces
+C72	s	y
+D72	n	6
+B73	s	Market V1 Amount
+B74	s	Market V2 Pieces
+D74	n	6
+B75	s	Yard
+B76	s	V1 Amount
+C76	s	y
+D76	n	1
+B77	s	V2 Pieces
+C77	s	y
+D77	n	1
+B78	s	Yard V1 Amount
+B79	s	Yard V2 Pieces
+D79	n	1
+B80	s	Fun V1 Amount
+B81	s	Fun V2 Pieces
+D81	n	47
+B82	s	Rent
+B83	s	Corner
+B84	s	V1 Amount
+C84	s	x
+D84	n	1
+B85	s	V2 Pieces
+C85	s	x
+D85	n	10
+B86	s	Corner V1 Amount
+B87	s	Corner V2 Pieces
+D87	n	10
+B88	s	Mall
+B89	s	V1 Amount
+C89	s	x
+D89	n	1
+C90	s	y
+D90	n	2
+B91	s	V2 Pieces
+C91	s	x
+D91	n	6
+C92	s	y
+D92	n	5
+B93	s	Mall V1 Amount
+B94	s	Mall V2 Pieces
+D94	n	11
+B95	s	Rent V1 Amount
+B96	s	Rent V2 Pieces
+D96	n	21
+B97	s	Travel
+B98	s	Corner
+B99	s	V1 Amount
+C99	s	x
+D99	n	1
+C100	s	y
+D100	n	2
+B101	s	V2 Pieces
+C101	s	x
+D101	n	14
+C102	s	y
+D102	n	2
+B103	s	Corner V1 Amount
+B104	s	Corner V2 Pieces
+D104	n	16
+B105	s	Mall
+B106	s	V1 Amount
+C106	s	x
+D106	n	2
+C107	s	y
+D107	n	1
+B108	s	V2 Pieces
+C108	s	x
+D108	n	2
+C109	s	y
+D109	n	8
+B110	s	Mall V1 Amount
+B111	s	Mall V2 Pieces
+D111	n	10
+B112	s	Market
+B113	s	V1 Amount
+C113	s	x
+D113	n	2
+C114	s	y
+D114	n	1
+B115	s	V2 Pieces
+C115	s	x
+D115	n	4
+C116	s	y
+D116	n	29
+B117	s	Market V1 Amount
+B118	s	Market V2 Pieces
+D118	n	33
+B119	s	Travel V1 Amount
+B120	s	Travel V2 Pieces
+D120	n	59
+B121	s	Zoo
+B122	s	Market
+B123	s	V1 Amount
+C123	s	y
+D123	n	1
+B124	s	V2 Pieces
+C124	s	y
+D124	n	2
+B125	s	Market V1 Amount
+B126	s	Market V2 Pieces
+D126	n	2
+B127	s	Zoo V1 Amount
+B128	s	Zoo V2 Pieces
+D128	n	2
+B129	s	Összes V1 Amount
+B130	s	Összes V2 Pieces
+D130	n	233

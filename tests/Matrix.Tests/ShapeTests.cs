@@ -89,7 +89,7 @@ public class ShapeTests
         var book = Again(c.Book);
         var drawn = ShapePicture.Of(book.Sheets[0], Drawing.Of(book.Sheets[0]));
         Assert.Equal(ShapeGeometry.Names.Count, drawn.Count);
-        Assert.Equal("refused.shapeKind", Assert.Throws<EditRefusedException>(() => c.Ed.AddShape(c.S, "gear6", Place("B2", "D6"))).Key);
+        Assert.Equal("refused.shapeKind", Assert.Throws<EditRefusedException>(() => c.Ed.AddShape(c.S, "gear7", Place("B2", "D6"))).Key);
     }
 
     [Fact]

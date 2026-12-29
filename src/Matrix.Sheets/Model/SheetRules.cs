@@ -30,7 +30,7 @@ public sealed class SheetRules
     private readonly Sheet _sheet;
     private readonly Dictionary<long, CellLook?> _looks = [];
     private readonly Dictionary<FormatRule, RangeFacts> _facts = [];
-    private (int Version, DateTime Day) _state;
+    private (int Version, int Times, DateTime Day) _state;
 
     internal SheetRules(Sheet sheet)
     {
@@ -54,7 +54,7 @@ public sealed class SheetRules
         {
             return null;
         }
-        var state = (_sheet.Book.Calculator.Version, _sheet.Book.Now().Date);
+        var state = (_sheet.Book.Calculator.Version, _sheet.Book.RuleTimes.Version, _sheet.Book.Now().Date);
         if (state != _state)
         {
             _state = state;
@@ -84,7 +84,7 @@ public sealed class SheetRules
         FormatRule? filled = null, inked = null;
         foreach (var rule in All)
         {
-            if (!rule.IsDrawn || !rule.Covers(row, col))
+            if (!rule.IsDrawn || !rule.Covers(row, col) || IsSlow(rule))
             {
                 continue;
             }
@@ -143,6 +143,15 @@ public sealed class SheetRules
 
     // ---- Whether a rule applies ----
 
+    /// <summary>Its formulas take too long, so it is not shown (<see cref="RuleTimes"/>).</summary>
+    public bool IsSlow(FormatRule rule) => _sheet.Book.RuleTimes is { HasSlow: true } times && times.IsSlow(rule.Kind switch
+    {
+        RuleKind.Scale => [.. rule.Scale!.Stops.Select(s => s.At.Text)],
+        RuleKind.Icons => [.. rule.Icons!.Limits.Select(l => l.Text)],
+        RuleKind.Bar => [rule.Bar!.Low.Text, rule.Bar.High.Text],
+        _ => rule.Formulas,
+    });
+
     private bool Applies(FormatRule rule, int row, int col, CellValue value)
     {
         switch (rule.Kind)
@@ -164,18 +173,21 @@ public sealed class SheetRules
             case RuleKind.Cell:
                 return Compare(rule, row, col, value);
             default:
-                return rule.Tree(0) is { } tree && Eval.ToBool(Run(tree, row, col)) is { IsBool: true, Bool: true };
+                return rule.Tree(0) is { } tree && Eval.ToBool(Run(rule.Formulas[0], tree, row, col)) is { IsBool: true, Bool: true };
         }
     }
 
     /// <summary>The first value of a formula; rules work everything out as array formulas do.</summary>
-    private CellValue Run(Node tree, int row, int col)
+    private CellValue Run(string formula, Node tree, int row, int col)
     {
         try
         {
-            var eval = new Eval(_sheet.Book, _sheet, row, col);
-            var v = eval.Run(tree, true);
-            return v.IsSingle ? v.Single : v.Lambda is not null ? ErrorCode.Value : eval.ToArray(v)[0, 0];
+            return _sheet.Book.RuleTimes.TryRun(formula, () =>
+            {
+                var eval = new Eval(_sheet.Book, _sheet, row, col);
+                var v = eval.Run(tree, true);
+                return v.IsSingle ? v.Single : v.Lambda is not null ? ErrorCode.Value : eval.ToArray(v)[0, 0];
+            }, out var found) ? found : ErrorCode.Num;
         }
         catch (Exception e) when (e is InsufficientExecutionStackException or FormulaLimitException)
         {
@@ -190,7 +202,7 @@ public sealed class SheetRules
             return false;
         }
         var eval = new Eval(_sheet.Book, _sheet, row, col);
-        var first = Run(tree, row, col);
+        var first = Run(rule.Formulas[0], tree, row, col);
         if (first.IsError)
         {
             return false;
@@ -205,7 +217,7 @@ public sealed class SheetRules
             case Comparison.Equal: return d == 0;
             case Comparison.NotEqual: return d != 0;
         }
-        if (rule.Tree(1) is not { } other || Run(other, row, col) is not { IsError: false } second)
+        if (rule.Tree(1) is not { } other || Run(rule.Formulas[1], other, row, col) is not { IsError: false } second)
         {
             return false;
         }
@@ -272,7 +284,7 @@ public sealed class SheetRules
     private double? ValueOf(FormatRule rule, Limit limit, RangeFacts f)
     {
         double? Own() => double.TryParse(limit.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n
-            : Parser.TryParse(limit.Text, FormulaSyntax.InFile, rule.Origin.Row, rule.Origin.Col, out var tree) && tree is not null && Run(tree, rule.Origin.Row, rule.Origin.Col) is { IsNumber: true } v ? v.Number : null;
+            : Parser.TryParse(limit.Text, FormulaSyntax.InFile, rule.Origin.Row, rule.Origin.Col, out var tree) && tree is not null && Run(limit.Text, tree, rule.Origin.Row, rule.Origin.Col) is { IsNumber: true } v ? v.Number : null;
         return limit.Kind switch
         {
             LimitKind.Lowest => f.Lowest,

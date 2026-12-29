@@ -101,6 +101,11 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
     {
         PickCommand = new RelayCommand(Pick);
         SwapCommand = new RelayCommand(Swap, () => Source is { } s && s.Points.Count <= ChartSource.MaxSeries);
+        FormsCommand = new RelayCommand(() =>
+        {
+            _allForms = !_allForms;
+            RaiseAll();
+        });
     }
 
     public ICommand PickCommand { get; }
@@ -112,7 +117,48 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
 
     // ---- The kind ----
 
-    public IReadOnlyList<FormChoice> Forms { get; } = [.. ChartForm.Offered.Select(f => new FormChoice(f))];
+    /// <summary>The kinds there are; those that cannot show a pivot table are not offered for one.</summary>
+    public IReadOnlyList<FormChoice> Forms => IsOfPivot ? _ofPivot : _forms;
+
+    private static readonly IReadOnlyList<ChartForm> PivotForms = [.. ChartForm.Offered.Where(Editor.CanShowPivot)];
+
+    private readonly IReadOnlyList<FormChoice> _forms = [.. ChartForm.Offered.Select(f => new FormChoice(f))], _ofPivot = [.. PivotForms.Select(f => new FormChoice(f))];
+
+    /// <summary>The chart shows a pivot table.</summary>
+    protected virtual bool IsOfPivot => false;
+
+    private bool _allForms;
+    private IReadOnlyList<FormChoice> _shownForms = [];
+
+    /// <summary>The everyday kinds, and the one there is; all of them when one has asked for more.</summary>
+    public IReadOnlyList<FormChoice> ShownForms
+    {
+        get
+        {
+            List<FormChoice> now = [.. Forms.Where(f => _allForms || IsOfPivot || f.Form.IsEveryday || f.Form == Current)];
+            // The same list as long as nothing changes, so that the keyboard stays where it is.
+            return _shownForms = now.SequenceEqual(_shownForms) ? _shownForms : now;
+        }
+    }
+
+    public bool HasMoreForms => !IsOfPivot;
+
+    public ICommand FormsCommand { get; }
+
+    public string FormsText => Loc.Get(_allForms ? "Chart_FormsLess" : "Chart_FormsMore");
+
+    /// <summary>How to read a kind of chart one does not meet every day; null for the others.</summary>
+    public string? Reading => Current is { Kind: ChartKind.Box or ChartKind.Stock or ChartKind.Surface or ChartKind.Contour or ChartKind.Treemap or ChartKind.Sunburst or ChartKind.Funnel } or { Kind: ChartKind.Bar, Lines: true } ? Loc.Get("ChartRead_" + Current.Key.Replace("SurfaceLines", "Surface", StringComparison.Ordinal).Replace("ContourLines", "Contour", StringComparison.Ordinal)) : null;
+
+    /// <summary>Which columns are taken for which prices of a stock.</summary>
+    public virtual string? Prices => Current?.Kind == ChartKind.Stock && Source is { Prices.Count: > 0 } s ? Loc.F("Chart_Prices", Told(s, s.Prices)) : null;
+
+    /// <summary>"opening price: B, highest price: C …", by the headings of the columns.</summary>
+    protected static string Told(ChartSource s, IEnumerable<(PriceRole Role, int Line)> prices) =>
+        string.Join(", ", prices.Select(p => $"{Loc.Get("ChartPrice_" + p.Role)}: {s.TitleOf(p.Line) ?? Loc.F(s.InRows ? "Chart_RowNamed" : "Chart_ColNamed", s.PlaceOf(p.Line))}"));
+
+    /// <summary>The text for a chart that needs more series than there are.</summary>
+    protected static string TooFew(ChartForm form) => Loc.Get(form.Kind == ChartKind.Stock ? "refused.chartStock" : form.IsSurface ? "refused.chartSurface" : form.Points == true ? "refused.chartOnePoint" : "refused.chartOneSeries");
 
     /// <summary>The form it has; null for one that is not among those offered.</summary>
     protected abstract ChartForm? Current { get; }
@@ -133,6 +179,18 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
 
     /// <summary>What the chosen kind is good for.</summary>
     public string Use => Form is { } f ? Loc.Get("ChartUse_" + f.Form.Key) : Loc.Get(Current is null ? "Chart_Mixed" : "Chart_Other");
+
+    /// <summary>A small picture of the user's own numbers; of made-up ones when there are not enough of them.</summary>
+    protected static ChartInfo SampleOf(ChartSource s, ChartForm form, int points = 8)
+    {
+        if (s.For(form).Lines.Count >= form.Least)
+        {
+            return new ChartInfo(Editor.SketchChart(s.Sheet, form, SmallFor(s, form, points), "", bare: true), s.Sheet);
+        }
+        return ExampleOf(form);
+    }
+
+    protected static ChartInfo ExampleOf(ChartForm form) => Editor.ExampleChart(form) is var (chart, sheet) ? new ChartInfo(chart, sheet) : null!;
 
     // ---- The cells ----
 
@@ -221,7 +279,15 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
     }
 
     /// <summary>Enough of the numbers for a small picture: how often something comes shows with many of them only.</summary>
-    protected static ChartSource SmallFor(ChartSource s, ChartForm form, int points = 8) => form.Kind == ChartKind.Histogram ? s.Small(1, 400) : s.Small(form.IsNewer ? 1 : 4, points);
+    protected static ChartSource SmallFor(ChartSource s, ChartForm form, int points = 8) => form.Kind switch
+    {
+        ChartKind.Histogram => s.Small(1, 400),
+        ChartKind.Box => s.Small(3, 400),
+        ChartKind.Treemap or ChartKind.Sunburst => s.For(form).Small(1, 40),
+        ChartKind.Stock => s.For(form).Small(5, points),
+        ChartKind.Surface or ChartKind.Contour => s.Small(8, 8),
+        _ => s.Small(form.IsNewer ? 1 : 4, points),
+    };
 
     /// <summary>The list of series as it is now. Where it has the same lines, the choices stay the same objects, so the keyboard stays where it is.</summary>
     protected void ReadLines()
@@ -250,7 +316,7 @@ public abstract class ChartDataPanel : PanelViewModel, IPicksCells
 
     public override void LanguageChanged()
     {
-        foreach (var f in Forms)
+        foreach (var f in _forms.Concat(_ofPivot))
         {
             f.Rename();
         }
@@ -270,7 +336,7 @@ public sealed class NewChartPanel : ChartDataPanel
     public NewChartPanel(WorkbookViewModel book)
         : base(book, "Chart_NewTitle")
     {
-        MakeCommand = new RelayCommand(Make, () => Source is not null);
+        MakeCommand = new RelayCommand(Make, () => HasSource && FormProblem is null);
         Read();
     }
 
@@ -282,9 +348,24 @@ public sealed class NewChartPanel : ChartDataPanel
 
     public string? Problem { get => _problem; private set => Set(ref _problem, value); }
 
-    public bool HasSource => Source is not null;
+    public bool HasSource => Source is not null || _table is not null;
 
-    public override string SourceText => Source is { } s ? AddressOf(s) : Problem ?? "";
+    /// <summary>Why the chosen kind cannot be made of these cells; null when it can.</summary>
+    public string? FormProblem => Source is { } s && s.For(_form).Lines.Count < _form.Least ? TooFew(_form) : null;
+
+    public override string SourceText => _table is { } t ? Loc.F("Chart_OfTable", A1.Range(t.Full)) : Source is { } s ? AddressOf(s) : Problem ?? "";
+
+    public string Step1Hint => Loc.Get(IsOfTable ? "Chart_Step1Table" : "Chart_Step1Hint");
+
+    /// <summary>The active cell is in this pivot table: the chart will show it, and follow it.</summary>
+    private Pivots.PivotTable? _table;
+
+    protected override bool IsOfPivot => _table is not null;
+
+    public bool IsOfTable => _table is not null;
+
+    /// <summary>The cells belong to a pivot table that cannot be worked out here: an ordinary chart is made of them.</summary>
+    public string? StillText { get; private set; }
 
     public override bool IsPicking => _picking;
 
@@ -323,6 +404,24 @@ public sealed class NewChartPanel : ChartDataPanel
         try
         {
             _for = (Book.Sheet, [.. Book.Place.Areas]);
+            (_table, StillText) = (null, null);
+            if (Book.CurrentPivot is { } table && Book.Place.Areas.All(a => a.IsSingle || table.Full.Contains(a)))
+            {
+                if (table.IsUnderstood && Editor.SizeOfChart(table) is ({ } series, { } points) && (series == 0 || points == 0))
+                {
+                    (_table, Source, Everything, Problem) = (null, null, null, Loc.Get("refused.chartPivotEmpty"));
+                    Show();
+                    return;
+                }
+                if (table.IsUnderstood)
+                {
+                    (_table, Source, Everything, Problem) = (table, null, null, null);
+                    _form = Editor.CanShowPivot(_form) ? _form : ChartForm.Offered[0];
+                    Show();
+                    return;
+                }
+                StillText = Loc.Get("Chart_TableStill");
+            }
             Source = Everything = Editor.ChartSourceFor(Book.Sheet, Book.Place.Areas);
             Problem = null;
         }
@@ -349,7 +448,7 @@ public sealed class NewChartPanel : ChartDataPanel
         ReadLines();
         foreach (var f in Forms)
         {
-            f.Sample = Source is { } s ? new ChartInfo(Editor.SketchChart(s.Sheet, f.Form, SmallFor(s, f.Form), "", bare: true), s.Sheet) : null;
+            f.Sample = _table is { } t ? new ChartInfo(Editor.SketchChart(t, f.Form, "", bare: true, most: 40), t.Sheet) : Source is { } s ? SampleOf(s, f.Form) : null;
         }
         RaiseAll();
     }
@@ -396,7 +495,7 @@ public sealed class NewChartPanel : ChartDataPanel
     // ---- 3. What it is called ----
 
     /// <summary>What it would be called by itself: the text above the list, or the name of the only series.</summary>
-    private string Suggested => Source is not { } s ? "" : s.Caption.Length > 0 ? s.Caption : s.Lines.Count == 1 || _form.IsOfOne ? s.TitleOf(s.Lines[0]) ?? "" : "";
+    private string Suggested => _table is { } t ? Editor.TitleOfChart(t) : Source is not { } s ? "" : s.Caption.Length > 0 ? s.Caption : s.Lines.Count == 1 || _form.IsOfOne ? s.TitleOf(s.Lines[0]) ?? "" : "";
 
     public string TitleText
     {
@@ -412,7 +511,14 @@ public sealed class NewChartPanel : ChartDataPanel
 
     private void Make()
     {
-        if (Source is not { } s || s.Sheet != Book.Sheet)
+        if (_table is { } table)
+        {
+            _picking = false;
+            // The name of the value is not typed in: it goes along when something else is worked out.
+            Book.AddPivotChart(table, _form, _title is null ? null : TitleText.Trim());
+            return;
+        }
+        if (Source is not { } s || s.Sheet != Book.Sheet || FormProblem is not null)
         {
             return;
         }
@@ -472,6 +578,8 @@ public sealed class AxisItem(string id, string heading, bool hasLimits, bool has
 /// </summary>
 public sealed partial class ChartPanel : ChartDataPanel
 {
+    public override bool IsEntered => true;
+
     private const int MostPaints = 60;
 
     private readonly Action _changed;
@@ -605,6 +713,7 @@ public sealed partial class ChartPanel : ChartDataPanel
             ReadPaints(info);
             ReadSeries(info);
         }
+        ReadTie();
         ReadLines();
         RaiseAll();
         Book.SheetView.Dispatcher.BeginInvoke(ReadSamples, DispatcherPriority.Background);
@@ -626,8 +735,13 @@ public sealed partial class ChartPanel : ChartDataPanel
         var isLarge = info.Data.Series.Sum(x => x.Values.Count) > 1500;
         foreach (var f in Forms)
         {
-            var chart = isLarge && Source is { } source ? Editor.SketchChart(o.Sheet, f.Form, SmallFor(source, f.Form, 40), "", bare: true) : Editor.SketchChart(o.Sheet, _info.Drawing, f.Form, bare: true);
-            f.Sample = chart is null ? null : new ChartInfo(chart, o.Sheet);
+            if (isLarge && Tie is not { IsUnderstood: true } && Source is { } source)
+            {
+                f.Sample = SampleOf(source, f.Form, 40);
+                continue;
+            }
+            var chart = isLarge && Tie is { IsUnderstood: true } table ? Editor.SketchChart(table, f.Form, "", bare: true, most: 40) : Editor.SketchChart(o.Sheet, _info.Drawing, f.Form, bare: true);
+            f.Sample = chart is null ? ExampleOf(f.Form) : new ChartInfo(chart, o.Sheet);
         }
     }
 
@@ -675,14 +789,30 @@ public sealed partial class ChartPanel : ChartDataPanel
             Read();
         }
         _tried = -1;
-        if (Current != form && Change((s, d) => Editor.SetChartForm(s, d, form)))
+        if (Current != form && ChangeAndTell((s, d) => Editor.SetChartForm(s, d, form)))
         {
             _tried = history.Position;
         }
         RaiseAll();
     }
 
-    protected override void Take(ChartSource source) => Change((s, d) => Editor.SetChartSource(s, d, source));
+    /// <summary>Does something that may cost the chart more than was asked for, and tells what is gone.</summary>
+    /// <param name="key">What it says.</param>
+    private bool ChangeAndTell(Action<Sheet, Files.Drawing> edit, string key = "Chart_Lost")
+    {
+        var was = Chart;
+        if (!Change(edit))
+        {
+            return false;
+        }
+        if (was is not null && Chart is { } now && !ReferenceEquals(was, now) && Editor.LostBetween(was, now) is { Count: > 0 } lost)
+        {
+            Book.Shell.ShowToast(Loc.F(key, string.Join(", ", lost.Select(l => Loc.Get("ChartLost_" + l)))));
+        }
+        return true;
+    }
+
+    protected override void Take(ChartSource source) => ChangeAndTell((s, d) => Editor.SetChartSource(s, d, source), "Chart_LostCells");
 
     // ---- Words ----
 
@@ -766,7 +896,7 @@ public sealed partial class ChartPanel : ChartDataPanel
     /// <summary>Numbers beside the marks; in round charts the parts of the whole.</summary>
     public bool Values
     {
-        get => Chart is { } c && c.Groups.Any(g => g.Series.Any(s => s.Labels is { } l && (l.Value || l.Percent || l.Category || l.Size)));
+        get => Chart is { } c && c.Groups.Any(g => g.Series.Any(s => s.Labels is { } l && (l.Value || l.Percent || l.Category && !g.IsTree || l.Size)));
         set
         {
             if (value != Values)
@@ -775,6 +905,9 @@ public sealed partial class ChartPanel : ChartDataPanel
             }
         }
     }
+
+    /// <summary>Beside prices and on a surface numbers would only be in the way; one points at them.</summary>
+    public bool CanValues => Chart is { } c && !c.Groups.Any(g => g.IsSurface || g.Kind == ChartKind.Stock);
 
     public string ValuesText => Loc.Get(Chart?.Groups[0].IsRound == true ? "Chart_Percents" : "Chart_Values");
 
@@ -819,6 +952,32 @@ public sealed partial class ChartPanel : ChartDataPanel
 
             Rgb? ColorOf(int point, ChartChange kind) => (falls.Series.Points.TryGetValue(point, out var own) ? own.Look.Fill : default).Or(falls.Series.Look.Fill).Or(chart.Automatic((int)kind)).Value;
         }
+        else if (data.Series is [{ Tree: { } tree } trunk, ..])
+        {
+            // The outermost groups; what is in them has the same colour.
+            Rgb? ColorOf(ChartBranch b) => (trunk.Series.Points.TryGetValue(b.Number, out var own) ? own.Look.Fill : default).Or(trunk.Series.Look.Fill).Or(chart.Automatic(tree.Top.Parts.ToList().IndexOf(b))).Value;
+            Paints = [.. tree.Top.Parts.Where(b => b.Sum > 0).Take(MostPaints).Select(b => new PaintChoice(trunk.Series.Index, b.Number, b.Name.Length > 0 ? b.Name : Loc.F("Chart_Point", b.Number + 1), BrushOf(ColorOf(b))))];
+        }
+        else if (chart.Groups[0].IsSurface && data.Series.Count > 1)
+        {
+            Paints = [.. ChartLayout.BandsOf(chart, data).Select(b => new PaintChoice(data.Series[0].Series.Index, b.Number, b.Text, BrushOf(b.Color)))];
+        }
+        else if (chart.Groups.FirstOrDefault(g => g.Kind == ChartKind.Stock) is { } prices)
+        {
+            var one = prices.Series[0].Index;
+            var paints = new List<PaintChoice>();
+            if (prices.UpDown is { } bars)
+            {
+                paints.Add(new PaintChoice(one, -1, Loc.Get("ChartPaint_Up"), BrushOf(bars.Up.Fill.Value ?? Rgb.White)));
+                paints.Add(new PaintChoice(one, -2, Loc.Get("ChartPaint_Down"), BrushOf(bars.Down.Fill.Value ?? new Rgb(0x404040))));
+            }
+            if (prices.HighLow is { } line)
+            {
+                paints.Add(new PaintChoice(one, -3, Loc.Get("ChartPaint_Lines"), BrushOf(line.Color.Value)));
+            }
+            paints.AddRange(data.Series.Where(s => s.Group != prices).Select(s => new PaintChoice(s.Series.Index, null, s.Name, BrushOf(chart.ColorOf(s.Group, s.Series)))));
+            Paints = paints;
+        }
         else if (data.Series is [var first, ..] && chart.Varies(first.Group))
         {
             Paints = [.. Enumerable.Range(0, Math.Min(MostPaints, first.Values.Count)).Where(i => first.Values[i] is not null)
@@ -862,12 +1021,11 @@ public sealed partial class ChartPanel : ChartDataPanel
     private void ReadAxes(ChartInfo info)
     {
         var chart = info.Chart;
-        // Around a radar chart there are names, and no words along an axis.
-        var web = chart.Groups[0].Kind == ChartKind.Radar;
+        // Around a radar chart there are names, and no words along an axis; along a surface neither.
+        var web = chart.Groups[0].Kind == ChartKind.Radar || chart.Groups[0].IsSurface;
         var seen = chart.Axes.Where(a => !a.IsHidden && chart.Groups.Any(g => g.AxisIds.Contains(a.Id)) && !(web && a.Kind != AxisKind.Value)).ToList();
-        var flat = chart.Groups[0].Kind == ChartKind.Bar;
-        var scatter = chart.Groups[0].Kind is ChartKind.Scatter or ChartKind.Bubble;
-        bool Across(ChartAxis a) => scatter ? chart.Groups.Any(g => g.AxisIds.Count > 0 && g.AxisIds[0] == a.Id) : a.Kind == AxisKind.Value == flat;
+        // Among lying bars a line has axes of its own, which stand the other way round.
+        bool Across(ChartAxis a) => chart.Groups.First(g => g.AxisIds.Contains(a.Id)) is var g && chart.AxesOf(g) is var (along, value) && (along.Kind == AxisKind.Value ? along.Id == a.Id : a.Kind == AxisKind.Value == (g.Kind == ChartKind.Bar));
         var (across, upright) = (0, 0);
         var items = seen.Select(a => (Axis: a, Heading: Loc.Get(Across(a) ? across++ == 0 ? "Chart_AxisAcross" : "Chart_AxisAcross2" : upright++ == 0 ? "Chart_AxisUp" : "Chart_AxisUp2"))).ToList();
         if (!Axes.Select(a => (a.Id, a.Heading, a.HasLimits)).SequenceEqual(items.Select(i => (i.Axis.Id, i.Heading, i.Axis.Kind == AxisKind.Value))))

@@ -169,17 +169,22 @@ public class ExampleFillTests
         }
     }
 
-    [Fact]
+    /// <summary>Measured by itself: other tests at the same time would be measured, too.</summary>
     [Trait("Category", "Speed")]
-    public void ManyRowsAreFilledQuickly()
+    [Collection(nameof(SpeedTests))]
+    public class Speed
     {
-        var c = new Calc("hu-HU");
-        string[] names = ["Kovács", "Nagy", "Tóth", "Kis", "Szabó"], given = ["János", "Éva", "Anna Mária", "Pál"];
-        c.Ed.SetValues(c.S, new Area(0, 0, 100_000, 2), (r, i) => r == 0 ? (CellValue)("Fejléc" + i) : i == 0 ? $"{names[r % 5]} {given[r % 4]}" : i == 1 ? (CellValue)(1950.0 + r % 60) : r == 1 ? "Nagy É. (1951)" : r == 2 ? "Tóth A. (1952)" : CellValue.Empty, null);
-        var clock = Stopwatch.StartNew();
-        var plan = c.Ed.FillByExample(c.S, new CellPos(1, 2));
-        Assert.Equal((99_998, 0), (plan.Rows.Count, plan.Missing));
-        Assert.Equal("Kis P. (1953)", c["C4"] + (c["C4"] == "Kis P. (1953)" ? "" : " " + string.Join(" + ", plan.Pieces)));
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());
+        [Fact]
+        public void ManyRowsAreFilledQuickly()
+        {
+            var c = new Calc("hu-HU");
+            string[] names = ["Kovács", "Nagy", "Tóth", "Kis", "Szabó"], given = ["János", "Éva", "Anna Mária", "Pál"];
+            c.Ed.SetValues(c.S, new Area(0, 0, 100_000, 2), (r, i) => r == 0 ? (CellValue)("Fejléc" + i) : i == 0 ? $"{names[r % 5]} {given[r % 4]}" : i == 1 ? (CellValue)(1950.0 + r % 60) : r == 1 ? "Nagy É. (1951)" : r == 2 ? "Tóth A. (1952)" : CellValue.Empty, null);
+            var clock = Stopwatch.StartNew();
+            var plan = c.Ed.FillByExample(c.S, new CellPos(1, 2));
+            Assert.Equal((99_998, 0), (plan.Rows.Count, plan.Missing));
+            Assert.Equal("Kis P. (1953)", c["C4"] + (c["C4"] == "Kis P. (1953)" ? "" : " " + string.Join(" + ", plan.Pieces)));
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), clock.Elapsed.ToString());
+        }
     }
 }

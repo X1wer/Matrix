@@ -200,8 +200,9 @@ public class BinaryWorkbookTests
             Row(0), Number(0, 1), Calc(1, sum, 6), Calc(2, Points(0), 2.0, Raw(2)), Of(427, Area(0, 2, 2, 2), Formula(Raw(B(0x4C), Place(0, -2), Int(2), B(5)))), Calc(4, Str("a\nb"), "a\nb"), Calc(5, Raw(Int(1), Int(0), B(6)), B(7)), Calc(6, Raw(Int(1), Int(2), B(9)), true), Calc(7, Raw(Int(0), B(0x41), S(74)), 46_000.5, flags: 2),
             Row(1), Number(0, 2), Calc(2, Points(0), 4.0, Raw(2)), Calc(4, Points(1), 1.0, Raw(4)), Of(426, Area(1, 4, 2, 4), B(0), Formula(Raw(Range(0, 0, 1, 0), Call(83, 1)))),
             Row(2), Number(0, 3), Calc(2, Points(0), 6.0, Raw(2)), Calc(4, Points(1), 2.0, Raw(4)), Calc(6, Raw(B(0x7F)), 77.0),
-            // A table of values stands before the first of its cells.
-            Row(4), Of(428, Area(4, 1, 5, 1), 0, 0, 0, 0, B(0)), Number(1, 5), Row(5), Number(1, 6));
+            // A table of values stands before the first of its cells: what the formula above it (A1+4) gives with the numbers to its left.
+            Row(3), Calc(1, Raw(B(0x44), Place(0, 0), Int(4), B(3)), 5.0),
+            Row(4), Number(0, 1), Of(428, Area(4, 1, 5, 1), 0, 0, 0, 0, B(0)), Number(1, 5), Row(5), Number(0, 2), Number(1, 6));
         // This program works NOW() out itself.
         sample.Pages[0].Cells.RemoveAll(r => r.Kind == 9 && BitConverter.ToInt32(r.Data) == 7);
         foreach (var book in (Workbook[])[Open(sample), Again(Open(sample))])

@@ -17,7 +17,7 @@ public sealed partial class Editor(Workbook book)
 {
     public Workbook Book { get; } = book;
 
-    public FormulaSyntax Syntax => FormulaSyntax.For(Book.Culture.TwoLetterISOLanguageName);
+    public FormulaSyntax Syntax => Book.Syntax;
 
     private bool Hungarian => Book.Culture.TwoLetterISOLanguageName == "hu";
 
@@ -71,12 +71,12 @@ public sealed partial class Editor(Workbook book)
         {
             if (f.ArrayArea is { } a && !area.Contains(a))
             {
-                throw new EditRefusedException("refused.array", A1.Range(a));
+                throw new EditRefusedException(f.Kind == FormulaKind.DataTable ? "refused.dataTable" : "refused.array", A1.Range(a));
             }
         }
         foreach (var (row, col, cell) in sheet.Cells.In(area))
         {
-            if (cell.Formula is { Kind: FormulaKind.DataTable })
+            if (cell.Formula is { Kind: FormulaKind.DataTable, Tree: null })
             {
                 throw new EditRefusedException("refused.dataTable", A1.Cell(row, col));
             }
@@ -88,12 +88,14 @@ public sealed partial class Editor(Workbook book)
         }
     }
 
-    /// <summary>The array formulas (of the old kind, with a fixed area) that touch an area.</summary>
+    /// <summary>The array formulas (of the old kind, with a fixed area) and the "what if" tables that touch an area.</summary>
     private static IEnumerable<Formula> ArraysIn(Sheet sheet, Area area)
     {
-        var owners = sheet.Cells.In(area).Select(c => c.Cell.Formula).OfType<Formula>().Where(f => f.Kind == FormulaKind.Array);
-        return sheet.Spills.Count == 0 ? owners : owners.Concat(sheet.Spills.Where(s => s.Value.Kind == FormulaKind.Array && area.Contains((int)(s.Key >> 14), (int)(s.Key & 16383))).Select(s => s.Value)).Distinct();
+        var owners = sheet.Cells.In(area).Select(c => c.Cell.Formula).OfType<Formula>().Where(HasPlace);
+        return sheet.Spills.Count == 0 ? owners : owners.Concat(sheet.Spills.Where(s => HasPlace(s.Value) && area.Contains((int)(s.Key >> 14), (int)(s.Key & 16383))).Select(s => s.Value)).Distinct();
     }
+
+    private static bool HasPlace(Formula f) => f.Kind == FormulaKind.Array || f is { Kind: FormulaKind.DataTable, Tree: not null };
 
     // ---- Typing ----
 
@@ -142,6 +144,9 @@ public sealed partial class Editor(Workbook book)
     /// </summary>
     internal bool IsFenced { get; set; }
 
+    /// <summary>A macro of another workbook works with this one, and the user has only let it read.</summary>
+    internal bool IsOnlyRead { get; set; }
+
     private void CheckFence(Node? tree, Sheet sheet)
     {
         if (IsFenced && tree is not null && MacroFence.Find(tree, Book, sheet, _ => false) is { } barrier)
@@ -167,15 +172,20 @@ public sealed partial class Editor(Workbook book)
         if (text == EditText(sheet, row, col))
         {
             note?.Keep();
+            Tell(sheet, [Area.Of(row, col)]);
             return;
         }
         var array = ArraysIn(sheet, Area.Of(row, col)).FirstOrDefault();
-        if (array is { ArrayArea: { } a } && IsFormula(text))
+        if (array is { Kind: FormulaKind.Array, ArrayArea: { } a } && IsFormula(text))
         {
             // Typed over any cell of an array formula: the whole array gets the new formula.
             CheckCells(sheet, a);
             var formula = Named(sheet, Typed.Read(Book, sheet, text, Syntax, a.Row1, a.Col1), Book.TableAt(sheet, a.Row1, a.Col1));
-            Do("undo.type", sheet, a, () => Book.Put(sheet, a.Row1, a.Col1, new Cell(CellValue.Empty, new Formula(formula.Tree, null, FormulaKind.Array, a), sheet.StyleAt(a.Row1, a.Col1))));
+            Do("undo.type", sheet, a, () =>
+            {
+                Tell(sheet, [a]);
+                Book.Put(sheet, a.Row1, a.Col1, new Cell(CellValue.Empty, new Formula(formula.Tree, null, FormulaKind.Array, a), sheet.StyleAt(a.Row1, a.Col1)));
+            });
             return;
         }
         CheckCells(sheet, Area.Of(row, col));
@@ -192,6 +202,7 @@ public sealed partial class Editor(Workbook book)
         var filled = false;
         DoChecked("undo.type", sheet, Area.Of(row, col), [new CellPos(row, col)], accept, () =>
         {
+            Tell(sheet, [Area.Of(row, col)]);
             if (grows is { Down: true, Table: var longer })
             {
                 AddRows(longer, 1);
@@ -200,14 +211,16 @@ public sealed partial class Editor(Workbook book)
             {
                 AddColumns(wider, 1);
             }
-            if (cell.Formula is { Kind: FormulaKind.Normal } && FillsColumn(sheet, row, col) is var (table, column))
+            if (cell.Formula is { Kind: FormulaKind.Normal } && MayFillColumn(sheet) && FillsColumn(sheet, row, col) is var (table, column))
             {
+                _hasFilledColumn = _isOnEach;
                 Book.Put(sheet, row, col, cell);
                 FillColumn(table, column, cell);
                 filled = table.DataArea.Rows > 1;
                 return;
             }
             Book.Put(sheet, row, col, WithLettersOf(sheet.Cells.Get(row, col), cell));
+            HearAgain(sheet, [Area.Of(row, col)]);
             Refit(sheet, row, cell);
         }, grows is not null);
         if (filled)
@@ -223,6 +236,7 @@ public sealed partial class Editor(Workbook book)
         foreach (var a in areas)
         {
             CheckCells(sheet, a);
+            CheckMerges(sheet, a);
         }
         if (areas.Sum(a => a.Count) > 2_000_000)
         {
@@ -234,6 +248,7 @@ public sealed partial class Editor(Workbook book)
         var looked = from a in shown from c in sheet.Checks.All from x in c.Areas let part = x.Intersect(a) where part is not null from i in Enumerable.Range(0, (int)Math.Min(part.Value.Count, 1000)) select new CellPos(part.Value.Row1 + i / part.Value.Cols, part.Value.Col1 + i % part.Value.Cols);
         DoChecked("undo.type", sheet, areas[0], looked, accept, () =>
         {
+            Tell(sheet, areas);
             foreach (var a in areas)
             {
                 if (first is { Formula: null, IsBlank: false } && !Closing.Contains(text.Trim().TrimEnd(':', '.')))
@@ -243,14 +258,21 @@ public sealed partial class Editor(Workbook book)
             }
             foreach (var a in shown)
             {
+                var isMerged = sheet.Merges.Any(m => m.Overlaps(a));
                 for (var r = a.Row1; r <= a.Row2; r++)
                 {
                     for (var c = a.Col1; c <= a.Col2; c++)
                     {
-                        Book.Put(sheet, r, c, first.Formula is { } f ? new Cell(CellValue.Empty, f.With(f.Tree, null, false), first.Style) : new Cell(first.Constant, null, first.Style));
+                        if (isMerged && sheet.MergeAt(r, c) is { } m && m.TopLeft != new CellPos(r, c))
+                        {
+                            // Nobody would see it, but sums would count it.
+                            continue;
+                        }
+                        Book.Put(sheet, r, c, first.Formula is { } f ? new Cell(CellValue.Empty, f.Copy(f.Tree!, null), first.Style) : new Cell(first.Constant, null, first.Style));
                     }
                 }
             }
+            HearAgain(sheet, [.. shown]);
         });
     }
 
@@ -428,6 +450,7 @@ public sealed partial class Editor(Workbook book)
         }
         Do(contents ? "undo.clear" : "undo.clearFormats", sheet, areas[0], () =>
         {
+            Tell(sheet, areas);
             var locks = formats ? LocksOf(sheet, areas) : null;
             foreach (var p in pivots)
             {
@@ -491,6 +514,11 @@ public sealed partial class Editor(Workbook book)
 
     public void SetStyle(Sheet sheet, IReadOnlyList<Area> areas, StyleChange change)
     {
+        if (change.Format is { } format && !FormatRules.IsTaken(format) && !Book.Styles.Knows(format))
+        {
+            // With such a format in it the saved file would be damaged for Excel.
+            change = change with { Format = FormatRules.Mended(format) ?? throw new EditRefusedException("refused.format") };
+        }
         using var note = Note(sheet, areas, () => new FormatStep(change));
         foreach (var a in areas)
         {
@@ -505,6 +533,7 @@ public sealed partial class Editor(Workbook book)
         {
             throw new EditRefusedException("refused.tooMany");
         }
+        _places = areas;
         Do("undo.format", sheet, areas[0], () =>
         {
             // Whole columns are coloured as a whole: what is put in later is to look like the rest.
@@ -808,13 +837,20 @@ public sealed partial class Editor(Workbook book)
         ChangeView(sheet, "undo.freeze", view =>
         {
             var n = view.Name.Namespace;
-            view.Elements(n + "pane").Remove();
-            view.Elements(n + "selection").Where(s => s.Attribute("pane") is not null).Remove();
+            var top = sheet.ScrolledTo;
             if (rows == 0 && cols == 0)
             {
+                SheetWindow.Join(view);
                 return;
             }
-            var top = sheet.FrozenRows > 0 || sheet.FrozenCols > 0 ? sheet.ViewTopLeft : A1.TryCell((string?)view.Attribute("topLeftCell") ?? "A1", out var tr, out var tc) ? new CellPos(tr, tc) : default;
+            view.Elements(n + "pane").Remove();
+            // The first rows and columns of the sheet are meant, wherever it is scrolled to: Excel would freeze those that are seen first.
+            view.SetAttributeValue("topLeftCell", null);
+            if (SheetWindow.KindOf(view) == ViewKind.Pages)
+            {
+                // There are no rows that stay in sight among sheets of paper.
+                SheetWindow.SetKind(view, ViewKind.Normal);
+            }
             var active = rows > 0 && cols > 0 ? "bottomRight" : rows > 0 ? "bottomLeft" : "topRight";
             var pane = new XElement(n + "pane");
             if (cols > 0)
@@ -825,7 +861,7 @@ public sealed partial class Editor(Workbook book)
             {
                 pane.SetAttributeValue("ySplit", rows);
             }
-            pane.SetAttributeValue("topLeftCell", A1.Cell(top.Row + rows, top.Col + cols));
+            pane.SetAttributeValue("topLeftCell", A1.Cell(Math.Max(top.Row, rows), Math.Max(top.Col, cols)));
             pane.SetAttributeValue("activePane", active);
             pane.SetAttributeValue("state", "frozen");
             view.Elements(n + "selection").Remove();
@@ -833,6 +869,63 @@ public sealed partial class Editor(Workbook book)
             var panes = rows > 0 && cols > 0 ? new[] { "topRight", "bottomLeft", "bottomRight" } : [active];
             pane.AddAfterSelf(panes.Select(p => new XElement(n + "selection", new XAttribute("pane", p))));
         });
+    }
+
+    /// <summary>Cuts the window of a sheet into two or four parts that scroll on their own, or makes it whole again. Rows and columns that stay in sight are let go for that.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="cut">Where; null for a whole one.</param>
+    public void CutWindow(Sheet sheet, WindowCut? cut)
+    {
+        CheckWorksheet(sheet);
+        cut = cut is { Down: > 0 } or { Across: > 0 } ? new WindowCut(Math.Clamp(cut.Down, 0, WindowCut.Most), Math.Clamp(cut.Across, 0, WindowCut.Most)) : null;
+        using var note = Note(sheet, [], () => new CutWindowStep(cut?.Down ?? 0, cut?.Across ?? 0));
+        if (WindowCut.IsSame(cut, sheet.Cut))
+        {
+            note?.Keep();
+            return;
+        }
+        ChangeView(sheet, cut is null ? "undo.uncutWindow" : "undo.cutWindow", view => SheetWindow.SetCut(sheet, view, cut, sheet.Zoom));
+    }
+
+    /// <summary>Shows a sheet in the usual way, with the breaks between its pages, or as sheets of paper.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <param name="kind">How.</param>
+    /// <param name="rows">Rows that stay at the top again, when it goes back to the usual way.</param>
+    /// <param name="cols">Columns that stay at the left again.</param>
+    public void LookAt(Sheet sheet, ViewKind kind, int rows = 0, int cols = 0)
+    {
+        CheckWorksheet(sheet);
+        using var note = Note(sheet, [], () => new LookAtStep(kind) { Rows = rows > 0 ? rows : null, Cols = cols > 0 ? cols : null });
+        if (sheet.ViewAs == kind)
+        {
+            note?.Keep();
+            return;
+        }
+        Do("undo.view", sheet, Area.Of(0, 0), () =>
+        {
+            var cut = sheet.Cut;
+            ChangeView(sheet, "undo.view", view =>
+            {
+                SheetWindow.SetKind(view, kind);
+                if (cut is not null)
+                {
+                    // It is kept in the pixels of the screen: with the zoom of the other view the same rows need another place.
+                    SheetWindow.SetCut(sheet, view, cut, SheetWindow.ZoomOf(view, kind)!.Value);
+                }
+            });
+            if (kind != ViewKind.Pages && (rows > 0 || cols > 0) && sheet.Cut is null && sheet is { FrozenRows: 0, FrozenCols: 0 })
+            {
+                Freeze(sheet, rows, cols);
+            }
+        });
+    }
+
+    private static void CheckWorksheet(Sheet sheet)
+    {
+        if (!sheet.IsWorksheet)
+        {
+            throw new EditRefusedException("refused.notWorksheet");
+        }
     }
 
     public void ShowGridLines(Sheet sheet, bool on)

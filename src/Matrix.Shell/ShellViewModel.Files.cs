@@ -311,7 +311,7 @@ public sealed partial class ShellViewModel
 
     public async Task<bool> SaveAsync()
     {
-        if (IsBusy || Document is not { } d || !Finished(d))
+        if (IsBusy || Document is not { } d || !await SettledAsync(d))
         {
             return false;
         }
@@ -376,7 +376,7 @@ public sealed partial class ShellViewModel
 
     public async Task<bool> SaveAsAsync(string? extension = null, bool asCopy = false)
     {
-        if (IsBusy || Document is not { } d || !Finished(d))
+        if (IsBusy || Document is not { } d || !await SettledAsync(d))
         {
             return false;
         }
@@ -425,6 +425,12 @@ public sealed partial class ShellViewModel
 
     private async Task<bool> WriteAsync(IDocument d, string path)
     {
+        if (d.History.IsRunning || IsCovered)
+        {
+            // A macro of another window has got hold of it while the file was being chosen: what it has done so far is nothing to keep.
+            await TellAsync(Loc.Get("Save_Failed"), Loc.F("Save_InUseByMacro", Path.GetFileName(path)));
+            return false;
+        }
         string? problem;
         try
         {
@@ -506,7 +512,7 @@ public sealed partial class ShellViewModel
         {
             return true;
         }
-        if (!Finished(d))
+        if (!await SettledAsync(d))
         {
             return false;
         }

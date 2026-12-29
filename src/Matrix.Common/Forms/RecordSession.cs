@@ -97,6 +97,79 @@ public sealed class RecordSession
         ReadValues();
     }
 
+    /// <summary>What stands in the record that is shown, to know it again; null for a new one.</summary>
+    public (IReadOnlyList<string> Values, int Count)? Mark() => IsNew ? null : (ValuesOf(Record), Source.Count);
+
+    private string[] ValuesOf(int record) => [.. Enumerable.Range(0, Source.Fields.Count).Select(i => Source.Read(record, i).Typed)];
+
+    /// <summary>
+    /// Somebody else has changed the records: one may be gone, or all in another order. Shows the same one again wherever it is by now, with what stands in it now.
+    /// </summary>
+    /// <param name="mark">What stood in it before.</param>
+    /// <returns>False when it is not there any more, and another one is shown.</returns>
+    public bool Follow((IReadOnlyList<string> Values, int Count)? mark)
+    {
+        const int MostLookedAt = 20_000;
+        if (mark is not var (values, count))
+        {
+            Refresh(force: true);
+            return true;
+        }
+        // A running number or balance is another one as soon as a record further up is gone: what is worked out says nothing about whose it is, unless there is nothing else.
+        var own = Enumerable.Range(0, values.Count).Select(i => i < Source.Fields.Count && Source.Read(Source.Count, i).Lock != FieldLock.Calculated && (Record >= Source.Count || Source.Read(Record, i).Lock != FieldLock.Calculated)).ToArray();
+        if (values.Where((v, i) => own[i] && v.Length > 0).Any())
+        {
+            values = [.. values.Select((v, i) => own[i] ? v : "")];
+        }
+        var all = values.Count(m => m.Length > 0);
+        // The first thing that stands in it is what it is called by: a number, a name.
+        var name = values.ToList().FindIndex(v => v.Length > 0);
+        (bool Name, int Same) Like(int record) => ValuesOf(record) is var now && now.Length == values.Count ? (name >= 0 && now[name] == values[name], now.Zip(values).Count(v => v.First == v.Second && v.First.Length > 0)) : default;
+        var (best, like) = (Record, Record < Source.Count ? Like(Record) : default);
+        // One field that was filled in by whoever has changed them does not make it another record; but where there are fewer than before, it may be the very one that is gone.
+        var isFewer = Source.Count < count;
+        bool IsSame((bool Name, int Same) x) => x.Same == all || !isFewer && x.Name && x.Same >= all - 1;
+        for (var i = 1; !IsSame(like) && i <= MostLookedAt && (Record - i >= 0 || Record + i < Source.Count); i++)
+        {
+            foreach (var r in (int[])[Record - i, Record + i])
+            {
+                if (r >= 0 && r < Source.Count && Like(r) is var other && other.CompareTo(like) > 0)
+                {
+                    (best, like) = (r, other);
+                }
+            }
+        }
+        var isFound = all == 0 || IsSame(like) || !isFewer && (like.Name && IsOnly(name, values[name]) || best == Record && like.Same >= all - 1);
+        var typed = Entries.Where(e => e.IsTouched).Select(e => (e.Index, e.Text, e.Problem)).ToList();
+        if (isFound && best != Record)
+        {
+            Go(best);
+            // What is typed and was not taken belongs to the record, wherever that is.
+            foreach (var (index, text, problem) in typed)
+            {
+                if (Entries.FirstOrDefault(e => e.Index == index) is { } entry)
+                {
+                    entry.Text = text;
+                    entry.Problem = entry.IsTouched ? problem : null;
+                }
+            }
+            Changed?.Invoke();
+            return true;
+        }
+        if (!isFound)
+        {
+            // It must not get into somebody else's.
+            foreach (var e in Entries)
+            {
+                e.Forget();
+            }
+        }
+        Refresh(force: true);
+        return isFound;
+
+        bool IsOnly(int field, string value) => Enumerable.Range(0, Math.Min(Source.Count, MostLookedAt)).Count(r => Source.Read(r, field).Typed == value) == 1;
+    }
+
     private void ReadValues()
     {
         foreach (var e in Entries)

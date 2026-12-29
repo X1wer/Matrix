@@ -174,7 +174,13 @@ public class ChartTests
         Assert.Equal((ChartKind.Bubble, 100.0, false), (G("Buborék").Kind, G("Buborék").BubbleScale, G("Buborék").HasLines));
         Assert.Equal((ChartKind.Radar, false, true, true), (G("Sugár").Kind, G("Sugár").IsFilled, G("Sugár").HasMarks, G("Kitöltött sugár").IsFilled));
         Assert.Equal([TrendKind.Polynomial, TrendKind.Average], G("Trendvonalak").Series.SelectMany(s => s.Trends).Select(t => t.Kind));
-        Assert.Null(charts["Felület"]);
+        Assert.Null(charts["Kör a körből"]);
+        Assert.Equal((ChartKind.Contour, false), (G("Felület").Kind, G("Felület").IsWire));
+        Assert.True(G("Árfolyam") is { Kind: ChartKind.Stock, HighLow: not null, UpDown.Gap: 150 });
+        Assert.Equal([ErrorKind.Percent, ErrorKind.Standard], G("Hibasávok").Series.SelectMany(s => s.Errors).Select(e => e.Kind));
+        Assert.Equal(new ChartTable(true, true, true, true), charts["Adattábla"]!.Table);
+        Assert.Equal([ChartKind.Bar, ChartKind.Line], charts["Sáv vonallal"]!.Groups.Select(g => g.Kind));
+        Assert.All(charts.Values.OfType<Chart>(), c => Assert.Empty(c.Kept));
         // The theme's first accent, and the text colour made lighter as the grid lines have it.
         Assert.Equal(book.Styles.Colors.Theme(4), G("Oszlop").Series[0].Look.Fill.Value);
         Assert.Equal(new Rgb(0xD9D9D9), charts["Oszlop"]!.Axes[1].Grid!.Color.Value);
@@ -190,7 +196,7 @@ public class ChartTests
         static IReadOnlyList<string> Notices(string plot) => One(Numbers, Space(plot)).Book.Notices;
         Assert.Empty(Notices(Bars(Series(0, 'B')) + Axes()));
         Assert.Empty(Notices(Bars(Series(0, 'B', Trend("linear"))) + Axes()));
-        Assert.Equal(["chartParts"], Notices(Bars(Series(0, 'B', "<c:errBars><c:errBarType val=\"both\"/><c:errValType val=\"fixedVal\"/><c:noEndCap val=\"0\"/><c:val val=\"5\"/></c:errBars>")) + Axes()));
+        Assert.Empty(Notices(Bars(Series(0, 'B', "<c:errBars><c:errBarType val=\"both\"/><c:errValType val=\"fixedVal\"/><c:noEndCap val=\"0\"/><c:val val=\"5\"/></c:errBars>")) + Axes()));
         // On top of each other there is no place for such a line.
         Assert.Equal(["chartParts"], Notices(Bars(Series(0, 'B', Trend("linear")), grouping: "stacked") + Axes()));
         Assert.Equal(["charts3d"], Notices(Bars(Series(0, 'B')).Replace("barChart", "bar3DChart") + Axes()));
@@ -211,6 +217,8 @@ public class ChartTests
         Assert.Equal(Rgb.White, Of("<a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill>"));
         Assert.Equal(new Rgb(0xFF0000), Of("<a:solidFill><a:prstClr val=\"red\"/></a:solidFill>"));
         Assert.Equal(new Rgb(0x00FF00), Of("<a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\"FF0000\"/></a:gs><a:gs pos=\"50000\"><a:srgbClr val=\"00FF00\"/></a:gs><a:gs pos=\"100000\"><a:srgbClr val=\"0000FF\"/></a:gs></a:gsLst></a:gradFill>"));
+        // From blue to white: a white column could not be seen on a white ground.
+        Assert.Equal(new Rgb(0x1F77B4), Of("<a:gradFill><a:gsLst><a:gs pos=\"0\"><a:srgbClr val=\"1F77B4\"/></a:gs><a:gs pos=\"100000\"><a:srgbClr val=\"FFFFFF\"/></a:gs></a:gsLst></a:gradFill>"));
         Assert.True(colors.LookOf(XElement.Parse($"<spPr xmlns:a=\"{a}\"><a:noFill/><a:ln w=\"25400\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill><a:prstDash val=\"dash\"/></a:ln></spPr>")) is { Fill.IsNone: true, Line: { Width: 2, Dash: "dash" } });
         // The first six series have the accents of the theme, the later ones other shades of them.
         Assert.Equal(Enumerable.Range(4, 6).Select(i => new Palette().Theme(i)), Enumerable.Range(0, 6).Select(colors.Automatic));

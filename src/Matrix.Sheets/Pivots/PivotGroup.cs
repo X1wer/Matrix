@@ -126,6 +126,9 @@ internal sealed class PivotGroup
         throw new EditRefusedException("pivot.cannot.groups");
     }
 
+    /// <summary>What a group is called on the sheet, where the name the file has for it says little; null when it says enough. Excel finds items again by the names it gives itself, so the file has to have these.</summary>
+    internal string? NameFor(int item) => Unit == PivotUnit.Quarters && item is >= 1 and <= 4 && Items[item].Value is { IsText: true } v && v.Text == $"N.év{item}" ? $"{item}. negyedév" : null;
+
     /// <summary>Tenths and hundredths have to come out as the user sees them.</summary>
     private static decimal Exact(double v) => Math.Abs(v) < 1e15 ? (decimal)v : throw new EditRefusedException("pivot.cannot.groups");
 
@@ -169,7 +172,7 @@ internal sealed class PivotGroup
         {
             // Those the file has are kept, whatever language they are in.
             PivotUnit.Months => Known(Enumerable.Range(1, 12).Select(m => culture.DateTimeFormat.GetMonthName(m))),
-            PivotUnit.Quarters => Known(Enumerable.Range(1, 4).Select(q => culture.TwoLetterISOLanguageName == "hu" ? $"{q}. negyedév" : $"Qtr{q}")),
+            PivotUnit.Quarters => Known(Enumerable.Range(1, 4).Select(q => culture.TwoLetterISOLanguageName == "hu" ? $"N.év{q}" : $"Qtr{q}")),
             PivotUnit.Days when step > 1 => Weeks(),
             PivotUnit.Days => Known(Enumerable.Range(0, 366).Select(d => new DateTime(2000, 1, 1).AddDays(d).ToString("dd.MMM", culture))),
             PivotUnit.Hours => Known(Enumerable.Range(0, 24).Select(h => h.ToString(CultureInfo.InvariantCulture))),

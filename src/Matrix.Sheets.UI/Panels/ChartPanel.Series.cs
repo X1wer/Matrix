@@ -3,6 +3,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Matrix.Sheets.Charts;
+using Matrix.Sheets.Editing;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.UI.Grid;
@@ -76,7 +77,7 @@ public sealed partial class ChartPanel
     public string SeriesButton => Loc.Get(_seriesOpen ? "Chart_SeriesLess" : "Chart_SeriesMore");
 
     /// <summary>There is something to be set for a single series.</summary>
-    public bool HasSeries => CanMark || CanTrend;
+    public bool HasSeries => CanMark || CanTrend || CanErrors;
 
     public IReadOnlyList<Option<int>> AllSeries { get; private set; } = [];
 
@@ -92,6 +93,7 @@ public sealed partial class ChartPanel
                 CommitSeries();
                 _series = value.Value;
                 ForgetTrend();
+                ForgetErrors();
                 Read();
             }
         }
@@ -99,10 +101,13 @@ public sealed partial class ChartPanel
 
     private (ChartGroup Group, ChartSeries Series)? Now => Chart is { } c ? c.Groups.SelectMany(g => g.Series.Select(s => (Group: g, Series: s))).Where(p => p.Series.Index == _series).Select(p => ((ChartGroup, ChartSeries)?)p).FirstOrDefault() : null;
 
-    /// <summary>Columns, lines and areas can stand in one chart.</summary>
-    public bool CanMark => Chart is { } c && !c.IsNewer && c.Groups.All(g => g is { Kind: ChartKind.Column or ChartKind.Line or ChartKind.Area }) && c.Groups.Sum(g => g.Series.Count) > 1;
+    /// <summary>Columns, lines, areas and points can stand in one chart, and lying bars with lines and areas.</summary>
+    public bool CanMark => Chart is { } c && Editor.MarksOf(c).Count > 0 && c.Groups.Sum(g => g.Series.Count) > 1;
 
-    public IReadOnlyList<Option<ChartKind>> Marks => [.. ((ChartKind[])[ChartKind.Column, ChartKind.Line, ChartKind.Area]).Select(k => new Option<ChartKind>(k, Loc.Get("ChartMark_" + k)))];
+    public IReadOnlyList<Option<ChartKind>> Marks => Chart is { } c ? [.. Editor.MarksOf(c).Select(k => new Option<ChartKind>(k, Loc.Get("ChartMark_" + k)))] : [];
+
+    /// <summary>Among lying bars everything else has axes of its own anyway.</summary>
+    public bool CanOwnAxis => CanMark && Chart is { } c && !c.Groups.Any(g => g.Kind == ChartKind.Bar);
 
     public Option<ChartKind>? Mark
     {
@@ -111,7 +116,7 @@ public sealed partial class ChartPanel
         {
             if (value is not null && Now is { } n && value.Value != n.Group.Kind)
             {
-                Change((s, d) => Editor.SetChartSeries(s, d, _series, value.Value, OwnAxis));
+                ChangeAndTell((s, d) => Editor.SetChartSeries(s, d, _series, value.Value, OwnAxis));
             }
         }
     }
@@ -119,7 +124,7 @@ public sealed partial class ChartPanel
     /// <summary>Its numbers stand at the right side. Columns would lie over the others there, so it becomes a line.</summary>
     public bool OwnAxis
     {
-        get => CanMark && Now is { } n && Chart is { } c && c.AxesOf(n.Group) is { } own && c.Groups.Any(g => c.AxesOf(g)!.Value.Value.Id != own.Value.Id && !c.AxesOf(g)!.Value.Along.IsHidden) && own.Along.IsHidden;
+        get => CanOwnAxis && Now is { } n && Chart is { } c && c.AxesOf(n.Group) is { } own && c.Groups.Any(g => c.AxesOf(g)!.Value.Value.Id != own.Value.Id && !c.AxesOf(g)!.Value.Along.IsHidden) && own.Along.IsHidden;
         set
         {
             if (value != OwnAxis && Now is { } n)
@@ -270,6 +275,7 @@ public sealed partial class ChartPanel
     private void ForgetSeries()
     {
         ForgetTrend();
+        ForgetErrors();
         (_series, _binNumber, _under, _over, _keptBins, _wayWanted) = (0, "", "", "", ("", "", ""), null);
         Totals.Clear();
     }
@@ -290,6 +296,7 @@ public sealed partial class ChartPanel
             (_forward, _count) = trend;
         }
         _keptTrend = trend;
+        ReadErrors();
         var bins = (Number: Bins.Width is { } w ? Written(w) : Bins.Count?.ToString(Book.Book.Culture) ?? "", Under: Written(Bins.Under), Over: Written(Bins.Over));
         if ((_binNumber, _under, _over) == _keptBins)
         {
@@ -366,6 +373,7 @@ public sealed partial class ChartPanel
                 _wayWanted = null;
             });
         }
+        Try(CommitErrors);
         SeriesProblem = problem;
     }
 }

@@ -285,6 +285,35 @@ internal sealed class RuleEdit
         }
     }
 
+    /// <summary>What is left of areas when many others are taken out. There may be thousands of both.</summary>
+    internal static List<Area> Without(IReadOnlyList<Area> areas, IReadOnlyList<Area> holes)
+    {
+        // From above downwards, so that a hole is only held against what is beside it.
+        var (done, open, waiting) = (new List<Area>(), new List<Area>(), new Queue<Area>(areas.OrderBy(a => a.Row1)));
+        foreach (var hole in holes.OrderBy(h => h.Row1))
+        {
+            WorkGuard.Tick();
+            while (waiting.TryPeek(out var a) && a.Row1 <= hole.Row2)
+            {
+                open.Add(waiting.Dequeue());
+            }
+            var next = new List<Area>();
+            foreach (var a in open)
+            {
+                if (a.Row2 < hole.Row1)
+                {
+                    done.Add(a);
+                }
+                else
+                {
+                    next.AddRange(Without(a, hole));
+                }
+            }
+            open = next;
+        }
+        return [.. done, .. open, .. waiting];
+    }
+
     /// <summary>Puts areas together that make up a larger one.</summary>
     internal static List<Area> Join(IEnumerable<Area> areas)
     {

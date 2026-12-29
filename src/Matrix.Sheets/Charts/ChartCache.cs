@@ -23,7 +23,19 @@ internal static class ChartCache
             {
                 foreach (var rel in package.Rels(drawing.Target).Where(r => r is { Kind: "chart", External: false }))
                 {
-                    if (Chart.Space(package, rel.Target) is { } space && Refresh(space, sheet))
+                    if (Chart.Space(package, rel.Target) is not { } space)
+                    {
+                        continue;
+                    }
+                    if (ChartEdit.TieOf(space) is not null)
+                    {
+                        // It has been written together with its pivot table; one that comes from elsewhere may lag behind.
+                        if (ChartEdit.Current(space, sheet) is var now && !ReferenceEquals(now, space))
+                        {
+                            package.Set(rel.Target, now);
+                        }
+                    }
+                    else if (Refresh(space, sheet))
                     {
                         package.Set(rel.Target, space);
                     }
@@ -35,8 +47,9 @@ internal static class ChartCache
     /// <summary>True when something in the chart has become different.</summary>
     internal static bool Refresh(XElement space, Sheet home)
     {
-        if (Chart.Child(space, "chart") is not { } root)
+        if (Chart.Child(space, "chart") is not { } root || ChartEdit.TieOf(space) is not null)
         {
+            // Of a pivot table a chart shows less than its cells hold.
             return false;
         }
         var visibleOnly = Chart.Flag(root, "plotVisOnly", true);
@@ -136,7 +149,7 @@ internal static class ChartCache
     {
         var ns = cache.Name.Namespace;
         var values = ChartData.Read(holder.Parent is { } ser ? Chart.Child(ser, "val") ?? Chart.Child(ser, "yVal") : null, home, visibleOnly);
-        var items = ChartData.Levels(now, values.Count);
+        var items = ChartData.Levels(now, values.Count, values.IsAcross);
         List<List<string?>> levels = [Written(items, home.Book), .. items.Outer.Select(l => l.Select(v => v.IsEmpty ? null : Written(new ChartItems([v], ["General"], true), home.Book)[0]).ToList())];
         var old = cache.Elements(ns + "lvl").ToList();
         if (Chart.Whole(cache, "ptCount") == items.Count && old.Count == levels.Count && levels.Select((l, k) => Points(old[k]) is var p && l.Select((t, i) => (p.GetValueOrDefault(i).Text ?? "") == (t ?? "")).All(x => x)).All(x => x))

@@ -14,6 +14,22 @@ internal sealed class VbaHead
 
     public List<(VbaVariable Variable, bool IsPublic)> Variables { get; } = [];
 
+    private Dictionary<string, int>? _ranks;
+
+    /// <summary>Which one in the text a variable is; -1 when there is none of this name.</summary>
+    public int RankOf(string name)
+    {
+        if (_ranks is null)
+        {
+            _ranks = new(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < Variables.Count; i++)
+            {
+                _ranks.TryAdd(Variables[i].Variable.Name, i);
+            }
+        }
+        return _ranks.GetValueOrDefault(name, -1);
+    }
+
     public List<(VbaVariable As, VbaExpr Value, bool IsPublic)> Constants { get; } = [];
 
     /// <summary>Names of things that are there but not done here: functions of Windows, own kinds of variables, what depends on the version of Excel.</summary>

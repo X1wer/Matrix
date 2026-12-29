@@ -18,6 +18,8 @@ internal sealed class VbaRange(VbaRunner runner, Sheet sheet, IReadOnlyList<Area
 
     public override VbaClass Class => VbaClasses.Range;
 
+    public override Workbook On => sheet.Book;
+
     public Sheet Sheet => runner.Alive(sheet);
 
     public VbaBy By { get; } = by;
@@ -84,21 +86,43 @@ internal sealed class VbaSheet(Sheet sheet) : VbaObject
 
     public override VbaClass Class => VbaClasses.Worksheet;
 
+    public override Workbook On => _sheet.Book;
+
     /// <summary>It is an error to use one that was deleted.</summary>
     public Sheet Sheet => _sheet.Book.Sheets.Contains(_sheet) ? _sheet : throw new VbaError(424);
 
     public override bool IsSame(VbaObject other) => other is VbaSheet s && s._sheet == _sheet;
 }
 
-/// <summary>Something there is only one of, or that has nothing of its own to remember: the workbook, the application, a window.</summary>
-internal sealed class VbaPlain(VbaClass of) : VbaObject
+/// <summary>Something there is only one of, or that has nothing of its own to remember: a workbook, the application, a window.</summary>
+/// <param name="of">What it is.</param>
+/// <param name="book">The workbook it belongs to; null when it belongs to none.</param>
+internal sealed class VbaPlain(VbaClass of, VbaBook? book = null) : VbaObject
 {
     public override VbaClass Class => of;
 
-    public override bool IsSame(VbaObject other) => other.Class == Class;
+    public override Workbook? On => book?.Book;
 
-    public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Sheets ? runner.Book.Sheets.Where(s => s.IsWorksheet).ToList().Select(s => (object?)new VbaSheet(s)).GetEnumerator()
-        : Class == VbaClasses.UserForms ? runner.Loaded.ToList().Select(f => (object?)f.Window.Thing).GetEnumerator() : Class == VbaClasses.Names ? runner.SeenNames.Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name)).GetEnumerator() : null;
+    public override bool IsSame(VbaObject other) => other is VbaPlain p && p.Class == Class && p.On == On;
+
+    public override IEnumerator<object?>? Each(VbaRunner runner)
+    {
+        if (Class == VbaClasses.Sheets)
+        {
+            return (On ?? runner.Book).Sheets.Where(s => s.IsWorksheet).ToList().Select(s => (object?)new VbaSheet(s)).GetEnumerator();
+        }
+        if (Class == VbaClasses.UserForms)
+        {
+            return runner.Loaded.ToList().Select(f => (object?)f.Window.Thing).GetEnumerator();
+        }
+        if (Class == VbaClasses.Names)
+        {
+            var on = On ?? runner.Book;
+            return VbaRunner.NamesOf(on).Select(n => (object?)new VbaPart(VbaClasses.Name, n.Name) { In = on }).ToList().GetEnumerator();
+        }
+        // Which other workbooks are open is nobody's business, and least of all that of a macro.
+        return Class == VbaClasses.Workbooks || Class == VbaClasses.Windows ? throw VbaRunner.Unsupported("For Each " + Class.Name) : null;
+    }
 }
 
 /// <summary>A part of something else: the font of cells, the tab of a sheet, one side of a border.</summary>
@@ -106,7 +130,18 @@ internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaOb
 {
     public override VbaClass Class => of;
 
+    /// <summary>For what is only known by its name: the workbook it is in.</summary>
+    public Workbook? In { get; init; }
+
+    public override Workbook? On => In ?? (owner as VbaObject)?.On;
+
     public VbaRange Range => (VbaRange)owner;
+
+    /// <summary>What it is a part of.</summary>
+    public object Owner => owner;
+
+    /// <summary>For what belongs to a drawing: which one.</summary>
+    public VbaDrawn Drawn => (VbaDrawn)owner;
 
     /// <summary>For the font of some letters: which.</summary>
     public VbaLetters? Letters => owner as VbaLetters;
@@ -131,6 +166,10 @@ internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaOb
     public int Number { get; } = number;
 
     public override IEnumerator<object?>? Each(VbaRunner runner) => Class == VbaClasses.Areas ? Range.Areas.ToList().Select(a => (object?)Range.With(a)).GetEnumerator()
+        : Class == VbaClasses.PivotTables ? runner.PivotsOn(Sheet).Cast<object?>().ToList().GetEnumerator()
+        : Class == VbaClasses.Shapes ? runner.CountedOn(Sheet).Select(d => (object?)new VbaDrawn(VbaClasses.Shape, runner, Sheet, d.Id)).ToList().GetEnumerator()
+        : Class == VbaClasses.ChartObjects ? VbaClasses.ChartsOn(runner, this).Cast<object?>().ToList().GetEnumerator()
+        : Class == VbaClasses.SeriesCollection ? runner.SeriesOf(Drawn).Select(s => (object?)new VbaPart(VbaClasses.Series, Drawn, s.Series.Index)).ToList().GetEnumerator()
         : Class == VbaClasses.Controls ? Forms.LiveForm.Of(Control).ToList().Select(c => (object?)VbaWidget.For(c)).GetEnumerator()
         : Class == VbaClasses.Pages ? Control.Children.ToList().Select(c => (object?)VbaWidget.For(c)).GetEnumerator()
         : Class == VbaClasses.Tabs ? Enumerable.Range(0, Control.Look.Tabs.Count).ToList().Select(n => (object?)new VbaPart(VbaClasses.FormTab, Control, n)).GetEnumerator() : null;
@@ -140,6 +179,8 @@ internal sealed class VbaPart(VbaClass of, object owner, int number = 0) : VbaOb
 internal sealed class VbaSorting(Sheet sheet) : VbaObject
 {
     public override VbaClass Class => VbaClasses.Sort;
+
+    public override Workbook On => Sheet.Book;
 
     public Sheet Sheet { get; } = sheet;
 
@@ -166,6 +207,8 @@ internal sealed class VbaSortField(VbaSorting of, VbaRange key) : VbaObject
 {
     public override VbaClass Class => VbaClasses.SortField;
 
+    public override Workbook On => of.Sheet.Book;
+
     public VbaSorting Of => of;
 
     public VbaRange Key { get; set; } = key;
@@ -187,6 +230,8 @@ internal sealed class VbaSortField(VbaSorting of, VbaRange key) : VbaObject
 internal sealed class VbaFilter(Sheet sheet, int column) : VbaObject
 {
     public override VbaClass Class => VbaClasses.Filter;
+
+    public override Workbook On => sheet.Book;
 
     public Sheet Sheet => sheet;
 

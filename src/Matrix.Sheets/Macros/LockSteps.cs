@@ -92,6 +92,30 @@ public sealed record DeleteStyleStep(string Name) : MacroStep
     internal override bool IsSound() => base.IsSound() && Name.Length is > 0 and <= 255;
 }
 
+/// <summary>Cells that look like a slip are said to be all right, or are not any more.</summary>
+/// <param name="Kind">What they look like.</param>
+/// <param name="Quiet">They are all right.</param>
+public sealed record QuietStep(SuspectKind Kind, bool Quiet) : MacroStep
+{
+    internal override bool IsSound() => base.IsSound() && Enum.IsDefined(Kind);
+
+    internal override void Play(Player p)
+    {
+        var (sheet, areas) = p.Places(this);
+        p.Editor.SetQuiet(sheet, areas, Kind, Quiet);
+    }
+}
+
+/// <summary>Texts that look like numbers become numbers.</summary>
+public sealed record MakeNumbersStep : MacroStep
+{
+    internal override void Play(Player p)
+    {
+        var (sheet, areas) = p.Places(this);
+        p.Editor.MakeNumbers(sheet, areas);
+    }
+}
+
 /// <summary>Check boxes put into cells, or taken away.</summary>
 public sealed record BoxStep(bool Set) : MacroStep
 {

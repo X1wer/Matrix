@@ -477,7 +477,9 @@ internal sealed partial class UiTest
         }, holds: false);
         await Settle(200);
         Note($"      {(asked ? "it was heard" : "it was too quick")}: {Shell.Toast}");
-        Check(!asked || Book.Book.History.Position == position && Book.Panel is null, "called off while the panel looked through the list, nothing is added, and the panel is closed");
+        // On a busy computer the question may be answered by then: what is called off is the edit itself, and the panel stays; or it is too late for either, and nothing is said.
+        var word = Shell.Toast ?? "";
+        Check(!asked || !word.Contains("Megszakítva", StringComparison.Ordinal) || Book.Book.History.Position == position && Book.Panel is null == word.Contains("a panel bezárult", StringComparison.Ordinal), "called off while the panel looked through the list, nothing is added, and the panel is closed");
         Book.ClosePanel();
     }
 

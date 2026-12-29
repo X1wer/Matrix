@@ -213,6 +213,7 @@ public class ProtectionTests
     }
 
     [Fact]
+    [Trait("Category", "Speed")]
     public void ManyRoundsCanBeStopped()
     {
         var file = ProtectedFile.Read(With(ProtectedFile.Make([1, 2, 3], "a", Few), x => x.Replace("spinCount=\"10\"", $"spinCount=\"{ProtectedFile.MostRounds}\"")));

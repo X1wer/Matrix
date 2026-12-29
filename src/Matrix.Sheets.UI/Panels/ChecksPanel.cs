@@ -90,14 +90,17 @@ public static class CheckText
 }
 
 /// <summary>A check in the list.</summary>
-public sealed record CheckItem(CellCheck Check, string Text, string Where, bool CanChange);
+public sealed record CheckItem(CellCheck Check, string Text, string Where, bool CanChange, bool IsSlow = false);
 
 /// <summary>What may be typed where on the sheet ("data validation"), and what is wrong already.</summary>
 public sealed class ChecksPanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private const int Most = 200;
     private const int MostMarked = 1000;
     private SheetChecks? _read;
+    private int _times;
     private bool _marks;
     private List<CellPos> _wrong = [];
 
@@ -132,9 +135,9 @@ public sealed class ChecksPanel : PanelViewModel
     private void Read()
     {
         var checks = Book.IsWorksheet ? Book.Sheet.Checks : null;
-        _read = checks;
+        (_read, _times) = (checks, Book.Book.RuleTimes.Version);
         var all = checks?.All ?? [];
-        Items = [.. all.Take(Most).Select(c => new CheckItem(c, CheckText.Of(Editor, c), RuleText.Where(c.Areas), c.IsKnown))];
+        Items = [.. all.Take(Most).Select(c => new CheckItem(c, CheckText.Of(Editor, c), RuleText.Where(c.Areas), c.IsKnown, checks!.IsSlow(c)))];
         More = all.Count > Most ? Loc.F("Rules_More", all.Count, Most) : null;
         Raise(nameof(Items));
         Raise(nameof(More));
@@ -206,7 +209,7 @@ public sealed class ChecksPanel : PanelViewModel
     /// <summary>Moving about in the sheet does not change the list.</summary>
     public override void PlaceChanged()
     {
-        if (_read != (Book.IsWorksheet ? Book.Sheet.Checks : null))
+        if (_read != (Book.IsWorksheet ? Book.Sheet.Checks : null) || _times != Book.Book.RuleTimes.Version)
         {
             Read();
             Look();

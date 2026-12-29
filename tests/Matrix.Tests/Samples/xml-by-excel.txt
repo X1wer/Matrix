@@ -1,0 +1,621 @@
+# What Excel 2024 (Hungarian) gives for these formulas in AE201: FILTERXML. The cells from A1 on come first, then an empty line.
+="<a><b>1</b><b>x</b><b c=""7"">2</b><d><b>z</b></d></a>"
+="<a><b>1</b><b>01</b><b>1,5</b><b>1.5</b><b>1e3</b><b> 5 </b><b>TRUE</b><b>IGAZ</b><b>true</b><b>2024-01-05</b><b>2024.01.05</b><b>5%</b><b></b><b/><b> </b><b>1 000</b><b>-3</b><b>+3</b><b>1000 Ft</b><"&"b>10:30</b><b>#N/A</b><b>=1+1</b><b>12345678901234567890</b><b>0x10</b><b>1/2</b><b>(5)</b><b>1.234,5</b><b>1E400</b><b>.5</b><b>5.</b></a>"
+="<a>one<b>two<i>three</i></b>four<!--five--><?six seven?><![CDATA[<eight>]]>&amp;&lt;&#65;&#x42;</a>"
+="<a>"&CHAR(10)&"  <b>1</b>"&CHAR(10)&"  <b> x  y </b>"&CHAR(10)&"</a>"
+="<a xmlns=""u:x""><b>1</b></a>"
+="<p:a xmlns:p=""u:x""><p:b>1</p:b><c>2</c></p:a>"
+="<a><p:b xmlns:p=""u:x"">1</p:b></a>"
+="<?xml version=""1.0"" encoding=""UTF-8""?><a><b>ő</b></a>"
+="<?xml version=""1.0"" encoding=""UTF-16""?><a><b>ő</b></a>"
+="<?xml version=""1.0"" encoding=""ISO-8859-2""?><a><b>ő</b></a>"
+="<?xml version=""1.1""?><a><b>1</b></a>"
+="<!DOCTYPE a [<!ENTITY e ""x"">]><a><b>&e;</b></a>"
+="<!DOCTYPE a><a><b>1</b></a>"
+="<!DOCTYPE a [<!ELEMENT a ANY>]><a><b>1</b></a>"
+="<a><b n=""1"" m=""k"">x</b><b n=""2"" m=""l"">y</b><b m="""">z</b></a>"
+="<a><b><c><d>1</d></c></b><b><c><d>2</d><d>3</d></c></b></a>"
+="<A><B>1</B><b>2</b></A>"
+="<a><b xml:lang=""hu"">1</b><b id=""q"">2</b></a>"
+
+FILTERXML(A1,"//b")	{1;x;2;z}
+FILTERXML(A1,"/a/b")	{1;x;2}
+FILTERXML(A1,"/a/b[1]")	1
+FILTERXML(A1,"/a/b[last()]")	2
+FILTERXML(A1,"//b[2]")	x
+FILTERXML(A1,"(//b)[4]")	z
+FILTERXML(A1,"//b/@c")	7
+FILTERXML(A1,"//@*")	7
+FILTERXML(A1,"//b/text()")	{#VALUE!;#VALUE!;#VALUE!;#VALUE!}
+FILTERXML(A1,"count(//b)")	#VALUE!
+FILTERXML(A1,"sum(/a/b[1])")	#VALUE!
+FILTERXML(A1,"string(//b)")	#VALUE!
+FILTERXML(A1,"string(//b[2])")	#VALUE!
+FILTERXML(A1,"number(//b)")	#VALUE!
+FILTERXML(A1,"boolean(//b)")	#VALUE!
+FILTERXML(A1,"1+1")	#VALUE!
+FILTERXML(A1,"""q""")	#VALUE!
+FILTERXML(A1,"concat(""a"",""b"")")	#VALUE!
+FILTERXML(A1,"//q")	#VALUE!
+FILTERXML(A1,"")	#VALUE!
+FILTERXML(A1," ")	#VALUE!
+FILTERXML(A1,"/")	#VALUE!
+FILTERXML(A1,"//")	#VALUE!
+FILTERXML(A1,"///b")	#VALUE!
+FILTERXML(A1,"//b[")	#VALUE!
+FILTERXML(A1,"//b]")	#VALUE!
+FILTERXML(A1,"b")	#VALUE!
+FILTERXML(A1,"a")	#VALUE!
+FILTERXML(A1,"/a")	#VALUE!
+FILTERXML(A1,"*")	#VALUE!
+FILTERXML(A1,"//*")	{#VALUE!;1;x;2;#VALUE!;z}
+FILTERXML(A1,"//node()")	{#VALUE!;1;#VALUE!;x;#VALUE!;2;#VALUE!;#VALUE!;z;#VALUE!}
+FILTERXML(A1,"//b | //d")	{1;x;2;#VALUE!;z}
+FILTERXML(A1,"//d | /a/b[1]")	{1;#VALUE!}
+FILTERXML(A1,"//b[. = ""x""]")	x
+FILTERXML(A1,"//b[.='x']")	x
+FILTERXML(A1,"//b[.=1]")	1
+FILTERXML(A1,"//b[contains(.,""x"")]")	x
+FILTERXML(A1,"//b[@c]")	2
+FILTERXML(A1,"//b[@c=7]")	2
+FILTERXML(A1,"//b[@c=""7""]")	2
+FILTERXML(A1,"//b[position()<3]")	{1;x;z}
+FILTERXML(A1,"//b[position() mod 2 = 1]")	{1;2;z}
+FILTERXML(A1,"//d/preceding-sibling::b")	{1;x;2}
+FILTERXML(A1,"//d/preceding-sibling::*[1]")	2
+FILTERXML(A1,"//b[1]/following-sibling::b")	{x;2}
+FILTERXML(A1,"//b/..")	{#VALUE!;#VALUE!}
+FILTERXML(A1,"//b/parent::*")	{#VALUE!;#VALUE!}
+FILTERXML(A1,"//b/ancestor::*")	{#VALUE!;#VALUE!}
+FILTERXML(A1,"//b/self::b")	{1;x;2;z}
+FILTERXML(A1,"//b[not(@c)]")	{1;x;z}
+FILTERXML(A1,"//b[string-length(.)=1]")	{1;x;2;z}
+FILTERXML(A1,"/a/child::b")	{1;x;2}
+FILTERXML(A1,"/descendant::b")	{1;x;2;z}
+FILTERXML(A1,"//b[1]")	{1;z}
+FILTERXML(A1,"//b[last()]")	{2;z}
+FILTERXML(A1,"normalize-space(//b)")	#VALUE!
+FILTERXML(A1,"name(//b)")	#VALUE!
+FILTERXML(A1,"local-name(/*)")	#VALUE!
+FILTERXML(A1,"//b[starts-with(.,""z"")]")	z
+FILTERXML(A1,"//b[number(.)=number(.)]")	{1;2}
+FILTERXML(A1,"//b[translate(.,""x"",""y"")=""y""]")	x
+FILTERXML(A1,"//b[upper-case(.)=""X""]")	#VALUE!
+FILTERXML(A1,"for $x in //b return $x")	#VALUE!
+FILTERXML(A1,"//b[matches(.,""x"")]")	#VALUE!
+FILTERXML(A1,"document(""x"")")	#VALUE!
+FILTERXML(A1,"id(""x"")")	#VALUE!
+FILTERXML(A1,"//b/")	#VALUE!
+FILTERXML(A1,"/a//b")	{1;x;2;z}
+FILTERXML(A1,".//b")	{1;x;2;z}
+FILTERXML(A1,"../b")	#VALUE!
+FILTERXML(A1,"//b/namespace::*")	{http://www.w3.org/XML/1998/namespace;http://www.w3.org/XML/1998/namespace;http://www.w3.org/XML/1998/namespace;http://www.w3.org/XML/1998/namespace}
+FILTERXML(A1,"$x")	#VALUE!
+FILTERXML(A1,"//comment()")	#VALUE!
+FILTERXML(A1,"lang(""hu"")")	#VALUE!
+FILTERXML(A1,"//b[floor(1.5)=1]")	{1;x;2;z}
+FILTERXML(A1,"//b[ceiling(.)=1]")	1
+FILTERXML(A1,"//b[round(1.5)=2]")	{1;x;2;z}
+FILTERXML(A1,"//b[generate-id(.)]")	#VALUE!
+FILTERXML(A1,"//b[current()]")	#VALUE!
+FILTERXML(A1,"//b[key(""a"",""b"")]")	#VALUE!
+FILTERXML(A1,"//b[not(. = ../b[1])]")	{x;2}
+FILTERXML(A1,"last()")	#VALUE!
+FILTERXML(A1,"position()")	#VALUE!
+FILTERXML(A2,"//b[1]")	1
+FILTERXML(A2,"//b[2]")	1
+FILTERXML(A2,"//b[3]")	1.5
+FILTERXML(A2,"//b[5]")	1000
+FILTERXML(A2,"//b[6]")	5
+FILTERXML(A2,"//b[7]")	TRUE
+FILTERXML(A2,"//b[8]")	TRUE
+FILTERXML(A2,"//b[9]")	true
+FILTERXML(A2,"//b[10]")	45296
+FILTERXML(A2,"//b[11]")	45296
+FILTERXML(A2,"//b[12]")	0.05
+FILTERXML(A2,"//b[13]")	#VALUE!
+FILTERXML(A2,"//b[14]")	#VALUE!
+FILTERXML(A2,"//b[15]")	#VALUE!
+FILTERXML(A2,"//b[16]")	1000
+FILTERXML(A2,"//b[17]")	-3
+FILTERXML(A2,"//b[18]")	3
+FILTERXML(A2,"//b[19]")	1000
+FILTERXML(A2,"//b[20]")	0.4375
+FILTERXML(A2,"//b[21]")	#N/A
+FILTERXML(A2,"//b[22]")	=1+1
+FILTERXML(A2,"//b[23]")	1.23456789012E+19
+FILTERXML(A2,"//b[24]")	0x10
+FILTERXML(A2,"//b[25]")	46024
+FILTERXML(A2,"//b[26]")	-5
+FILTERXML(A2,"//b[27]")	1.234,5
+FILTERXML(A2,"//b[28]")	1E400
+FILTERXML(A2,"//b[29]")	.5
+FILTERXML(A2,"//b[30]")	5.
+FILTERXML(A2,"//b[13] | //b[14]")	{#VALUE!;#VALUE!}
+FILTERXML(A3,"/a")	onefour<eight>&<AB
+FILTERXML(A3,"//b")	two
+FILTERXML(A3,"//i")	three
+FILTERXML(A3,"//comment()")	#VALUE!
+FILTERXML(A3,"//processing-instruction()")	#VALUE!
+FILTERXML(A3,"//processing-instruction(""six"")")	#VALUE!
+FILTERXML(A3,"/a/text()[2]")	#VALUE!
+FILTERXML(A4,"/a")	#VALUE!
+FILTERXML(A4,"//b")	{1;x  y}
+FILTERXML(A4,"//b[2]")	x  y
+FILTERXML(A4,"/a/text()")	#VALUE!
+FILTERXML(A4,"/a/node()")	{1;x  y}
+FILTERXML(A5,"//b")	1
+FILTERXML(A5,"/a")	#VALUE!
+FILTERXML(A5,"//*")	{#VALUE!;1}
+FILTERXML(A5,"//*[local-name()=""b""]")	1
+FILTERXML(A5,"//*[name()=""b""]")	1
+FILTERXML(A5,"//x:b")	#VALUE!
+FILTERXML(A6,"//p:b")	1
+FILTERXML(A6,"//b")	#VALUE!
+FILTERXML(A6,"//c")	2
+FILTERXML(A6,"/p:a")	#VALUE!
+FILTERXML(A6,"//*[local-name()=""b""]")	1
+FILTERXML(A6,"//q:b")	#VALUE!
+FILTERXML(A7,"//p:b")	1
+FILTERXML(A7,"//*[local-name()=""b""]")	1
+FILTERXML(A7,"/a")	#VALUE!
+FILTERXML(A8,"//b")	ő
+FILTERXML(A9,"//b")	ő
+FILTERXML(A10,"//b")	ő
+FILTERXML(A11,"//b")	#VALUE!
+FILTERXML(A12,"//b")	#VALUE!
+FILTERXML(A13,"//b")	#VALUE!
+FILTERXML(A14,"//b")	#VALUE!
+FILTERXML(A15,"//@n")	{1;2}
+FILTERXML(A15,"//b/@m")	{k;l;#VALUE!}
+FILTERXML(A15,"//b[@n=""2""]")	y
+FILTERXML(A15,"//b[@n>1]")	y
+FILTERXML(A15,"//b[@m]")	{x;y;z}
+FILTERXML(A15,"//b[@m=""""]")	z
+FILTERXML(A15,"//b/@*")	{1;k;2;l;#VALUE!}
+FILTERXML(A15,"//@m | //b")	{x;k;y;l;z;#VALUE!}
+FILTERXML(A15,"//b[@n=2]/@m")	l
+FILTERXML(A16,"//d")	{1;2;3}
+FILTERXML(A16,"//c")	{#VALUE!;#VALUE!}
+FILTERXML(A16,"/a/b/c/d")	{1;2;3}
+FILTERXML(A16,"//b[c/d=2]")	#VALUE!
+FILTERXML(A16,"//b[2]//d")	{2;3}
+FILTERXML(A16,"//b[count(.//d)>1]")	#VALUE!
+FILTERXML(A16,"//d[1]")	{1;2}
+FILTERXML(A16,"//c/d[1]")	{1;2}
+FILTERXML(A17,"//b")	2
+FILTERXML(A17,"//B")	1
+FILTERXML(A17,"/a")	#VALUE!
+FILTERXML(A17,"/A")	#VALUE!
+FILTERXML(A18,"//b[lang(""hu"")]")	1
+FILTERXML(A18,"id(""q"")")	#VALUE!
+FILTERXML(A18,"//b[@id=""q""]")	2
+FILTERXML(A18,"//@xml:lang")	hu
+FILTERXML("","//b")	#VALUE!
+FILTERXML(" ","//b")	#VALUE!
+FILTERXML("x","//b")	#VALUE!
+FILTERXML("<a>","//b")	#VALUE!
+FILTERXML("<a/>","//b")	#VALUE!
+FILTERXML("<b/>","//b")	#VALUE!
+FILTERXML("<b></b>","//b")	#VALUE!
+FILTERXML("<b>1</b>","//b")	1
+FILTERXML("<a><b>1</a></b>","//b")	#VALUE!
+FILTERXML(" <b>1</b>","//b")	1
+FILTERXML("<b>1</b> ","//b")	1
+FILTERXML("x<b>1</b>","//b")	#VALUE!
+FILTERXML("<b>1</b>x","//b")	#VALUE!
+FILTERXML("<b a=1>1</b>","//b")	#VALUE!
+FILTERXML("<b>&nbsp;</b>","//b")	#VALUE!
+FILTERXML("<b>&</b>","//b")	#VALUE!
+FILTERXML("<b>&#0;</b>","//b")	#VALUE!
+FILTERXML("<b>&#1;</b>","//b")	#VALUE!
+FILTERXML("<b>"&CHAR(1)&"</b>","//b")	#VALUE!
+FILTERXML("<b>"&UNICHAR(8364)&"</b>","//b")	€
+FILTERXML("<b>&#128512;</b>","//b")	😀
+FILTERXML("<b>&#xD800;</b>","//b")	#VALUE!
+FILTERXML(5,"//b")	#VALUE!
+FILTERXML(TRUE,"//b")	#VALUE!
+FILTERXML(Z1,"//b")	#VALUE!
+FILTERXML(1/0,"//b")	#DIV/0!
+FILTERXML(A1:A2,"//b")	{1;1}
+FILTERXML({"<b>1</b>","<b>2</b>"},"//b")	{1,2}
+FILTERXML({"<b>1</b>";"<b>2</b>"},"//b")	{1;2}
+FILTERXML({"<a><b>1</b><b>3</b></a>";"<b>2</b>"},"//b")	{1;2}
+FILTERXML(,"//b")	#VALUE!
+FILTERXML(UNICHAR(65279)&"<b>1</b>","//b")	#VALUE!
+FILTERXML("<b xmlns:x=""u""><x:b/></b>","//b")	#VALUE!
+FILTERXML("<b x:c=""1""/>","//b")	#VALUE!
+FILTERXML("<B>1</B>","//b")	#VALUE!
+FILTERXML("<b>1</b >","//b")	1
+FILTERXML("< b>1</b>","//b")	#VALUE!
+FILTERXML("<?xml version=""1.0""?><b>1</b>","//b")	1
+FILTERXML("<?xml version=""1.0"" standalone=""yes""?><b>1</b>","//b")	1
+FILTERXML(" <?xml version=""1.0""?><b>1</b>","//b")	#VALUE!
+FILTERXML("<?xml version=""1.0"" encoding=""x""?><b>1</b>","//b")	1
+FILTERXML("<!--c--><b>1</b><!--d-->","//b")	1
+FILTERXML("<b c=""1"" c=""2"">1</b>","//b")	#VALUE!
+FILTERXML("<b>]]></b>","//b")	#VALUE!
+FILTERXML(A1,5)	#VALUE!
+FILTERXML(A1,TRUE)	#VALUE!
+FILTERXML(A1,Z1)	#VALUE!
+FILTERXML(A1,1/0)	#DIV/0!
+FILTERXML(A1,{"//b[1]","//b[2]"})	{1,x}
+FILTERXML(A1,{"//b[1]";"//b[2]"})	{1;x}
+FILTERXML(A1,{"//b","//d"})	{1,#VALUE!}
+FILTERXML(A1,)	#VALUE!
+FILTERXML(A1,"//b"&REPT(" ",1000))	{1;x;2;z}
+FILTERXML(A1,"//b"&REPT(" ",3000))	#VALUE!
+FILTERXML(A1,"//b"&REPT("[1]",300))	{1;z}
+FILTERXML(A1,"//b"&REPT("[1]",2000))	#VALUE!
+FILTERXML(A1,"//b"&REPT("/self::b",50))	{1;x;2;z}
+FILTERXML(A1,"//b"&REPT("/self::b",500))	#VALUE!
+FILTERXML(A1,"//b"&REPT("/self::b",3000))	#VALUE!
+FILTERXML(A1,REPT("(",100)&"//b"&REPT(")",100))	#VALUE!
+FILTERXML(A1,"//b[1"&REPT("+0",400)&"]")	{1;z}
+FILTERXML("<a><b>"&SUBSTITUTE("x,y,1",",","</b><b>")&"</b></a>","//b")	{x;y;1}
+FILTERXML(A2,"//b[3]")*2	3
+FILTERXML(A2,"//b[10]")*1	45296
+SUM(--ISNUMBER(FILTERXML(A1,"//b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"/a/b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"/a/b[1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"/a/b[last()]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[2]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"(//b)[4]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/@c")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//@*")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b/text()")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"count(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"sum(/a/b[1])")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"string(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"string(//b[2])")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"number(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"boolean(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"true()")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"1+1")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"""q""")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"concat(""a"",""b"")")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//q")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"")))	0
+SUM(--ISNUMBER(FILTERXML(A1," ")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"/")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"///b")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"b")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"a")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"*")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//*")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//node()")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b | //d")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//d | /a/b[1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[. = ""x""]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[.='x']")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[.=1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[contains(.,""x"")]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[@c]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[@c=7]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[@c=""7""]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[position()<3]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[position() mod 2 = 1]")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//d/preceding-sibling::b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//d/preceding-sibling::*[1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[1]/following-sibling::b")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b/..")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/parent::*")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/ancestor::*")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/self::b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b[not(@c)]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[string-length(.)=1]")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"/a/child::b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"/descendant::b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b[1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[last()]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"normalize-space(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"name(//b)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"local-name(/*)")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[starts-with(.,""z"")]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[number(.)=number(.)]")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b[translate(.,""x"",""y"")=""y""]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[upper-case(.)=""X""]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"for $x in //b return $x")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[matches(.,""x"")]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"document(""x"")")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"id(""x"")")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"/a//b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,".//b")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"../b")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b/namespace::*")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"$x")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//comment()")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"lang(""hu"")")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[floor(1.5)=1]")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b[ceiling(.)=1]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"//b[round(1.5)=2]")))	2
+SUM(--ISNUMBER(FILTERXML(A1,"//b[generate-id(.)]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[current()]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[key(""a"",""b"")]")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"//b[not(. = ../b[1])]")))	1
+SUM(--ISNUMBER(FILTERXML(A1,"last()")))	0
+SUM(--ISNUMBER(FILTERXML(A1,"position()")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b")))	17
+SUM(--ISNUMBER(FILTERXML(A2,"//b[1]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[2]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[3]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[4]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[5]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[6]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[7]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[8]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[9]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[10]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[11]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[12]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[13]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[14]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[15]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[16]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[17]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[18]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[19]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[20]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[21]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[22]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[23]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[24]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[25]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[26]")))	1
+SUM(--ISNUMBER(FILTERXML(A2,"//b[27]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[28]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[29]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[30]")))	0
+SUM(--ISNUMBER(FILTERXML(A2,"//b[13] | //b[14]")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"/a/text()")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//i")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//comment()")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//processing-instruction()")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//processing-instruction(""six"")")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"//node()")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"/a/text()[2]")))	0
+SUM(--ISNUMBER(FILTERXML(A3,"/a/text()[last()]")))	0
+SUM(--ISNUMBER(FILTERXML(A4,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A4,"//b")))	1
+SUM(--ISNUMBER(FILTERXML(A4,"//b[2]")))	0
+SUM(--ISNUMBER(FILTERXML(A4,"/a/text()")))	0
+SUM(--ISNUMBER(FILTERXML(A4,"/a/node()")))	1
+SUM(--ISNUMBER(FILTERXML(A5,"//b")))	1
+SUM(--ISNUMBER(FILTERXML(A5,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A5,"//*")))	1
+SUM(--ISNUMBER(FILTERXML(A5,"//*[local-name()=""b""]")))	1
+SUM(--ISNUMBER(FILTERXML(A5,"//*[name()=""b""]")))	1
+SUM(--ISNUMBER(FILTERXML(A5,"//x:b")))	0
+SUM(--ISNUMBER(FILTERXML(A6,"//p:b")))	1
+SUM(--ISNUMBER(FILTERXML(A6,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A6,"//c")))	1
+SUM(--ISNUMBER(FILTERXML(A6,"/p:a")))	0
+SUM(--ISNUMBER(FILTERXML(A6,"//*[local-name()=""b""]")))	1
+SUM(--ISNUMBER(FILTERXML(A6,"//q:b")))	0
+SUM(--ISNUMBER(FILTERXML(A7,"//p:b")))	1
+SUM(--ISNUMBER(FILTERXML(A7,"//*[local-name()=""b""]")))	1
+SUM(--ISNUMBER(FILTERXML(A7,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A8,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A10,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A11,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A12,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A13,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A14,"//b")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//@n")))	2
+SUM(--ISNUMBER(FILTERXML(A15,"//b/@m")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b[@n=""2""]")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b[@n>1]")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b[@m]")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b[@m=""""]")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b/@*")))	2
+SUM(--ISNUMBER(FILTERXML(A15,"//@m | //b")))	0
+SUM(--ISNUMBER(FILTERXML(A15,"//b[@n=2]/@m")))	0
+SUM(--ISNUMBER(FILTERXML(A16,"//d")))	3
+SUM(--ISNUMBER(FILTERXML(A16,"//c")))	0
+SUM(--ISNUMBER(FILTERXML(A16,"/a/b/c/d")))	3
+SUM(--ISNUMBER(FILTERXML(A16,"//b[c/d=2]")))	0
+SUM(--ISNUMBER(FILTERXML(A16,"//b[2]//d")))	2
+SUM(--ISNUMBER(FILTERXML(A16,"//b[count(.//d)>1]")))	0
+SUM(--ISNUMBER(FILTERXML(A16,"//d[1]")))	2
+SUM(--ISNUMBER(FILTERXML(A16,"//c/d[1]")))	2
+SUM(--ISNUMBER(FILTERXML(A17,"//b")))	1
+SUM(--ISNUMBER(FILTERXML(A17,"//B")))	1
+SUM(--ISNUMBER(FILTERXML(A17,"/a")))	0
+SUM(--ISNUMBER(FILTERXML(A17,"/A")))	0
+SUM(--ISNUMBER(FILTERXML(A18,"//b[lang(""hu"")]")))	1
+SUM(--ISNUMBER(FILTERXML(A18,"id(""q"")")))	0
+SUM(--ISNUMBER(FILTERXML(A18,"//b[@id=""q""]")))	1
+SUM(--ISNUMBER(FILTERXML(A18,"//@xml:lang")))	0
+ARRAYTOTEXT(FILTERXML(A1,"//b"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"/a/b"),1)	{1;"x";2}
+ARRAYTOTEXT(FILTERXML(A1,"/a/b[1]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A1,"/a/b[last()]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[2]"),1)	{"x"}
+ARRAYTOTEXT(FILTERXML(A1,"(//b)[4]"),1)	{"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b/@c"),1)	{7}
+ARRAYTOTEXT(FILTERXML(A1,"//@*"),1)	{7}
+ARRAYTOTEXT(FILTERXML(A1,"//b/text()"),1)	{#ÉRTÉK!;#ÉRTÉK!;#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"count(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"sum(/a/b[1])"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"string(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"string(//b[2])"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"number(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"boolean(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"true()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"1+1"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"""q"""),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"concat(""a"",""b"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//q"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,""),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1," "),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"/"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"///b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b["),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"/a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"*"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//*"),1)	{#ÉRTÉK!;1;"x";2;#ÉRTÉK!;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//node()"),1)	{#ÉRTÉK!;1;#ÉRTÉK!;"x";#ÉRTÉK!;2;#ÉRTÉK!;#ÉRTÉK!;"z";#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"//b | //d"),1)	{1;"x";2;#ÉRTÉK!;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//d | /a/b[1]"),1)	{1;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"//b[. = ""x""]"),1)	{"x"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[.='x']"),1)	{"x"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[.=1]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A1,"//b[contains(.,""x"")]"),1)	{"x"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[@c]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[@c=7]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[@c=""7""]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[position()<3]"),1)	{1;"x";"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[position() mod 2 = 1]"),1)	{1;2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//d/preceding-sibling::b"),1)	{1;"x";2}
+ARRAYTOTEXT(FILTERXML(A1,"//d/preceding-sibling::*[1]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[1]/following-sibling::b"),1)	{"x";2}
+ARRAYTOTEXT(FILTERXML(A1,"//b/.."),1)	{#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"//b/parent::*"),1)	{#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"//b/ancestor::*"),1)	{#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A1,"//b/self::b"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[not(@c)]"),1)	{1;"x";"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[not(. = ../b[1])]"),1)	{"x";2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[string-length(.)=1]"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"/a/child::b"),1)	{1;"x";2}
+ARRAYTOTEXT(FILTERXML(A1,"/descendant::b"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[1]"),1)	{1;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[last()]"),1)	{2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"normalize-space(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"name(//b)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"local-name(/*)"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b[starts-with(.,""z"")]"),1)	{"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[number(.)=number(.)]"),1)	{1;2}
+ARRAYTOTEXT(FILTERXML(A1,"//b[translate(.,""x"",""y"")=""y""]"),1)	{"x"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[upper-case(.)=""X""]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"for $x in //b return $x"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b[matches(.,""x"")]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"document(""x"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"id(""x"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b/"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"/a//b"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,".//b"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"../b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b/namespace::*"),1)	{"http://www.w3.org/XML/1998/namespace";"http://www.w3.org/XML/1998/namespace";"http://www.w3.org/XML/1998/namespace";"http://www.w3.org/XML/1998/namespace"}
+ARRAYTOTEXT(FILTERXML(A1,"$x"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//comment()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"lang(""hu"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b[floor(1.5)=1]"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[ceiling(.)=1]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A1,"//b[round(1.5)=2]"),1)	{1;"x";2;"z"}
+ARRAYTOTEXT(FILTERXML(A1,"//b[generate-id(.)]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b[current()]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"//b[key(""a"",""b"")]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"last()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A1,"position()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A2,"//b[1]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A2,"//b[2]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A2,"//b[3]"),1)	{1,5}
+ARRAYTOTEXT(FILTERXML(A2,"//b[5]"),1)	{1000}
+ARRAYTOTEXT(FILTERXML(A2,"//b[6]"),1)	{5}
+ARRAYTOTEXT(FILTERXML(A2,"//b[7]"),1)	{"TRUE"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[8]"),1)	{IGAZ}
+ARRAYTOTEXT(FILTERXML(A2,"//b[9]"),1)	{"true"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[10]"),1)	{45296}
+ARRAYTOTEXT(FILTERXML(A2,"//b[11]"),1)	{45296}
+ARRAYTOTEXT(FILTERXML(A2,"//b[12]"),1)	{0,05}
+ARRAYTOTEXT(FILTERXML(A2,"//b[13]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A2,"//b[14]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A2,"//b[15]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A2,"//b[16]"),1)	{1000}
+ARRAYTOTEXT(FILTERXML(A2,"//b[17]"),1)	{-3}
+ARRAYTOTEXT(FILTERXML(A2,"//b[18]"),1)	{3}
+ARRAYTOTEXT(FILTERXML(A2,"//b[19]"),1)	{1000}
+ARRAYTOTEXT(FILTERXML(A2,"//b[20]"),1)	{0,4375}
+ARRAYTOTEXT(FILTERXML(A2,"//b[21]"),1)	{"#N/A"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[22]"),1)	{"=1+1"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[23]"),1)	{12345678901234500000}
+ARRAYTOTEXT(FILTERXML(A2,"//b[24]"),1)	{"0x10"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[25]"),1)	{46024}
+ARRAYTOTEXT(FILTERXML(A2,"//b[26]"),1)	{-5}
+ARRAYTOTEXT(FILTERXML(A2,"//b[27]"),1)	{"1.234,5"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[28]"),1)	{"1E400"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[29]"),1)	{".5"}
+ARRAYTOTEXT(FILTERXML(A2,"//b[30]"),1)	{"5."}
+ARRAYTOTEXT(FILTERXML(A2,"//b[13] | //b[14]"),1)	{#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A3,"/a"),1)	{"onefour<eight>&<AB"}
+ARRAYTOTEXT(FILTERXML(A3,"//b"),1)	{"two"}
+ARRAYTOTEXT(FILTERXML(A3,"//i"),1)	{"three"}
+ARRAYTOTEXT(FILTERXML(A3,"//comment()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A3,"//processing-instruction()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A3,"//processing-instruction(""six"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A3,"/a/text()[2]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A4,"/a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A4,"//b"),1)	{1;"x  y"}
+ARRAYTOTEXT(FILTERXML(A4,"//b[2]"),1)	{"x  y"}
+ARRAYTOTEXT(FILTERXML(A4,"/a/text()"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A4,"/a/node()"),1)	{1;"x  y"}
+ARRAYTOTEXT(FILTERXML(A5,"//b"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A5,"/a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A5,"//*"),1)	{#ÉRTÉK!;1}
+ARRAYTOTEXT(FILTERXML(A5,"//*[local-name()=""b""]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A5,"//*[name()=""b""]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A5,"//x:b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A6,"//p:b"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A6,"//b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A6,"//c"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A6,"/p:a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A6,"//*[local-name()=""b""]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A6,"//q:b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A7,"//p:b"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A7,"//*[local-name()=""b""]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A7,"/a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A8,"//b"),1)	{"ő"}
+ARRAYTOTEXT(FILTERXML(A9,"//b"),1)	{"ő"}
+ARRAYTOTEXT(FILTERXML(A10,"//b"),1)	{"ő"}
+ARRAYTOTEXT(FILTERXML(A11,"//b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A12,"//b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A13,"//b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A14,"//b"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A15,"//@n"),1)	{1;2}
+ARRAYTOTEXT(FILTERXML(A15,"//b/@m"),1)	{"k";"l";#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A15,"//b[@n=""2""]"),1)	{"y"}
+ARRAYTOTEXT(FILTERXML(A15,"//b[@n>1]"),1)	{"y"}
+ARRAYTOTEXT(FILTERXML(A15,"//b[@m]"),1)	{"x";"y";"z"}
+ARRAYTOTEXT(FILTERXML(A15,"//b[@m=""""]"),1)	{"z"}
+ARRAYTOTEXT(FILTERXML(A15,"//b/@*"),1)	{1;"k";2;"l";#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A15,"//@m | //b"),1)	{"x";"k";"y";"l";"z";#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A15,"//b[@n=2]/@m"),1)	{"l"}
+ARRAYTOTEXT(FILTERXML(A16,"//d"),1)	{1;2;3}
+ARRAYTOTEXT(FILTERXML(A16,"//c"),1)	{#ÉRTÉK!;#ÉRTÉK!}
+ARRAYTOTEXT(FILTERXML(A16,"/a/b/c/d"),1)	{1;2;3}
+ARRAYTOTEXT(FILTERXML(A16,"//b[c/d=2]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A16,"//b[2]//d"),1)	{2;3}
+ARRAYTOTEXT(FILTERXML(A16,"//b[count(.//d)>1]"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A16,"//d[1]"),1)	{1;2}
+ARRAYTOTEXT(FILTERXML(A16,"//c/d[1]"),1)	{1;2}
+ARRAYTOTEXT(FILTERXML(A17,"//b"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A17,"//B"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A17,"/a"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A17,"/A"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A18,"//b[lang(""hu"")]"),1)	{1}
+ARRAYTOTEXT(FILTERXML(A18,"id(""q"")"),1)	#VALUE!
+ARRAYTOTEXT(FILTERXML(A18,"//b[@id=""q""]"),1)	{2}
+ARRAYTOTEXT(FILTERXML(A18,"//@xml:lang"),1)	{"hu"}
+SUM(FILTERXML(A1,"//b"))	3
+COUNT(FILTERXML(A1,"//b"))	2
+ROWS(FILTERXML(A1,"//b"))	4
+COLUMNS(FILTERXML(A1,"//b"))	1
+INDEX(FILTERXML(A1,"//b"),3)	2
+@FILTERXML(A1,"//b")	1
+TRANSPOSE(FILTERXML(A1,"//b"))	{1,x,2,z}
+ISBLANK(FILTERXML(A2,"//b[13]"))	FALSE
+TYPE(FILTERXML(A2,"//b[13]"))	16
+ISTEXT(FILTERXML(A2,"//b[7]"))	TRUE
+ISLOGICAL(FILTERXML(A2,"//b[7]"))	FALSE
+ISERROR(FILTERXML(A2,"//b[21]"))	FALSE

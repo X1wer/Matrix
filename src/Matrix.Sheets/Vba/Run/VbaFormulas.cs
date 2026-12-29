@@ -30,6 +30,11 @@ internal static partial class VbaFormulas
     /// <summary>The formula, understood for a cell; null when it is wrong.</summary>
     public static Node? Read(string text, VbaWay way, Workbook book, int row, int col)
     {
+        if (Matrix.Common.Ooxml.OoxmlPackage.Proper(text) != text)
+        {
+            // Letters no file can hold: the workbook could not be saved any more.
+            return null;
+        }
         if (way == VbaWay.Numbered)
         {
             if (Plain(text, row, col) is not { } plain)

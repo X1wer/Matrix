@@ -58,6 +58,7 @@ public sealed partial class ShellViewModel
             {
                 _busyClock.Restart();
                 _busyTimer.Start();
+                BusySince = Environment.TickCount;
             }
             if (before is null || value is null)
             {
@@ -67,6 +68,9 @@ public sealed partial class ShellViewModel
     }
 
     public bool IsBusy => _busy is not null;
+
+    /// <summary>When the user was told so, on the clock Windows puts on the keys.</summary>
+    internal int BusySince { get; private set; }
 
     /// <summary>How long it has been going on: a number that grows shows that the program is at work.</summary>
     public string? BusyTime { get; private set => Set(ref field, value); }
@@ -81,12 +85,19 @@ public sealed partial class ShellViewModel
         get;
         private set
         {
-            if (Set(ref field, value))
+            if (Set(ref field, value is null ? null : new RelayCommand(() =>
+            {
+                Stopped?.Invoke();
+                value.Execute(null);
+            })))
             {
                 Raise(nameof(CanStop));
             }
         }
     }
+
+    /// <summary>The user has called off what is going on.</summary>
+    internal Action? Stopped { get; set; }
 
     public bool CanStop => StopCommand is not null;
 
@@ -394,7 +405,54 @@ public sealed partial class ShellViewModel
         }
     }
 
+    // ---- Waiting for others ----
+
+    /// <summary>Waits for something that is not up to this window, and says for what; false when the user has stopped it.</summary>
+    public async Task<bool> WaitForAsync(Func<bool> isThere, string text)
+    {
+        if (isThere())
+        {
+            return true;
+        }
+        _stop = false;
+        StopText = WithKey("Common_Stop");
+        StopCommand = new RelayCommand(() => _stop = true);
+        Busy = text;
+        try
+        {
+            while (!isThere())
+            {
+                await Task.Delay(60);
+                if (_stop)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        finally
+        {
+            StopCommand = null;
+            Busy = null;
+        }
+    }
+
     // ---- Piece by piece ----
+
+    /// <summary>How long the window may wait for lengthy work without a word. One can serve several pieces of work that follow each other: together they are a long one as well.</summary>
+    /// <param name="first">So many milliseconds until the first word; keys that are pressed before it are not lost.</param>
+    public sealed class Waiting(int first)
+    {
+        /// <summary>From then on the window is drawn, and listens, about this often.</summary>
+        private const int Often = 150;
+
+        private readonly Stopwatch _all = Stopwatch.StartNew();
+        private readonly Stopwatch _since = Stopwatch.StartNew();
+
+        internal bool IsOver => _all.ElapsedMilliseconds >= first && _since.ElapsedMilliseconds >= Math.Min(first, Often);
+
+        internal void Rest() => _since.Restart();
+    }
 
     /// <summary>
     /// Does something lengthy that has to be done where the window is, piece by piece. Between the pieces the window shows how
@@ -408,11 +466,11 @@ public sealed partial class ShellViewModel
     /// going on. The user is heard between two pieces.
     /// </param>
     /// <returns>False when the user has stopped it.</returns>
-    public async Task<bool> InPiecesAsync(Func<bool> piece, Func<string> text, Action? shown = null, bool aside = false)
+    /// <param name="waiting">How long nothing is said; null for the usual time.</param>
+    public async Task<bool> InPiecesAsync(Func<bool> piece, Func<string> text, Action? shown = null, bool aside = false, Waiting? waiting = null)
     {
         const long Often = 150;
         _stop = false;
-        var clock = Stopwatch.StartNew();
         StopText = WithKey("Common_Stop");
         void Tell()
         {
@@ -454,9 +512,10 @@ public sealed partial class ShellViewModel
                 }
                 return true;
             }
-            while (piece())
+            waiting ??= new Waiting((int)Often);
+            do
             {
-                if (clock.ElapsedMilliseconds < Often)
+                if (!waiting.IsOver)
                 {
                     continue;
                 }
@@ -469,8 +528,9 @@ public sealed partial class ShellViewModel
                 {
                     return false;
                 }
-                clock.Restart();
+                waiting.Rest();
             }
+            while (piece());
             return true;
         }
         finally

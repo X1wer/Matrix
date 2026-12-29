@@ -252,6 +252,8 @@ public sealed class ProtectBookPanel : LockPanel
 /// <summary>A step back (or forth) would take a protection off: its password is needed, or everything stays.</summary>
 public sealed class UnlockPanel : LockPanel
 {
+    public override bool WorksTogether => true;
+
     private readonly bool _forward;
     private readonly long _step;
 

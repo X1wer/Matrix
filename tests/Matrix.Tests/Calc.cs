@@ -18,6 +18,9 @@ internal sealed class Calc
         Ed = new Editor(Book);
     }
 
+    /// <summary>A workbook that comes from a file.</summary>
+    public Calc(Workbook book) => (Book, Ed) = (book, new Editor(book));
+
     public Workbook Book { get; }
 
     public Editor Ed { get; }

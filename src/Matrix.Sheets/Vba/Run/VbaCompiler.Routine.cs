@@ -109,12 +109,12 @@ internal sealed partial class VbaCompiler
             }
             else
             {
-                if (code == of._program.Routines[0])
+                if (code == of._program.Routines[0] && !of._remembers)
                 {
                     // It is there to remember something from one run to the next, and here every run begins with nothing.
                     Problem(v.At, "macro.vba.static", v.Name);
                 }
-                of._program.Shared.Add(slot);
+                of._program.AddShared(slot, source.Module.Name + "." + code.Name + "." + v.Name);
                 made = new Shared(of._program.Shared.Count - 1, slot, v.Name, v.At, source.Module.Name) { IsWritten = true };
             }
             if (!_names.TryAdd(v.Name, made))
@@ -248,7 +248,12 @@ internal sealed partial class VbaCompiler
             {
                 return new Constant(constant);
             }
-            return VbaClasses.Global.Find(name) is { } known || VbaClasses.Library.Find(name) is { } function && (known = function) is not null ? new BuiltIn(known) : null;
+            if (VbaClasses.Global.Find(name) is { } known || VbaClasses.Library.Find(name) is { } function && (known = function) is not null)
+            {
+                return new BuiltIn(known);
+            }
+            // In the module of a sheet, or of the workbook, what nobody else has is something of its own: "Unprotect", "Shapes".
+            return source.Module is not { Kind: VbaModuleKind.Document } document || (document.IsOfBook ? VbaClasses.Workbook : VbaClasses.Worksheet).Find(name) is not { } own ? null : new BuiltIn(own);
         }
 
         /// <summary>What belongs to the window the module is of, with "Me" before it.</summary>
@@ -495,8 +500,12 @@ internal sealed partial class VbaCompiler
         }
 
         /// <summary>Whether a procedure puts something into what it was given; for places it does not really get, but only what is in them.</summary>
-        private static bool ChangesIt(VbaRoutine read, string name)
+        private bool ChangesIt(VbaRoutine read, string name) => of._reading.ChangedIn(read, WhatChanges).Contains(name);
+
+        /// <summary>Everything a procedure puts something into, or gives to somebody who may: gone through once, however often the procedure is called.</summary>
+        private static HashSet<string> WhatChanges(VbaRoutine read)
         {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             static string? Root(VbaExpr? x)
             {
                 while (x is VbaApply or VbaDot)
@@ -505,26 +514,78 @@ internal sealed partial class VbaCompiler
                 }
                 return (x as VbaName)?.Name;
             }
-            bool Is(VbaExpr? x) => Root(x) is { } root && Same(root, name);
-            bool Given(VbaExpr? x)
+            void Is(VbaExpr? x)
+            {
+                if (Root(x) is { } root)
+                {
+                    found.Add(root);
+                }
+            }
+            void Given(VbaExpr? x)
             {
                 // A long sum in a long sum in a long sum: too deep is a reason to refuse the macro, not to end the program.
                 System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
-                return x is VbaApply a ? a.Args.Any(v => Is(v.Value) || Given(v.Value)) || Given(a.Of) : x is VbaDot d && Given(d.Of) || x is VbaBinary b && (Given(b.Left) || Given(b.Right)) || x is VbaUnary u && Given(u.Of) || x is VbaParen p && Given(p.Of);
+                switch (x)
+                {
+                    case VbaApply a:
+                        foreach (var v in a.Args)
+                        {
+                            Is(v.Value);
+                            Given(v.Value);
+                        }
+                        Given(a.Of);
+                        break;
+                    case VbaDot d:
+                        Given(d.Of);
+                        break;
+                    case VbaBinary b:
+                        Given(b.Left);
+                        Given(b.Right);
+                        break;
+                    case VbaUnary u:
+                        Given(u.Of);
+                        break;
+                    case VbaParen p:
+                        Given(p.Of);
+                        break;
+                }
             }
-            return Walk(read.Body).Any(s => s switch
+            foreach (var s in Walk(read.Body))
             {
-                VbaLet l => Is(l.Target) || Given(l.Value) || Given(l.Target),
-                VbaAlign l => Is(l.Target),
-                VbaFor f => Is(f.Counter),
-                VbaForEach f => Is(f.Item),
-                VbaReDim r => r.Items.Any(i => Is(i.Target)),
-                VbaErase e => e.Items.Any(Is),
-                VbaDo d => Given(d.Call),
-                VbaTell t => t.Args.Any(a => Is(a.Value)),
-                VbaIf i => i.Branches.Any(b => Given(b.Condition)),
-                _ => false,
-            });
+                switch (s)
+                {
+                    case VbaLet l:
+                        Is(l.Target);
+                        Given(l.Value);
+                        Given(l.Target);
+                        break;
+                    case VbaAlign l:
+                        Is(l.Target);
+                        break;
+                    case VbaFor f:
+                        Is(f.Counter);
+                        break;
+                    case VbaForEach f:
+                        Is(f.Item);
+                        break;
+                    case VbaReDim r:
+                        r.Items.ToList().ForEach(i => Is(i.Target));
+                        break;
+                    case VbaErase e:
+                        e.Items.ToList().ForEach(Is);
+                        break;
+                    case VbaDo d:
+                        Given(d.Call);
+                        break;
+                    case VbaTell t:
+                        t.Args.ToList().ForEach(a => Is(a.Value));
+                        break;
+                    case VbaIf i:
+                        i.Branches.ToList().ForEach(b => Given(b.Condition));
+                        break;
+                }
+            }
+            return found;
         }
 
         private Known Name(VbaName n)
@@ -643,6 +704,8 @@ internal sealed partial class VbaCompiler
         // Without a sheet before them they mean the one the module belongs to.
         private static readonly HashSet<string> OfSheet = new(["Range", "Cells", "Rows", "Columns", "UsedRange"], StringComparer.OrdinalIgnoreCase);
 
+        private static readonly HashSet<string> OfBook = new(["Worksheets", "Sheets", "ActiveSheet", "Names"], StringComparer.OrdinalIgnoreCase);
+
         private static int SizeOf(VbaType type) => type switch
         {
             VbaType.Byte => 1,
@@ -654,10 +717,16 @@ internal sealed partial class VbaCompiler
 
         private Known CallBuiltIn(VbaMember m, IReadOnlyList<VbaArg> args, VbaSpot at)
         {
-            if (code.SheetModule is { } own && OfSheet.Contains(m.Name))
+            if (code.SheetModule is { } own && (OfSheet.Contains(m.Name) || VbaClasses.Worksheet.Find(m.Name) == m))
             {
                 Sheet(own, at);
                 return MemberOf(new Known(VbaType.Object, VbaClasses.Worksheet), m.Name, args, at);
+            }
+            if (source.Module is { Kind: VbaModuleKind.Document, IsOfBook: true } && (OfBook.Contains(m.Name) || VbaClasses.Workbook.Find(m.Name) == m))
+            {
+                // The sheets of this workbook, whichever one is in front.
+                Sheet("", at);
+                return MemberOf(new Known(VbaType.Object, VbaClasses.Workbook), m.Name, args, at);
             }
             if (m.Get is null)
             {
@@ -1233,6 +1302,7 @@ internal sealed partial class VbaCompiler
             System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
             foreach (var s in all)
             {
+                of._reading.Check();
                 Statement(s);
             }
         }

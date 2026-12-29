@@ -86,6 +86,8 @@ public sealed record SliceColor(string Style, Brush Brush, string Name)
 /// </summary>
 public sealed class SlicerPanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private readonly Action _changed;
     private SlicerView? _view;
     private (string? Table, string? Pivot) _source;

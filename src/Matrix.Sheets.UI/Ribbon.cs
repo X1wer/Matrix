@@ -12,6 +12,7 @@ using Matrix.Sheets.Editing;
 using Matrix.Sheets.Formats;
 using Matrix.Sheets.Model;
 using Matrix.Sheets.UI.Panels;
+using WordSpot = Matrix.Sheets.UI.Grid.WordSpot;
 
 namespace Matrix.Sheets.UI;
 
@@ -135,8 +136,35 @@ public sealed class Ribbon : StackPanel
     /// <summary>Steps going down to a result.</summary>
     private const string StepsIcon = "M3.5,5 H9 V10 H14.5 V15 H20.5 V20 M3.5,5 V20 H20.5";
 
+    /// <summary>A cell with a mark in its corner.</summary>
+    private const string SuspectIcon = "M3.5,5 H20.5 V19 H3.5 Z M3.5,11 L9.5,5 M12,9.5 A2.2,2.2 0 1 1 13.6,13 V14.2 M13.6,16.2 V16.8";
+
+    /// <summary>A cell with the sign a formula begins with.</summary>
+    private const string FormulasIcon = "M3,5 H21 V19 H3 Z M7,10.3 H11 M7,13.7 H11 M14,9.5 L18,14.5 M18,9.5 L14,14.5";
+
+    /// <summary>A sheet of paper that gives something to another one.</summary>
+    private const string OthersIcon = "M3,3.5 H11 V14 H3 Z M13,10 H21 V20.5 H13 Z M7,16.5 V18.5 H11 M9,16.3 L11.3,18.5 L9,20.7";
+
+    /// <summary>A way that parts.</summary>
+    private const string WhatIfIcon = "M3,12 H9 L15,5.5 H20.5 M9,12 L15,18.5 H20.5 M17.5,2.5 L20.8,5.5 L17.5,8.5 M17.5,15.5 L20.8,18.5 L17.5,21.5";
+
+    /// <summary>Cards one behind the other.</summary>
+    private const string CasesIcon = "M3.5,9 H15.5 V20.5 H3.5 Z M6.5,9 V6 H18.5 V17.5 H15.5 M9.5,6 V3 H21.5 V14.5 H18.5 M6.5,13 H12.5 M6.5,16.5 H12.5";
+
+    /// <summary>Values at the edges, results between them.</summary>
+    private const string WhatIfTableIcon = "M3.5,3.5 H20.5 V20.5 H3.5 Z M3.5,8.5 H20.5 M8.5,3.5 V20.5 M12,12.5 H17.5 M12,16.5 H17.5";
+
+    /// <summary>A line that goes on as dots, higher or lower.</summary>
+    private const string ForecastIcon = "M3,17.5 L7.5,12.5 L11,15 L14,10.5 M16,9 L17,8.2 M18.8,6.8 L20.5,5.5 M16,12 L17.2,12.1 M19,12.4 L20.8,12.7 M3,21 H21";
+
     /// <summary>A target.</summary>
     private const string GoalIcon = "M12,3.5 A8.5,8.5 0 1 0 12.01,3.5 M12,7.5 A4.5,4.5 0 1 0 12.01,7.5 M12,11.4 A0.6,0.6 0 1 0 12.01,11.4";
+
+    /// <summary>Two sheets of paper, one behind the other.</summary>
+    private const string TogetherIcon = "M7.5,3.5 H20.5 V16.5 H7.5 Z M3.5,7.5 V20.5 H16.5";
+
+    /// <summary>Three sheets that lead to one.</summary>
+    private const string GatherIcon = "M2.5,3.5 H8 V8 H2.5 Z M2.5,10 H8 V14.5 H2.5 Z M2.5,16.5 H8 V21 H2.5 Z M14.5,8 H21.5 V17 H14.5 Z M9,5.5 L13.5,10.5 M9,12.3 H13.5 M9,19 L13.5,14.5";
 
     /// <summary>A letter and a small one above it.</summary>
     private const string LettersIcon = "M3,20 L8.5,6 L14,20 M5,15 H12 M16,4 L21,10 M21,4 L16,10";
@@ -148,6 +176,11 @@ public sealed class Ribbon : StackPanel
     private const string SpellingIcon = "M3,11 L6.5,3 L10,11 M4.3,8.2 H8.7 M13,3 V11 M13,3 H16 A2,2 0 0 1 16,7 H13 M16,7 A2,2 0 0 1 16,11 H13 M8,17 L12,21 L20,13";
 
     /// <summary>A square, a circle and an arrow.</summary>
+    private const string WordsIcon = "M8.5,3.5 H15.5 V8.5 H8.5 Z M3.5,15.5 H10 V20.5 H3.5 Z M14,15.5 H20.5 V20.5 H14 Z M12,8.5 V12 M6.75,15.5 V12 H17.25 V15.5";
+    /// <summary>A line from one box to another.</summary>
+    private const string ConnectIcon = "M3,3.5 H10 V9 H3 Z M14,15 H21 V20.5 H14 Z M6.5,9 V17.75 H13.3 M10.8,15.2 L13.4,17.75 L10.8,20.3";
+
+    private const string HeartIcon = "M12,20 C5.5,15 3.5,11.8 3.5,8.6 A4.25,4.25 0 0 1 12,7.2 A4.25,4.25 0 0 1 20.5,8.6 C20.5,11.8 18.5,15 12,20 Z";
     private const string ShapeIcon = "M3.5,3.5 H12 V12 H3.5 Z M15.5,8 A5,5 0 1 1 8,15.5 M12,20.5 H20.5 M17.5,17.5 L20.5,20.5 L17.5,23";
 
     /// <summary>A box with a tick.</summary>
@@ -188,7 +221,7 @@ public sealed class Ribbon : StackPanel
         SizeChanged += (_, e) =>
         {
             // With very large letters the names of the tabs come closer together: a second row of them would cost the sheet too much.
-            var (least, side) = e.NewSize.Width < 700 ? (56.0, 7.0) : (96.0, 16.0);
+            var (least, side) = e.NewSize.Width < 520 ? (30.0, 3.5) : e.NewSize.Width < 700 ? (56.0, 7.0) : (96.0, 16.0);
             foreach (var t in _tabs.Where(t => Math.Abs(t.MinWidth - least) > 1))
             {
                 (t.MinWidth, t.Padding) = (least, new Thickness(side, 4, side, 4));
@@ -739,11 +772,17 @@ public sealed class Ribbon : StackPanel
                 Tool(Ui.Lines(ChartIcon), "Tool_ChartHint", vm.ChartCommand, keys: "Alt+F1", label: "Tool_Chart", big: true),
                 Rows(
                     Tool(Ui.Lines(SparkIcon), "Tool_SparkHint", vm.SparkCommand, label: "Tool_Spark"),
-                    Tool(Ui.Glyph(0xE8B9), "Tool_PictureHint", vm.AddPictureCommand, label: "Tool_Picture")),
-                // Below each other: on a laptop all of this tab is to fit in one row, with the labels of the small buttons.
-                Rows(
+                    Tool(Ui.Glyph(0xE8B9), "Tool_PictureHint", vm.AddPictureCommand, label: "Tool_Picture"))),
+            // Below each other: on a laptop all of this tab is to fit in one row, with the labels of the small buttons.
+            Rows(
+                Row(
                     Tool(Ui.Lines(ShapeIcon), "Tool_ShapeHint", vm.ShapeCommand, label: "Tool_Shape"),
-                    Tool(Ui.Glyph(0xE8FD), "Tool_PicturesHint", vm.PicturesCommand, label: "Tool_Pictures"))),
+                    Menu(Ui.Lines(WordsIcon), "Tool_DrawHint", () =>
+                    [
+                        Ui.Item("Menu_Diagram", vm.DiagramCommand, icon: Ui.Lines(WordsIcon)), Ui.Item("Menu_Icon", vm.IconCommand, icon: Ui.Lines(HeartIcon)), null,
+                        Ui.Item("Connect_Button", vm.ConnectCommand, icon: Ui.Lines(ConnectIcon)), Ui.Item("Joined_Button", vm.JoinShapesCommand, icon: Ui.Lines(TogetherIcon)), Ui.Item("Joined_TakeApart", vm.TakeApartCommand),
+                    ], label: "Tool_Draw")),
+                Tool(Ui.Glyph(0xE8FD), "Tool_PicturesHint", vm.PicturesCommand, label: "Tool_Pictures")),
             Row(
                 Tool(Ui.Lines(NoteIcon), "Tool_NoteHint", vm.NoteCommand, keys: "Shift+F2", label: "Tool_Note", big: true),
                 Rows(
@@ -763,11 +802,21 @@ public sealed class Ribbon : StackPanel
                 Tool(Ui.Lines(TraceIcon), "Tool_TraceHint", vm.TraceCommand, label: "Tool_Trace", big: true),
                 Rows(
                     Tool(Ui.Lines(StepsIcon), "Tool_StepsHint", vm.StepsCommand, label: "Tool_Steps"),
-                    Tool(Ui.Lines(GoalIcon), "Tool_GoalHint", vm.GoalCommand, label: "Tool_Goal"))),
+                    Menu(Ui.Lines(WhatIfIcon), "Tool_WhatIfHint", () =>
+                    [
+                        Ui.Item("Menu_Goal", vm.GoalCommand, icon: Ui.Lines(GoalIcon)), Ui.Item("Menu_Cases", vm.CasesCommand, icon: Ui.Lines(CasesIcon)),
+                        Ui.Item("Menu_WhatIfTable", vm.WhatIfTableCommand, icon: Ui.Lines(WhatIfTableIcon)), null, Ui.Item("Menu_Forecast", vm.ForecastCommand, icon: Ui.Lines(ForecastIcon)),
+                    ], label: "Tool_WhatIf"))),
             Rows(
-                Tool(Ui.Glyph(0xE8EC), "Tool_NamesHint", vm.NamesCommand, keys: "Ctrl+F3", label: "Tool_Names"),
-                Tool(Ui.Glyph(0xE72C), "Tool_Recalculate", vm.RecalculateCommand, keys: "F9", label: "Tool_Recalculate")),
-            Rows(Tool(Ui.Glyph(0xE73E), "Tool_CompareHint", vm.CompareCommand, label: "Tool_Compare")));
+                Tool(Ui.Lines(SuspectIcon), "Tool_SuspectsHint", vm.SuspectsCommand, keys: "F8", label: "Tool_Suspects"),
+                Tool(Ui.Lines(FormulasIcon), "Tool_ShowFormulasHint", vm.ShowFormulasCommand, keys: "Ctrl+Shift+K", label: "Tool_ShowFormulas", on: nameof(vm.ShowsFormulas))),
+            Rows(
+                Tool(Ui.Lines(GatherIcon), "Tool_GatherHint", vm.GatherCommand, label: "Tool_Gather"),
+                Tool(Ui.Lines(OthersIcon), "Tool_OthersHint", vm.OthersCommand, label: "Tool_Others")),
+            // As many as there are, their names have to be short: with one more, none of them would have any on a laptop.
+            Rows(
+                Row(Tool(Ui.Glyph(0xE8EC), "Tool_NamesHint", vm.NamesCommand, keys: "Ctrl+F3", label: "Tool_Names"), Tool(Ui.Glyph(0xE73E), "Tool_CompareHint", vm.CompareCommand, label: "Tool_Compare")),
+                Tool(Ui.Glyph(0xE72C), "Tool_Recalculate", vm.RecalculateCommand, keys: "F9", label: "Tool_Recalculate")));
     }
 
     private WrapPanel Data()
@@ -822,13 +871,18 @@ public sealed class Ribbon : StackPanel
     {
         var vm = _vm;
         return Groups(
-            Row(Menu(Ui.Lines("M3.5,3.5 H20.5 V20.5 H3.5 Z M3.5,9 H20.5 M9,3.5 V20.5 M3.5,3.5 L9,9 M9,3.5 L3.5,9"), "Tool_Freeze", () =>
-            [
-                Ui.Item("Freeze_Row", vm.FreezeCommand, "row"), Ui.Item("Freeze_Col", vm.FreezeCommand, "col"), Ui.Item("Freeze_AtCell", vm.FreezeCommand, "here"), null, Ui.Item("Freeze_None", vm.FreezeCommand, "none"),
-            ], label: "Tool_Freeze", big: true)),
+            Rows(
+                Menu(Ui.Lines("M3.5,3.5 H20.5 V20.5 H3.5 Z M3.5,9 H20.5 M9,3.5 V20.5 M3.5,3.5 L9,9 M9,3.5 L3.5,9"), "Tool_Freeze", () =>
+                [
+                    Ui.Item("Freeze_Row", vm.FreezeCommand, "row"), Ui.Item("Freeze_Col", vm.FreezeCommand, "col"), Ui.Item("Freeze_AtCell", vm.FreezeCommand, "here"), null, Ui.Item("Freeze_None", vm.FreezeCommand, "none"),
+                ], label: "Tool_Freeze"),
+                Menu(Ui.Lines("M3.5,3.5 H20.5 V20.5 H3.5 Z M3.5,10.5 H20.5 M3.5,13.5 H20.5"), "Tool_CutHint", CutItems, label: "Tool_CutWindow")),
             Rows(
                 Tool(Ui.Lines(Grids), "Tool_GridLines", vm.GridLinesCommand, label: "Tool_GridLines", on: nameof(vm.HasGridLines)),
                 Menu(Ui.Glyph(0xED1A), "Tool_Hide", HideItems, label: "Tool_Hide")),
+            Rows(
+                Tool(Ui.Lines(TogetherIcon), "Tool_TogetherHint", vm.TogetherCommand, label: "Tool_Together", on: nameof(vm.IsTogether)),
+                Tool(Ui.Glyph(0xE740), "Tool_FullScreenHint", vm.Shell.FullScreenCommand, keys: "F11", label: "Tool_FullScreen")),
             Row(
                 Menu(Ui.Glyph(0xE72E), "Tool_ProtectHint", ProtectItems, label: "Tool_Protect", big: true),
                 Tool(Ui.Lines(SpellingIcon), "Tool_SpellingHint", vm.SpellingCommand, keys: "F7", label: "Tool_Spelling", big: true)),
@@ -840,14 +894,56 @@ public sealed class Ribbon : StackPanel
             Row(
                 Tool(Ui.Glyph(0xE749), "Tool_Print", vm.Shell.PrintCommand, keys: "Ctrl+P", label: "Tool_Print", big: true),
                 Rows(
-                    Tool(Ui.Lines("M4,4 H20 V20 H4 Z M8,8 H16 V16 H8 Z"), "Tool_SetPrintArea", vm.PrintAreaCommand, true, label: "Tool_SetPrintArea"),
-                    Tool(Ui.Glyph(0xE711), "Tool_ClearPrintArea", vm.PrintAreaCommand, false, label: "Tool_ClearPrintArea")),
+                    Tool(Ui.Lines("M4,4 H20 V20 H4 Z M8,8 H16 V16 H8 Z"), "Tool_SetPrintArea", vm.PrintAreaCommand, true, label: "Tool_PrintAreaShort"),
+                    Tool(Ui.Glyph(0xE711), "Tool_ClearPrintArea", vm.PrintAreaCommand, false, label: "Tool_PrintAllShort")),
                 Rows(
                     Menu(Ui.Lines("M5,3 V9 H19 V3 M5,21 V15 H19 V21 M2.5,12 H5.5 M9,12 H11 M13,12 H15 M18.5,12 H21.5"), "Tool_Breaks", () =>
                     [
-                        Ui.Item("Break_Row", vm.BreakCommand, "row"), Ui.Item("Break_Col", vm.BreakCommand, "col"), null, Ui.Item("Break_None", vm.BreakCommand, "none"), Ui.Item("Break_Clear", vm.BreakCommand, "clear"),
+                        Ui.Item("Tool_BreaksView", vm.LookAtCommand, ViewKind.Breaks, on: vm.ShowsBreaks, icon: Ui.Lines(BreaksIcon)), Ui.Item("Breaks_Open", vm.BreaksCommand), Ui.Item("Tool_ShowPages", vm.ShowPagesCommand, on: vm.ShowsPages), null,
+                        Ui.Item("Break_Row", vm.BreakCommand, "row"), Ui.Item("Break_Col", vm.BreakCommand, "col"), Ui.Item("Break_None", vm.BreakCommand, "none"), Ui.Item("Break_Clear", vm.BreakCommand, "clear"),
                     ], label: "Tool_Breaks"),
-                    Tool(Ui.Lines("M4,3 H13 V13 H4 Z M13,8 H20 V21 H9 V13"), "Tool_ShowPages", vm.ShowPagesCommand, label: "Tool_ShowPages", on: nameof(vm.ShowsPages)))));
+                    Tool(Ui.Lines(PaperIcon), "Tool_PaperViewHint", vm.LookAtCommand, ViewKind.Pages, label: "Tool_PaperView", on: nameof(vm.ShowsPaper)))));
+    }
+
+    /// <summary>Two sheets of paper below each other, and the line between them with an arrow in both directions.</summary>
+    private const string BreaksIcon = "M5,2.5 V8 H19 V2.5 M5,21.5 V16 H19 V21.5 M2.5,12 H9 M15,12 H21.5 M12,9.5 V14.5 M10.2,11 L12,9.3 L13.8,11 M10.2,13 L12,14.7 L13.8,13";
+
+    /// <summary>A sheet of paper with a header, some lines and a footer.</summary>
+    private const string PaperIcon = "M5,2.5 H19 V21.5 H5 Z M9.5,5 H14.5 M8,9 H16 M8,12 H16 M8,15 H16 M11,19 H13";
+
+    private IEnumerable<Control?> CutItems()
+    {
+        var cut = _vm.Sheet.Cut;
+        yield return Ui.Item("Cut_Rows", _vm.CutWindowCommand, "rows", on: cut is { Down: > 0, Across: 0 });
+        yield return Ui.Item("Cut_Cols", _vm.CutWindowCommand, "cols", on: cut is { Down: 0, Across: > 0 });
+        yield return Ui.Item("Cut_Both", _vm.CutWindowCommand, "both", on: cut is { Down: > 0, Across: > 0 });
+        yield return null;
+        if (cut is { Down: > 0 })
+        {
+            yield return Ui.Item("Cut_Up", _vm.CutWindowCommand, "up", icon: Ui.Glyph(0xE74A));
+            yield return Ui.Item("Cut_Down", _vm.CutWindowCommand, "down", icon: Ui.Glyph(0xE74B));
+        }
+        if (cut is { Across: > 0 })
+        {
+            yield return Ui.Item("Cut_Left", _vm.CutWindowCommand, "left", icon: Ui.Glyph(0xE72B));
+            yield return Ui.Item("Cut_Right", _vm.CutWindowCommand, "right", icon: Ui.Glyph(0xE72A));
+        }
+        yield return Ui.Item("Cut_NoneHint", _vm.CutWindowCommand, "none", icon: Ui.Glyph(0xE711));
+    }
+
+    /// <summary>What can be done with a break between two pages.</summary>
+    public static ContextMenu BreakMenu(WorkbookViewModel vm, bool rows, int line)
+    {
+        RelayCommand.MadeFor(vm.Shell);
+        var menu = new ContextMenu();
+        Fill(menu,
+        [
+            Ui.Item(rows ? "Breaks_Up" : "Breaks_Left", new RelayCommand(() => vm.MoveBreak(rows, line, vm.NextLine(rows, line, -1))), icon: Ui.Glyph(rows ? 0xE74A : 0xE72B)),
+            Ui.Item(rows ? "Breaks_Down" : "Breaks_Right", new RelayCommand(() => vm.MoveBreak(rows, line, vm.NextLine(rows, line, 1))), icon: Ui.Glyph(rows ? 0xE74B : 0xE72A)),
+            Ui.Item("Breaks_Drop", new RelayCommand(() => vm.DropBreak(rows, line), () => vm.PagesNow(vm.Sheet) is { } edges && (rows ? edges.SetRows : edges.SetCols).Contains(line)), icon: Ui.Glyph(0xE74D)), null,
+            Ui.Item("Breaks_Open", vm.BreaksCommand),
+        ]);
+        return menu;
     }
 
     private IEnumerable<Control?> ProtectItems() =>
@@ -894,7 +990,34 @@ public sealed class Ribbon : StackPanel
 
     // ---- Menus opened with the right button ----
 
-    public static ContextMenu CellMenu(WorkbookViewModel vm)
+    /// <summary>What can be done about a word that looks wrong: what it may have been meant to be comes first.</summary>
+    /// <param name="vm">The workbook.</param>
+    /// <param name="word">The word.</param>
+    /// <param name="replace">Writes something else in its place.</param>
+    internal static IEnumerable<Control?> WordItems(WorkbookViewModel vm, string word, Action<string> replace)
+    {
+        RelayCommand.MadeFor(vm.Shell);
+        var suggestions = vm.SuggestionsFor(word);
+        foreach (var s in suggestions ?? [])
+        {
+            var item = Ui.Said(Loc.F("Words_FixTo", s), new RelayCommand(() => replace(s)));
+            item.FontWeight = FontWeights.Bold;
+            item.Icon = s == suggestions![0] ? Ui.Lines(SpellingIcon) : null;
+            yield return item;
+        }
+        if (suggestions is null or { Count: 0 })
+        {
+            var none = Ui.Said(Loc.F(suggestions is null ? "Words_Busy" : "Words_None", word), vm.SpellingCommand);
+            none.IsEnabled = false;
+            yield return none;
+        }
+        yield return Ui.Said(Loc.F("Words_Keep", word), new RelayCommand(() => vm.KeepWord(word)));
+        yield return Ui.Item("Words_Options", vm.SpellingOptionsCommand);
+    }
+
+    /// <param name="vm">The workbook.</param>
+    /// <param name="word">A word of a cell that looks wrong and is meant.</param>
+    public static ContextMenu CellMenu(WorkbookViewModel vm, WordSpot? word = null)
     {
         var a = vm.Place.Area;
         var menu = new ContextMenu();
@@ -903,13 +1026,33 @@ public sealed class Ribbon : StackPanel
             Ui.Item("Tool_Cut", vm.CutCommand, keys: "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyCommand, keys: "Ctrl+C", icon: Ui.Glyph(0xE8C8)),
             Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), Ui.Item("Paste_Values", vm.PasteValuesCommand, keys: "Ctrl+Shift+V"), Ui.Item("Paste_More", vm.PastePanelCommand), null,
         };
+        if (vm.ShownAs == ViewKind.Breaks)
+        {
+            // That is what one is here for.
+            items.InsertRange(0, [Ui.Item("Break_Row", vm.BreakCommand, "row"), Ui.Item("Break_Col", vm.BreakCommand, "col"), Ui.Item("Break_None", vm.BreakCommand, "none"), Ui.Item("Breaks_Open", vm.BreaksCommand), null]);
+        }
         if (vm.CanPasteChart)
         {
-            items.Insert(3, Ui.Item("Paste_AsPicture", vm.PastePictureCommand));
+            items.Insert(items.Count - 3, Ui.Item("Paste_AsPicture", vm.PastePictureCommand));
         }
         if (vm.HasChoices)
         {
             items.InsertRange(0, [Ui.Item("Menu_Choose", vm.ChooseCommand, keys: "Alt+↓", icon: Ui.Lines(CheckIcon)), null]);
+        }
+        if (vm.ActiveSuspect is not null)
+        {
+            items.InsertRange(0, [Ui.Item("Menu_Suspect", vm.SuspectsCommand, keys: "F8", icon: Ui.Lines(SuspectIcon)), Ui.Item("Menu_Quiet", vm.QuietCommand), null]);
+        }
+        if (word is not null)
+        {
+            var sheet = vm.Sheet;
+            items.InsertRange(0, [.. WordItems(vm, word.Word, with => vm.PutRight(sheet, word, with)), null]);
+        }
+        if (vm.CorrectionAt(word?.At ?? vm.Place.Active) is { } corrected)
+        {
+            // What the program has done by itself can be had back, also when other things have been typed since.
+            RelayCommand.MadeFor(vm.Shell);
+            items.InsertRange(0, [Ui.Said(Loc.F("Words_TakeBack", string.Join(", ", corrected.Changes.Take(3).Select(c => c.From))), new RelayCommand(() => vm.TakeBack(corrected))), null]);
         }
         if (vm.IsInPivot)
         {
@@ -918,7 +1061,7 @@ public sealed class Ribbon : StackPanel
             {
                 items.AddRange([Ui.Item(group.Folded ? "Menu_PivotUnfold" : "Menu_PivotFold", vm.PivotFoldCommand, icon: Ui.Glyph(group.Folded ? 0xE710 : 0xE738)), Ui.Item("Menu_PivotFoldAll", vm.PivotFoldCommand, "all"), Ui.Item("Menu_PivotUnfoldAll", vm.PivotFoldCommand, "none"), null]);
             }
-            items.AddRange([Ui.Item("Menu_PivotRefresh", vm.PivotRefreshCommand, icon: Ui.Glyph(0xE72C)), Ui.Item("Menu_Pivot", vm.PivotCommand, icon: Ui.Lines(PivotIcon)), Ui.Item("Menu_Slicer", vm.SlicerCommand, icon: Ui.Lines(SlicerIcon)), Ui.Item("Menu_PivotDelete", vm.PivotDeleteCommand, icon: Ui.Glyph(0xE74D)), null]);
+            items.AddRange([Ui.Item("Menu_PivotRefresh", vm.PivotRefreshCommand, icon: Ui.Glyph(0xE72C)), Ui.Item("Menu_Pivot", vm.PivotCommand, icon: Ui.Lines(PivotIcon)), Ui.Item("Menu_PivotGroups", vm.PivotGroupsCommand), Ui.Item("Menu_PivotFields", vm.PivotFieldsCommand), Ui.Item("Menu_PivotChoose", vm.PivotChooseCommand, icon: Ui.Glyph(0xE71C)), Ui.Item("Menu_PivotChart", vm.PivotChartCommand, icon: Ui.Lines(ChartIcon)), Ui.Item("Menu_Slicer", vm.SlicerCommand, icon: Ui.Lines(SlicerIcon)), Ui.Item("Menu_PivotDelete", vm.PivotDeleteCommand, icon: Ui.Glyph(0xE74D)), null]);
         }
         if (vm.AreTableRows)
         {
@@ -1035,9 +1178,10 @@ public sealed class Ribbon : StackPanel
             }
             Fill(menu,
             [
-                Ui.Item("Shape_Change", vm.ShapeCommand, keys: "Enter", icon: Ui.Glyph(0xE70F)), .. shape.Drawing.Link is null ? (Control?[])[] : [Ui.Item("Menu_OpenLink", vm.OpenShapeLinkCommand, icon: Ui.Glyph(0xE71B))], null,
+                Ui.Item(shape.IsDiagram ? "Diagram_Menu" : "Shape_Change", vm.ShapeCommand, keys: "Enter", icon: Ui.Glyph(0xE70F)), .. shape.IsDiagram ? (Control?[])[Ui.Item("Diagram_Look", vm.ShapeLookCommand)] : [], .. shape.Drawing.Link is null ? (Control?[])[] : [Ui.Item("Menu_OpenLink", vm.OpenShapeLinkCommand, icon: Ui.Glyph(0xE71B))], null,
                 Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), null,
-                .. shape.Shape!.Part.IsLine ? (Control?[])[] : [Ui.Item("Shape_TurnRight", vm.TurnCommand, 90.0), Ui.Item("Shape_TurnLeft", vm.TurnCommand, -90.0)], order, null,
+                .. shape.Shape!.Part.IsLine ? (Control?[])[] : [Ui.Item("Connect_Menu", vm.ConnectCommand, icon: Ui.Lines("M4,20 L20,4 M12.5,4 H20 V11.5")), Ui.Item("Shape_TurnRight", vm.TurnCommand, 90.0), Ui.Item("Shape_TurnLeft", vm.TurnCommand, -90.0)], order, Ui.Item("Joined_Menu", vm.JoinShapesCommand),
+                .. shape.Shape!.Part.Children is null ? (Control?[])[] : [Ui.Item("Joined_TakeApart", vm.TakeApartCommand)], null,
                 Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), Ui.Item("Picture_Describe", vm.PicturesCommand), null,
                 Ui.Item("Shape_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
             ]);
@@ -1045,12 +1189,14 @@ public sealed class Ribbon : StackPanel
         }
         Fill(menu,
         [
+            .. vm.ChosenPicture is { Chart.Levers.Count: > 0 } ? (Control?[])[Ui.Item("Menu_PivotChoose", vm.PivotChooseCommand, keys: "Alt+↓", icon: Ui.Glyph(0xE71C))] : [],
             .. isChart ? (Control?[])
             [
                 Ui.Item("Chart_Change", vm.EditChartCommand, keys: "F2", icon: Ui.Glyph(0xE70F)), Ui.Item("Chart_Enlarge", vm.EnlargeCommand, keys: "Enter", icon: Ui.Glyph(0xE8A3)), null,
                 Ui.Item("Chart_Save", vm.SaveChartCommand, icon: Ui.Glyph(0xE74E)), null,
                 Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), Ui.Item("Tool_Paste", vm.PasteCommand, keys: "Ctrl+V", icon: Ui.Glyph(0xE77F)), null,
-            ] : [Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), null],
+            ] : vm.ChosenPicture is { IsSmartArt: true } ? [Ui.Item("Diagram_ForeignTitle", vm.DiagramCommand, keys: "Enter", icon: Ui.Glyph(0xE946)), null]
+                : [Ui.Item("Tool_Cut", vm.CopyPictureCommand, true, "Ctrl+X", icon: Ui.Glyph(0xE8C6)), Ui.Item("Tool_Copy", vm.CopyPictureCommand, false, "Ctrl+C", icon: Ui.Glyph(0xE8C8)), Ui.Item("Joined_Menu", vm.JoinShapesCommand), null],
             Ui.Item("Picture_Larger", vm.SizePictureCommand, 1, "+"), Ui.Item("Picture_Smaller", vm.SizePictureCommand, -1, "−"), Ui.Item("Picture_Describe", vm.PicturesCommand, keys: isChart ? null : "Enter"), null,
             Ui.Item("Picture_Delete", vm.DeletePictureCommand, keys: "Delete", icon: Ui.Glyph(0xE74D)),
         ]);
@@ -1063,6 +1209,7 @@ public sealed class Ribbon : StackPanel
         var items = new List<Control?>
         {
             Ui.Item("Menu_AddSheet", vm.AddSheetCommand), Ui.Item("Menu_RenameSheet", vm.SheetCommand, "rename"), Ui.Item("Menu_CopySheet", vm.SheetCommand, "copy"), Ui.Item("Menu_DeleteSheet", vm.SheetCommand, "delete"), null,
+            vm.IsTogether ? Ui.Item("Menu_Apart", vm.ApartCommand, keys: "Esc", icon: Ui.Glyph(0xE711)) : Ui.Item("Menu_Together", vm.TogetherCommand, icon: Ui.Lines(TogetherIcon)), Ui.Item("Menu_Gather", vm.GatherCommand, icon: Ui.Lines(GatherIcon)), null,
             Ui.Item("Menu_SheetLeft", vm.SheetCommand, "left"), Ui.Item("Menu_SheetRight", vm.SheetCommand, "right"), Ui.Item("Menu_HideSheet", vm.SheetCommand, "hide"), null,
             Ui.Item(vm.IsProtected ? "Menu_Unprotect" : "Menu_Protect", vm.ProtectCommand, icon: Ui.Glyph(vm.IsProtected ? 0xE785 : 0xE72E)),
         };

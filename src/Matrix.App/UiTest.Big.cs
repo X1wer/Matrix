@@ -140,6 +140,27 @@ internal sealed partial class UiTest
         Go("C3");
         await Steps("a step with the arrow", 40, 60, 400, _ => View.Grid.Press(Key.Down, ModifierKeys.None));
 
+        // The same with lines under words: a dictionary that knows nothing, and takes its time for every text.
+        var ownWords = host.Spelling;
+        var emptyWords = new Matrix.Shell.TestSpelling();
+        emptyWords.Words["hu-HU"] = [];
+        host.Spelling = new VerySlowSpelling(emptyWords, 3);
+        View.Grid.ScrollTo(0, 0);
+        await Looked();
+        Check(View.Grid.Lined.Count > 10, $"wrong words have lines ({View.Grid.Lined.Count})");
+        await Steps("a turn of the wheel, with lines under words", 100, 60, 400, _ => View.Grid.ScrollRows(3));
+        await Steps("a page down with them", 60, 90, 400, _ => View.Grid.Press(Key.PageDown, ModifierKeys.None));
+        await Steps("the scroll bar pulled through with them", 60, 90, 400, i => View.Grid.ScrollTo(i * 17_000, 0));
+        await Took("the lines of the last page", 3000, Looked);
+        Check(View.Grid.Lined.Count > 10, $"are there ({View.Grid.Lined.Count})");
+        Go("K3");
+        await Took("a slip typed and put right", 1500, () => Now(() => Type("hgoy")));
+        Same("hogy", Shown("K3"), "it is");
+        Shell.UndoCommand.Execute(null);
+        Shell.UndoCommand.Execute(null);
+        Same("", Shown("K3"), "and gone again");
+        host.Spelling = ownWords;
+
         Go("F2");
         await Took("the column selected", 1500, () => Now(() => View.Grid.Press(Key.Space, ModifierKeys.Control)));
         await Took("its sum is there", 3000, () => Until(() => Book.Sums.Length > 0, "a sum"));
@@ -155,6 +176,19 @@ internal sealed partial class UiTest
         await Took("a text typed beside it", 1500, () => Now(() => Type("megjegyzés")));
         await Took("a sum of the whole column typed", 3000, () => Now(() => Type("=SZUM(F:F)")));
         await Took("a condition for the whole column", 3000, () => Now(() => Type("=DARABTELI(C:C;C2)")));
+        Go("K1");
+        await Took("a million rows grouped by a formula", 20_000, () => Now(() => Type("=GROUPBY(D:D;G:G;SZUM;3)")));
+        var groups = Shown("L2");
+        Check(Shown("K2") == "Fajta 1" && groups.Length > 6 && !Book.Editor.HasTablesBehind, $"and it is there: {Shown("K1")}, {Shown("K2")}: {groups}");
+        // The first line of its kind that has a price.
+        Go("E22");
+        await Took("a number of its list typed", 6000, () => Now(() => Type("100000")));
+        Check(Shown("L2") != groups || Book.Editor.HasTablesBehind, $"the groups follow, or say that they do not yet: {Shown("L2")}, {Book.Editor.HasTablesBehind}");
+        await Took("that undone", 6000, () => Now(() => Shell.UndoCommand.Execute(null)));
+        await Took("all worked out anew", 60_000, () => Now(() => Book.RecalculateCommand.Execute(null)));
+        Same(groups, Shown("L2"), "and all is as before");
+        Go("K1");
+        await Took("the groups taken away", 3000, () => Now(() => Book.ClearCommand.Execute(null)));
 
         Go("I6");
         await Took("where that sum comes from", 2000, () => Now(() => Book.TraceCommand.Execute(null)));
@@ -214,6 +248,25 @@ internal sealed partial class UiTest
         await Took("and deleted", 2000, () => Now(() => Book.DeletePictureCommand.Execute(null)));
         Shell.UndoCommand.Execute(null);
         Shell.UndoCommand.Execute(null);
+
+        // The window cut in two: the beginning and the end of the list at once.
+        Go("A1");
+        await Took("the window cut in two", 1500, () => Now(() => Book.CutWindowCommand.Execute("rows")));
+        await Took("its lower part at the end of the list", 700, () => Now(() => View.Grid.ScrollPart(true, 1, A1.MaxRows - 12)));
+        Same((0, A1.MaxRows - 12), (Book.Place.First(true, 0), Book.Place.First(true, 1)), "the first and the last rows are seen together");
+        await Steps("the upper part scrolled", 40, 100, 400, _ => View.Grid.ScrollRows(3, 0));
+        await Steps("the lower part scrolled", 40, 100, 400, _ => View.Grid.ScrollRows(-3, 1));
+        View.Grid.BeginCutDrag(true, View.Grid.CutBarOf(true)!.Value.Top);
+        await Steps("the bar dragged", 30, 100, 400, i => View.Grid.DragCut(150 + (i * 8)));
+        await Took("and let go", 1500, () => Now(() => View.Grid.EndCutDrag(true)));
+        await Took("the window made one again", 1500, () => Now(() => Book.CutWindowCommand.Execute("none")));
+        for (var i = 0; i < 3; i++)
+        {
+            Shell.UndoCommand.Execute(null);
+        }
+        Check(!Book.IsWindowCut, "and all of it undone");
+        await Took("pages asked for", 700, () => Now(() => Book.LookAtCommand.Execute(ViewKind.Pages)));
+        Check(Sheet.ViewAs == ViewKind.Normal && Shell.Toast?.Contains("sornál hosszabb", StringComparison.Ordinal) == true, "so many pages are only shown in the preview, and that is said");
 
         Go("G2");
         View.Grid.Press(Key.Space, ModifierKeys.Control);

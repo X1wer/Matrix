@@ -95,6 +95,20 @@ public sealed partial class Calculator(Workbook book)
     private readonly Dictionary<Sheet, Index> _index = [];
     private readonly HashSet<Formula> _volatile = [];
     private readonly HashSet<Formula> _seesHidden = [];
+
+    /// <summary>Formulas that find their cells while they are worked out (INDIRECT, OFFSET, a range between two places): nobody tells them that something has spilled there.</summary>
+    private readonly HashSet<Formula> _byPlace = [];
+
+    /// <summary>Results have come to lie on other cells, or have left some, in this round.</summary>
+    private bool _hasMoved;
+
+    /// <summary>Formulas that spread over what they read themselves: found in a circle once, and twice, since the calculation began.</summary>
+    private readonly HashSet<Formula> _once = [], _over = [];
+
+    /// <summary>Those that show the error of a circle: whoever takes part in it may do so without being among what they read, so nobody would tell them when it is broken.</summary>
+    private readonly HashSet<Formula> _told = [];
+
+    internal bool IsInCircle(Formula f) => _told.Contains(f);
     private readonly List<Formula> _dirty = [];
     private readonly Queue<(Sheet Sheet, int Row, int Col)> _changed = new();
     private readonly List<RangeNode> _looked = [];
@@ -211,6 +225,7 @@ public sealed partial class Calculator(Workbook book)
     /// <summary>Makes sure a formula's result is current; false when that would need the formula itself.</summary>
     private bool Fresh(Formula f)
     {
+        // A "what if" table is never dirty: it is worked out when everything else is done, and what reads it then once more.
         if (!f.Dirty)
         {
             return true;
@@ -218,14 +233,14 @@ public sealed partial class Calculator(Workbook book)
         switch (f.Mark)
         {
             case Unvisited:
-                using (StopSign.Hold())
+                using (Whole())
                 {
                     // Broken off in the middle, it would leave a result behind that is none.
                     Work(f);
                 }
                 return true;
             case InCircle:
-                using (StopSign.Hold())
+                using (Whole())
                 {
                     Evaluate(f);
                 }
@@ -245,6 +260,9 @@ public sealed partial class Calculator(Workbook book)
     /// <summary>The values of areas that several formulas read, as long as nothing in them changes.</summary>
     private readonly List<KnownRange> _known = [];
 
+    /// <summary>A sum over twelve sheets asks for three columns of each in turn: if fewer were kept, none would be there when it is asked for again.</summary>
+    private const int MostKnown = 128;
+
     /// <summary>The values of an area, taken out of the cells once for all who ask before something in it changes. Nobody may write into them.</summary>
     internal KnownRange Known(Sheet s, Area a)
     {
@@ -260,7 +278,7 @@ public sealed partial class Calculator(Workbook book)
         if (Fill(s, a, values.Data))
         {
             // Together they may hold no more than one area of the greatest size.
-            while (_known.Count == 16 || _known.Count > 0 && _known.Sum(k => k.Area.Count) + a.Count > ArrayVal.MaxCells)
+            while (_known.Count == MostKnown || _known.Count > 0 && _known.Sum(k => k.Area.Count) + a.Count > ArrayVal.MaxCells)
             {
                 _known.RemoveAt(0);
             }
@@ -366,7 +384,7 @@ public sealed partial class Calculator(Workbook book)
     {
         for (var i = _known.Count - 1; i >= 0; i--)
         {
-            if (_known[i].Area.Contains(row, col) && _known[i].Sheet == s)
+            if (_known[i].Sheet == s && _known[i].Area.Contains(row, col))
             {
                 _known.RemoveAt(i);
             }
@@ -469,7 +487,7 @@ public sealed partial class Calculator(Workbook book)
         f.Col = col;
         f.Volatile = false;
         f.Mark = 0;
-        if (f.Tree is null || f.Kind == FormulaKind.DataTable)
+        if (f.Tree is null)
         {
             f.CanCalculate = false;
             f.Inputs = [];
@@ -477,7 +495,15 @@ public sealed partial class Calculator(Workbook book)
         }
         _inputs.Clear();
         _names.Clear();
+        _network++;
         Collect(f.Tree, f, s, _inputs, 0);
+        if (f is { Kind: FormulaKind.DataTable, ArrayArea: { } results })
+        {
+            _tables.Add(f);
+            var (above, left) = HeadsOf(results);
+            _inputs.Add(NodeFor(s, above));
+            _inputs.Add(NodeFor(s, left));
+        }
         f.Inputs = _inputs.Count < 8 ? Different(_inputs) : [.. _inputs.Distinct()];
         foreach (var n in f.Inputs)
         {
@@ -518,8 +544,17 @@ public sealed partial class Calculator(Workbook book)
             }
         }
         f.Inputs = [];
+        _network++;
+        _tables.Remove(f);
+        _plain.Remove(f);
+        _late.Remove(f);
         _volatile.Remove(f);
         _seesHidden.Remove(f);
+        _byPlace.Remove(f);
+        _told.Remove(f);
+        _groupings.Remove(f);
+        _newest.Remove(f);
+        OutsideVersion += _outside.Remove(f) ? 1 : 0;
         f.Sheet?.Blocked.Remove(f);
         Fill(f, null);
         // It may still stand in the list of waiting formulas; without a sheet it is passed over there.
@@ -539,13 +574,20 @@ public sealed partial class Calculator(Workbook book)
         while (node is BinaryNode { Left: BinaryNode } chain)
         {
             Collect(chain.Right, f, home, inputs, depth);
-            f.Volatile |= chain.Op == Op.Range;
+            if (chain.Op == Op.Range)
+            {
+                f.Volatile = true;
+                _byPlace.Add(f);
+            }
             node = chain.Left;
         }
         switch (node)
         {
+            case AreaNode { Sheet.Book: not null } or NameNode { Sheet.Book: not null }:
+                OutsideVersion += _outside.Add(f) ? 1 : 0;
+                break;
             case AreaNode a:
-                if (a.At(f.Row, f.Col) is { } area && a.Sheet?.IsDeleted != true && a.Sheet?.Book is null)
+                if (a.At(f.Row, f.Col) is { } area && a.Sheet?.IsDeleted != true)
                 {
                     foreach (var s in SheetsOf(a.Sheet, home))
                     {
@@ -554,7 +596,7 @@ public sealed partial class Calculator(Workbook book)
                 }
                 break;
             case NameNode n:
-                if (n.Sheet?.Book is null && book.FindName(n.Name, n.Sheet is null ? home : book.FindSheet(n.Sheet.Name)) is { Tree: { } tree } name)
+                if (book.FindName(n.Name, n.Sheet is null ? home : book.FindSheet(n.Sheet.Name)) is { Tree: { } tree } name)
                 {
                     if (_names.Add(name))
                     {
@@ -589,19 +631,36 @@ public sealed partial class Calculator(Workbook book)
                 {
                     // What lies between two computed corners is not known in advance.
                     f.Volatile = true;
+                    _byPlace.Add(f);
                 }
                 break;
             case CallNode c:
                 f.Volatile |= c.Function?.Volatile == true;
+                if (c.Name is "INDIRECT" or "OFFSET")
+                {
+                    _byPlace.Add(f);
+                }
                 if (c.Name is "SUBTOTAL" or "AGGREGATE")
                 {
                     _seesHidden.Add(f);
+                }
+                if (IsWatched(c))
+                {
+                    _groupings.Add(f);
+                }
+                if (c.Function is { IsNewest: true })
+                {
+                    _newest.Add(f);
+                }
+                if (c.Sheet?.Book is not null)
+                {
+                    OutsideVersion += _outside.Add(f) ? 1 : 0;
                 }
                 for (var i = 0; i < c.Args.Count; i++)
                 {
                     // ROW(A1) needs to know where A1 is, not what is in it: it may even stand in A1 itself.
                     var onlyPlace = c.Name is "ROW" or "COLUMN" or "ROWS" or "COLUMNS" or "ISREF" or "SHEET" or "AREAS" || c.Name == "OFFSET" && i == 0;
-                    if (!(onlyPlace && c.Args[i] is AreaNode or TableNode && onlyPlace))
+                    if (!(onlyPlace && c.Args[i] is AreaNode { Sheet: null or { Book: null } } or TableNode && onlyPlace))
                     {
                         Collect(c.Args[i], f, home, inputs, depth);
                     }
@@ -610,6 +669,10 @@ public sealed partial class Calculator(Workbook book)
                 {
                     Collect(body, f, home, inputs, depth + 1);
                 }
+                break;
+            case FunctionNode n:
+                f.Volatile |= n.Function.Volatile;
+                _newest.Add(f);
                 break;
             case InvokeNode i:
                 Collect(i.Target, f, home, inputs, depth);
@@ -681,6 +744,10 @@ public sealed partial class Calculator(Workbook book)
         foreach (var b in s.Blocked)
         {
             MakeDirty(b);
+        }
+        if (_tables.Count > 0 && (old?.IsBlank ?? true) != (now?.IsBlank ?? true))
+        {
+            _late.UnionWith(_tables.Where(t => !_plain.Contains(t) && t.Tree is not null));
         }
         _changed.Enqueue((s, row, col));
     }
@@ -754,24 +821,61 @@ public sealed partial class Calculator(Workbook book)
     }
 
     /// <summary>After reading a file: the formulas keep the results the file holds, except those without one.</summary>
-    internal void Load(IEnumerable<Formula> withoutResult)
+    /// <param name="isOwn">This program has written the file.</param>
+    internal void Load(IEnumerable<Formula> withoutResult, bool isOwn)
     {
         Build(dirty: false);
+        // What had no room is tried again: only then does it know what it waits for.
+        foreach (var f in _unsure.Where(f => f.Kind == FormulaKind.Dynamic || isOwn).ToList())
+        {
+            MakeDirty(f);
+            _changed.Enqueue((f.Sheet!, f.Row, f.Col));
+        }
+        _unsure.Clear();
         // Files of earlier versions may have results in tables that must not be there.
         foreach (var f in withoutResult.Concat(book.Tables.SelectMany(t => t.Sheet.Spills.Values.Where(f => f.Kind == FormulaKind.Dynamic && f.Filled is { } filled && t.Area.Overlaps(filled)))).Distinct().ToList())
         {
             MakeDirty(f);
             _changed.Enqueue((f.Sheet!, f.Row, f.Col));
         }
+        foreach (var f in _tables.Where(f => f.IsBehind))
+        {
+            // One that was behind when the file was saved is tried once more; when it still takes too long it says so again. Excel puts the same sign on tables that are all right.
+            f.IsBehind = isOwn;
+            if (isOwn)
+            {
+                _late.Add(f);
+            }
+        }
+        if (isOwn)
+        {
+            GroupingsLoaded();
+        }
     }
+
+    /// <summary>What a file cannot say: results that had no room are an error like any other there, and a circle is a zero.</summary>
+    private readonly List<Formula> _unsure = [];
+
+    // One array formula for several cells has a zero in each of them.
+    private static bool IsUnsure(Formula f) => f is { Tree: not null, HasStoredResult: true } && (f.Results is null || f.Kind == FormulaKind.Array && Array.TrueForAll(f.Results.Data, v => v.IsEmpty || v is { IsNumber: true, Number: 0 })) && (f is { Kind: FormulaKind.Dynamic, Result.IsError: true }
+        || f.Result is { IsNumber: true, Number: 0 } && f.Kind != FormulaKind.DataTable && f.Attributes?.Any(a => a.Name.LocalName == "ca" && a.Value is "1" or "true") == true);
 
     private void Build(bool dirty)
     {
+        _unsure.Clear();
         _rebuild = false;
         _known.Clear();
         _index.Clear();
         _volatile.Clear();
         _seesHidden.Clear();
+        _byPlace.Clear();
+        _told.Clear();
+        _groupings.Clear();
+        _newest.Clear();
+        _outside.Clear();
+        _tables.Clear();
+        _plain.Clear();
+        _late.Clear();
         _dirty.Clear();
         _changed.Clear();
         foreach (var s in book.Sheets)
@@ -791,9 +895,27 @@ public sealed partial class Calculator(Workbook book)
                 }
                 f.Dirty = false;
                 Register(f, s, row, col);
+                if (!dirty && IsUnsure(f))
+                {
+                    _unsure.Add(f);
+                }
                 if (f.Results is not null || f.Kind is FormulaKind.Array)
                 {
-                    Fill(f, f.Kind == FormulaKind.Array ? f.ArrayArea : f.Results is { } r ? new Area(row, col, row + r.Rows - 1, col + r.Cols - 1) : null);
+                    var area = f.Kind is FormulaKind.Array or FormulaKind.DataTable ? f.ArrayArea : f.Results is { } r ? new Area(row, col, row + r.Rows - 1, col + r.Cols - 1) : (Area?)null;
+                    if (f.Kind == FormulaKind.Dynamic && area is { } wanted && IsTaken(s, wanted))
+                    {
+                        // Rows or columns between two results are gone, or a file says so: they would lie on each other. The one further up has the cells, as everywhere.
+                        (f.Aside, f.Results, f.Filled) = (f.Results, null, null);
+                        s.Blocked.Add(f);
+                        if (!dirty)
+                        {
+                            _unsure.Add(f);
+                        }
+                    }
+                    else
+                    {
+                        Fill(f, area);
+                    }
                 }
                 if (dirty)
                 {
@@ -803,10 +925,38 @@ public sealed partial class Calculator(Workbook book)
         }
     }
 
+    private static bool IsTaken(Sheet s, Area a)
+    {
+        if (s.Spills.Count == 0)
+        {
+            return false;
+        }
+        for (var r = a.Row1; r <= a.Row2; r++)
+        {
+            for (var c = a.Col1; c <= a.Col2; c++)
+            {
+                if (s.Spills.ContainsKey(Sheet.Key(r, c)))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private void MakeDirty(Formula f)
     {
-        if (!f.Dirty && f.Tree is not null && f.Kind != FormulaKind.DataTable)
+        if (f.Kind == FormulaKind.DataTable)
         {
+            if (f.Tree is not null && !_isTrying)
+            {
+                _late.Add(f);
+            }
+            return;
+        }
+        if (!f.Dirty && f.Tree is not null)
+        {
+            Remember(f);
             f.Dirty = true;
             f.Mark = 0;
             _dirty.Add(f);
@@ -817,10 +967,15 @@ public sealed partial class Calculator(Workbook book)
         }
     }
 
+    /// <summary>The workbook is being read: nobody has it yet, so nothing is lost when the user calls that off in the middle of a formula that takes for ever.</summary>
+    internal bool IsBeingRead { get; set; }
+
+    private StopSign.Pause Whole() => IsBeingRead ? default : StopSign.Hold();
+
     /// <summary>Works out everything again, as after opening a file from a program that stores no results.</summary>
     public void RecalculateAll()
     {
-        using var pause = StopSign.Hold();
+        using var pause = Whole();
         Build(dirty: true);
         Recalculate();
     }
@@ -831,8 +986,10 @@ public sealed partial class Calculator(Workbook book)
     /// <summary>Brings every result up to date after changes.</summary>
     public void Recalculate()
     {
-        using var pause = StopSign.Hold();
+        using var pause = Whole();
         Version++;
+        _tableClock = null;
+        _groupingClock.Reset();
         if (_rebuild)
         {
             Build(dirty: true);
@@ -845,8 +1002,19 @@ public sealed partial class Calculator(Workbook book)
                 _changed.Enqueue((f.Sheet!, f.Row, f.Col));
             }
         }
+        foreach (var f in _told)
+        {
+            if (!f.Dirty)
+            {
+                MakeDirty(f);
+                _changed.Enqueue((f.Sheet!, f.Row, f.Col));
+            }
+        }
         Rounds();
         _changed.Clear();
+        _isAskedFor = false;
+        // Whoever tries something later has a time of his own.
+        _tableClock = null;
         // They are large, and the next change makes most of them useless.
         _known.Clear();
         foreach (var n in _looked)
@@ -862,13 +1030,27 @@ public sealed partial class Calculator(Workbook book)
 
     private void Rounds()
     {
+        _once.Clear();
+        _over.Clear();
+        (_hasMoved, _again) = (false, 0);
         // Array results may land on cells other formulas read: then those are worked out in another round.
         for (var round = 0; round < 40; round++)
         {
+            if (round == 30 && !_isTrying && _late.Count > 0)
+            {
+                // Something goes round in a circle and never comes to rest: the tables do not wait for it any longer.
+                _changed.Clear();
+                WorkOutTables();
+            }
             Spread();
             if (_dirty.Count == 0)
             {
-                break;
+                if (_isTrying || !WorkOutTables())
+                {
+                    break;
+                }
+                Again();
+                continue;
             }
             _pass++;
             // Formulas can be added to the list while it is worked through.
@@ -880,12 +1062,32 @@ public sealed partial class Calculator(Workbook book)
                 }
             }
             _dirty.Clear();
-            if (_changed.Count == 0)
+            Again();
+            if (_changed.Count == 0 && _late.Count == 0 && _dirty.Count == 0)
             {
                 break;
             }
         }
+        if (!_isTrying)
+        {
+            // What is left are tables that depend on each other in turns: they stay as they are.
+            _late.Clear();
+        }
     }
+
+    private void Again()
+    {
+        if (_hasMoved && ++_again < 9)
+        {
+            foreach (var f in _byPlace)
+            {
+                MakeDirty(f);
+            }
+        }
+        _hasMoved = false;
+    }
+
+    private int _again;
 
     /// <summary>Marks every formula that depends, directly or not, on a changed cell.</summary>
     private void Spread()
@@ -957,11 +1159,18 @@ public sealed partial class Calculator(Workbook book)
         n.Marked = _spread;
         if (n.User is { } one)
         {
-            MakeDirty(one);
+            Mark(one);
             return;
         }
         foreach (var f in n.Users)
         {
+            Mark(f);
+        }
+
+        void Mark(Formula f)
+        {
+            // A trial is over before anybody looks: the results are still those of now.
+            f.IsBehind |= !_isTrying;
             MakeDirty(f);
         }
     }
@@ -1131,8 +1340,17 @@ public sealed partial class Calculator(Workbook book)
         _path.Add(f);
         Compute(f);
         _path.RemoveAt(_path.Count - 1);
-        if (_circular.Remove(f))
+        var isCircle = _circular.Remove(f);
+        if (!_isTrying && (isCircle || _over.Contains(f) || _told.Count > 0))
         {
+            _ = isCircle || _over.Contains(f) ? _told.Add(f) : _told.Remove(f);
+        }
+        if (isCircle)
+        {
+            if (f.Kind != FormulaKind.Normal && !_once.Add(f))
+            {
+                _over.Add(f);
+            }
             if (f.Kind != FormulaKind.Normal)
             {
                 f.Sheet!.Blocked.Remove(f);
@@ -1148,6 +1366,7 @@ public sealed partial class Calculator(Workbook book)
     {
         if (f.Result != result)
         {
+            Remember(f);
             f.Result = result;
             f.Sheet!.Changed = true;
             if (_known.Count > 0)
@@ -1203,14 +1422,97 @@ public sealed partial class Calculator(Workbook book)
         return waiting;
     }
 
+    /// <summary>
+    /// The results of a formula stay as they are, because nobody here can work them out again (or not now). They still have to share the sheet with everything else: what somebody has typed
+    /// into them has the right of way, and when that goes, or the formula comes back after it was deleted, they are there again.
+    /// </summary>
+    private void Stay(Formula f)
+    {
+        if (f.Kind != FormulaKind.Dynamic || (f.Results ?? f.Aside) is not { } r || r.Rows == 1 && r.Cols == 1)
+        {
+            return;
+        }
+        var s = f.Sheet!;
+        var area = new Area(f.Row, f.Col, f.Row + r.Rows - 1, f.Col + r.Cols - 1);
+        s.Blocked.Remove(f);
+        if (!IsFree(s, area, f))
+        {
+            Remember(f);
+            f.Aside = r;
+            s.Blocked.Add(f);
+            Publish(f, null, null);
+            Show(f, ErrorCode.Spill);
+        }
+        else if (f.Filled is null)
+        {
+            Remember(f);
+            f.Aside = null;
+            MakeRoom(s, area, f);
+            Publish(f, r, area);
+            Show(f, r[0, 0] is { IsEmpty: false } first ? first : 0.0);
+        }
+    }
+
+    /// <summary>Of two results that want the same cells the one further up (or to the left) gets them; <see cref="IsFree"/> has seen that the others stand further down.</summary>
+    private void MakeRoom(Sheet s, Area area, Formula f)
+    {
+        foreach (var other in s.Spills.Where(p => p.Value != f && area.Contains((int)(p.Key >> 14), (int)(p.Key & 16383))).Select(p => p.Value).Distinct().ToList())
+        {
+            Remember(other);
+            // One that is not worked out here has only these.
+            other.Aside = other.CanCalculate && !other.IsGivenUp ? null : other.Results;
+            Publish(other, null, null);
+            s.Blocked.Add(other);
+            Show(other, ErrorCode.Spill);
+            _changed.Enqueue((s, other.Row, other.Col));
+        }
+    }
+
     private void Compute(Formula f)
     {
+        // Another formula may have asked for this one while it was watched itself; its time is not that of this one.
+        var (outer, ran) = (WorkGuard.Pause(), _groupingClock.IsRunning);
+        _groupingClock.Stop();
+        try
+        {
+            ComputeAlone(f);
+        }
+        finally
+        {
+            WorkGuard.Resume(outer);
+            if (ran)
+            {
+                _groupingClock.Start();
+            }
+        }
+    }
+
+    private void ComputeAlone(Formula f)
+    {
+        if (f.KeepsLast)
+        {
+            f.CanCalculate = false;
+            Stay(f);
+            return;
+        }
         var s = f.Sheet!;
         var e = new Eval(book, s, f.Row, f.Col);
         CellValue result;
         ArrayVal? results = null;
+        var guard = Watched(f);
+        if (guard?.IsUp == true)
+        {
+            // Not even begun: a short one is not looked at before it is through, and there may be thousands of them.
+            GiveUp(f);
+            return;
+        }
         try
         {
+            if (guard is not null)
+            {
+                _groupingClock.Start();
+                guard.Enter();
+            }
             var v = e.Run(f.Tree!, f.Kind != FormulaKind.Normal);
             if (f.Kind == FormulaKind.Normal)
             {
@@ -1226,23 +1528,44 @@ public sealed partial class Calculator(Workbook book)
         {
             result = _path.Count > 1 ? ErrorCode.Circular : ErrorCode.Num;
         }
+        catch (Exception x) when (guard is not null && guard.Over is WorkLimit.Time or WorkLimit.StepTime && WorkGuard.IsStop(x))
+        {
+            GiveUp(f);
+            return;
+        }
         catch (Exception x) when (x is FormulaLimitException || WorkGuard.IsStop(x))
         {
             // A macro that is broken off takes back everything it has done, this result included.
             result = ErrorCode.Num;
+        }
+        finally
+        {
+            if (guard is not null)
+            {
+                guard.Leave();
+                _groupingClock.Stop();
+            }
+        }
+        if (_circular.Contains(f) || _over.Contains(f))
+        {
+            // Its results would lie on what it reads: shown for a moment, they would begin the same round again and again.
+            (result, results) = (ErrorCode.Circular, null);
         }
         if (e.Unsupported)
         {
             f.CanCalculate = false;
             if (f.HasStoredResult)
             {
+                Stay(f);
                 return;
             }
             results = null;
         }
         else
         {
-            f.CanCalculate = true;
+            (f.CanCalculate, f.IsBehind) = (true, false);
+            f.IsGivenUp &= _isTrying;
+            f.Aside = _isTrying ? f.Aside : null;
         }
         if (result.IsEmpty)
         {
@@ -1256,14 +1579,7 @@ public sealed partial class Calculator(Workbook book)
                 var area = new Area(f.Row, f.Col, f.Row + results.Rows - 1, f.Col + results.Cols - 1);
                 if (IsFree(s, area, f))
                 {
-                    // Of two results that want the same cells the one further up (or to the left) gets them.
-                    foreach (var other in s.Spills.Where(p => p.Value != f && area.Contains((int)(p.Key >> 14), (int)(p.Key & 16383))).Select(p => p.Value).Distinct().ToList())
-                    {
-                        Publish(other, null, null);
-                        s.Blocked.Add(other);
-                        Show(other, ErrorCode.Spill);
-                        _changed.Enqueue((s, other.Row, other.Col));
-                    }
+                    MakeRoom(s, area, f);
                     Publish(f, results, area);
                 }
                 else
@@ -1288,6 +1604,7 @@ public sealed partial class Calculator(Workbook book)
     /// <summary>Puts array results on their cells; what reads those cells is told when something is different there.</summary>
     private void Publish(Formula f, ArrayVal? results, Area? area)
     {
+        Remember(f);
         var old = f.Results;
         var oldArea = f.Filled;
         f.Results = results;
@@ -1300,6 +1617,7 @@ public sealed partial class Calculator(Workbook book)
             return;
         }
         Fill(f, area);
+        _hasMoved = true;
         f.Sheet!.Changed = true;
         _known.RemoveAll(k => k.Sheet == f.Sheet);
         if (oldArea is not null)
@@ -1350,7 +1668,7 @@ public sealed partial class Calculator(Workbook book)
                 return false;
             }
         }
-        return s.Spills.Count == 0 || !s.Spills.Any(p => p.Value != f && (p.Value.Kind == FormulaKind.Array || Sheet.Key(p.Value.Row, p.Value.Col) < Sheet.Key(f.Row, f.Col)) && area.Contains((int)(p.Key >> 14), (int)(p.Key & 16383)));
+        return s.Spills.Count == 0 || !s.Spills.Any(p => p.Value != f && (p.Value.Kind is FormulaKind.Array or FormulaKind.DataTable || Sheet.Key(p.Value.Row, p.Value.Col) < Sheet.Key(f.Row, f.Col)) && area.Contains((int)(p.Key >> 14), (int)(p.Key & 16383)));
     }
 
     private static void Fill(Formula f, Area? area)

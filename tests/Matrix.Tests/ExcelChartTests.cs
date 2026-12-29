@@ -25,17 +25,30 @@ public partial class ExcelChartTests
 
     private static readonly Lazy<Dictionary<string, byte[]>> Files = new(() =>
     {
-        using var zip = new ZipArchive(new MemoryStream(PivotExcelTests.Sample("charts-by-excel.zip")));
-        return zip.Entries.ToDictionary(e => e.FullName, e =>
+        var all = new Dictionary<string, byte[]>();
+        foreach (var name in (string[])["charts-by-excel.zip", "more-charts-by-excel.zip"])
         {
-            using var from = e.Open();
-            using var to = new MemoryStream();
-            from.CopyTo(to);
-            return to.ToArray();
-        });
+            using var zip = new ZipArchive(new MemoryStream(PivotExcelTests.Sample(name)));
+            foreach (var e in zip.Entries)
+            {
+                using var from = e.Open();
+                using var to = new MemoryStream();
+                from.CopyTo(to);
+                all.Add(e.FullName, to.ToArray());
+            }
+        }
+        return all;
     });
 
-    public static TheoryData<string> Parts => ["bubble", "radar", "mixed", "trend", "falls", "bins"];
+    public static TheoryData<string> Parts => ["bubble", "radar", "mixed", "trend", "falls", "bins", "stock", "tree", "burst", "box", "funnel", "surface", "errors", "table", "mix", "more", "ends", "paint", "odd", "hide"];
+
+    /// <summary>A sheet of a sample, as the program reads it.</summary>
+    internal static Workbook Book(string part) => XlsxReader.Read(Bytes(part), Hu);
+
+    internal static byte[] Bytes(string part) => Files.Value[part + ".xlsx"];
+
+    /// <summary>What has been measured in the picture Excel itself makes of a part: "sheet|error|low|high" and "sheet|box|first|middle|third|low|high|mean|far …".</summary>
+    internal static string[] Measured(string part) => System.Text.Encoding.UTF8.GetString(Files.Value[part + ".measured.txt"]).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     private sealed record Said(string Sheet, List<(int Kind, int Group, double Min, double Max, double Step)> Axes, List<(int Kind, int Order, int Period, string Words)> Trends, int Series, int Count, double Width);
 
@@ -87,16 +100,16 @@ public partial class ExcelChartTests
     public void TheyComeOutAsInExcel(string part)
     {
         var book = XlsxReader.Read(Files.Value[part + ".xlsx"], Hu);
-        // Funnels, bars with lines and columns with points are not drawn, and that is said.
-        Assert.Equal(part is "falls" or "mixed" ? ["charts"] : [], book.Notices);
+        // Columns with a radar or a pie among them are the only ones that are not drawn; that is said.
+        Assert.Equal(part == "mix" ? ["charts"] : [], book.Notices);
         var wrong = new List<string>();
         foreach (var said in SaidOf(part))
         {
             var sheet = book.FindSheet(said.Sheet)!;
-            var chart = Chart.Of(sheet, Drawing.Of(sheet).Single());
-            Assert.Equal(said.Sheet is "funnel" or "bar line" or "points", chart is null);
-            if (chart is null)
+            Assert.Single(Drawing.Of(sheet));
+            if (Chart.Of(sheet, Drawing.Of(sheet).Single()) is not { } chart)
             {
+                Assert.True(said.Sheet is "column radar" or "column pie", said.Sheet);
                 continue;
             }
             var data = ChartData.Of(chart, sheet);
@@ -106,16 +119,21 @@ public partial class ExcelChartTests
             // What Excel says of an axis of dates are days, which are not written as numbers.
             foreach (var a in said.Axes.Where(a => a.Max > a.Min && a.Max is < 40000 or > 50000))
             {
+                // Of a surface the steps are the colours: here there are never more than seven, whatever the size. From above no heights are written, and what is not shown has no numbers.
+                if (chart.Groups[0].IsSurface || chart.Axes.Any(x => x.LogBase is not null) || chart.Groups.Any(g => chart.AxesOf(g) is var (x, y) && (x.IsHidden || y.IsHidden) && g.Kind == ChartKind.Scatter))
+                {
+                    continue;
+                }
                 // Bubbles stay inside as a whole here; how Excel chooses the ends for them is not known, but they are no more than two steps apart.
-                // Two radars have another radius here, so other steps; and once a trend ends within a hundredth of a step of where another line is needed.
-                double Off((double Min, double Max, double Step) x) => chart.Groups[0].Kind == ChartKind.Bubble ? 2 * a.Step : said.Sheet is "close" or "labels" or "exp from one" ? a.Step : 0;
+                // Two radars have another radius here, so other steps; with its first axis switched off a chart ends a step later there than with the second one; and once a trend ends within a hundredth of a step of where another line is needed.
+                double Off((double Min, double Max, double Step) x) => chart.Groups[0].Kind == ChartKind.Bubble ? 2 * a.Step : said.Sheet is "close" or "labels" or "exp from one" or "first off" ? a.Step : 0;
                 if (!axes.Exists(x => Math.Abs(x.Min - a.Min) <= Off(x) + 1e-9 && Math.Abs(x.Max - a.Max) <= Off(x) + 1e-9 && (a.Step == 0 || Off(x) > 0 || Same(x.Step, a.Step))))
                 {
                     wrong.Add($"{said.Sheet}: axis {a}, here {string.Join(" ", axes)}");
                 }
             }
             // The line of a Pareto chart belongs to its columns there; and of two series in a waterfall it has switched off the second.
-            Assert.Equal(said.Series + (part, said.Sheet) switch { ("bins", "pareto" or "pareto numbers") => 1, ("falls", "two") => -1, _ => 0 }, chart.Groups.Sum(g => g.Series.Count));
+            Assert.Equal(said.Series + (part, said.Sheet) switch { ("bins", "pareto" or "pareto numbers") => 1, ("falls", "two") or ("tree" or "burst" or "funnel", "two series" or "numbers") => -1, _ => 0 }, chart.Groups.Sum(g => g.Series.Count));
             var trends = chart.Groups.SelectMany(g => g.Series).SelectMany(s => s.Trends).ToList();
             var kinds = said.Trends.Select(t => (t.Kind switch { -4132 => TrendKind.Linear, -4133 => TrendKind.Logarithmic, 3 => TrendKind.Polynomial, 4 => TrendKind.Power, 5 => TrendKind.Exponential, _ => TrendKind.Average }, t.Kind == 3 ? t.Order : t.Kind == 6 ? t.Period : 0));
             Assert.Equal(kinds, trends.Select(t => (t.Kind, t.Kind == TrendKind.Polynomial ? t.Order : t.Kind == TrendKind.Average ? t.Period : 0)));
@@ -141,6 +159,10 @@ public partial class ExcelChartTests
         var saved = XlsxWriter.Write(book);
         var (before, after) = (OoxmlPackage.Read(file), OoxmlPackage.Read(saved));
         var faults = Faults(file);
+        if (part is not ("mix" or "stock"))
+        {
+            Assert.All(book.Sheets, s => Assert.All(Drawing.Of(s), d => Assert.NotNull(Chart.Of(s, d))));
+        }
         foreach (var name in before.PartNames.Where(p => p.StartsWith("xl/charts/", StringComparison.Ordinal) || p.StartsWith("xl/drawings/", StringComparison.Ordinal)))
         {
             Assert.Equal(before.Bytes(name), after.Bytes(name));

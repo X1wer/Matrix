@@ -207,6 +207,99 @@ public class WordTests
         Assert.True(part.Text.Paragraphs[0].Runs[0].Bold);
     }
 
+    /// <summary>After the cells come their notes, without the name of who wrote them, and without conversations.</summary>
+    [Fact]
+    public void WordsOfNotesArePutRight()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "almma/körte|pirros");
+        c.Ed.SetNote(c.S, new CellPos(1, 1), "szépp alma\nés szépp körte");
+        c.Ed.SetNote(c.S, new CellPos(0, 3), "nagyonn szép");
+        Assert.Equal("A1:almma B2:pirros D1:nagyonn B2:szépp B2:szépp", All(Walk(c)));
+        Assert.Equal("B2:pirros B2:szépp B2:szépp", All(Walk(c, "A2:C2")));
+        var w = Walk(c, "B1:D5");
+        Assert.False(w.Next()!.InNote);
+        w.Skip();
+        Assert.True(w.Next()!.InNote);
+        w.Fix("nagyon");
+        Assert.Equal("nagyon szép", c.S.Notes.At(0, 3)!.Body);
+        w.Next();
+        var before = c.Book.History.Position;
+        Assert.Equal(2, w.FixAll("szép"));
+        Assert.Equal("szép alma\nés szép körte", c.S.Notes.At(1, 1)!.Body);
+        Assert.Equal(before + 1, c.Book.History.Position);
+        Assert.Null(w.Next());
+        c.Book.History.Undo();
+        Assert.Equal("szépp alma\nés szépp körte", c.S.Notes.At(1, 1)!.Body);
+        // A note that has gone meanwhile is no trouble.
+        var again = Walk(c, "B2");
+        again.Next();
+        again.Skip();
+        again.Next();
+        c.Ed.DeleteNotes(c.S, [Calc.Range("B2")]);
+        again.Fix("szép");
+        Assert.Null(again.Next());
+        Assert.True(c.S.Notes.At(1, 1) is null);
+    }
+
+    /// <summary>"Everywhere" means words, and not what is a part of an address.</summary>
+    [Fact]
+    public void EverywhereIsNotInAddresses()
+    {
+        var c = new Calc("hu-HU").Fill("A1", "almma/szép almma és almma@peldda.hu almma");
+        c["A3"] = "www.almma.hu";
+        c["A4"] = "C:\\almma\\x";
+        var w = Walk(c);
+        w.Next();
+        Assert.Equal(3, w.FixAll("alma"));
+        Assert.Equal("alma|szép alma és almma@peldda.hu alma|www.almma.hu|C:\\almma\\x", string.Join("|", new[] { "A1", "A2", "A3", "A4" }.Select(a => c[a])));
+    }
+
+    /// <summary>Thousands of notes are written in one go, each with the name of its author and in one step; those that would be empty go.</summary>
+    [Fact]
+    public void ManyNotesAtOnce()
+    {
+        var c = new Calc("hu-HU");
+        for (var r = 0; r < 300; r++)
+        {
+            c.Ed.SetNote(c.S, new CellPos(r, 0), $"almma {r}\nkét almma");
+        }
+        c.Ed.SetNote(c.S, new CellPos(300, 0), "almma");
+        var before = c.Book.History.Position;
+        var w = Walk(c);
+        w.Next();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(601, w.FixAll("alma"));
+        Assert.True(clock.ElapsedMilliseconds < 3000, $"{clock.ElapsedMilliseconds} ms");
+        Assert.All(Enumerable.Range(0, 300), r => Assert.Equal($"alma {r}\nkét alma", c.S.Notes.At(r, 0)!.Body));
+        Assert.Equal(before + 1, c.Book.History.Position);
+        c.Book.History.Undo();
+        Assert.Equal("almma 7\nkét almma", c.S.Notes.At(7, 0)!.Body);
+        var last = Walk(c, "A299:A301");
+        last.Next();
+        last.FixAll("");
+        Assert.True(c.S.Notes.At(300, 0) is null && c.S.Notes.At(299, 0)!.Body == " 299\nkét", c.S.Notes.At(299, 0)!.Body);
+        var file = XlsxWriter.Write(c.Book);
+        Assert.Equal(300, XlsxReader.Read(file, c.Book.Culture).Sheets[0].Notes.Count);
+    }
+
+    /// <summary>A conversation of Excel cannot be changed here: nobody is asked about its words, and putting everything right leaves it alone.</summary>
+    [Fact]
+    public void ConversationsAreLeftAlone()
+    {
+        var book = XlsxReader.Read(FullSample.Build(), System.Globalization.CultureInfo.GetCultureInfo("hu-HU"));
+        var sheet = book.Sheets.First(s => s.IsWorksheet && s.Notes.All.Any(n => n.IsThread));
+        var talk = sheet.Notes.All.First(n => n.IsThread);
+        var walk = new SpellWalk(new Editor(book), sheet, null, t => [(0, Math.Min(3, t.Length))], _ => false);
+        var notes = 0;
+        for (var i = 0; i < 500 && walk.Next() is { } hit; i++)
+        {
+            Assert.False(hit.InNote && hit.Cell == talk.At);
+            notes += hit.InNote ? 1 : 0;
+            walk.Skip();
+        }
+        Assert.Equal(sheet.Notes.All.Count(n => !n.IsThread), notes);
+    }
+
     /// <summary>What has been changed or deleted meanwhile is no trouble.</summary>
     [Fact]
     public void ChangesMeanwhileAreSeen()

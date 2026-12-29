@@ -9,6 +9,8 @@ namespace Matrix.Sheets.UI.Panels;
 /// <summary>All ways to paste copied cells: what of them, what becomes of the numbers that are there, turned or not.</summary>
 public sealed class PastePanel : PanelViewModel
 {
+    public override bool WorksTogether => true;
+
     private Option<PasteWhat>? _what;
     private Option<PasteSum>? _sum;
     private bool _skipBlanks;

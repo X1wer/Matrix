@@ -67,6 +67,7 @@ public static class SafeFile
             throw new UnauthorizedAccessException("read-only: " + path);
         }
         var temp = Path.Combine(folder, $"{Path.GetFileName(path)}.{Environment.ProcessId:x}{Random.Shared.Next():x}{TempMark}");
+        var isReplacing = false;
         try
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -82,8 +83,17 @@ public static class SafeFile
             verify?.Invoke(written);
             if (File.Exists(path))
             {
-                // Keeps the permissions and the creation date of the old file.
-                File.Replace(temp, path, null, ignoreMetadataErrors: true);
+                isReplacing = true;
+                try
+                {
+                    // Keeps the permissions and the creation date of the old file.
+                    File.Replace(temp, path, null, ignoreMetadataErrors: true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && !File.Exists(path) && File.Exists(temp))
+                {
+                    // Windows says of itself that the old file may be gone by then. The new one is whole.
+                    File.Move(temp, path);
+                }
             }
             else
             {
@@ -94,7 +104,11 @@ public static class SafeFile
         {
             try
             {
-                File.Delete(temp);
+                // While one takes the place of the other the old one may be gone: then this is the only one there is.
+                if (!isReplacing || File.Exists(path))
+                {
+                    File.Delete(temp);
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

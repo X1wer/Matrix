@@ -109,7 +109,7 @@ internal sealed partial class UiTest
         Fill("A1", Costs);
         Go("B4");
         Book.PivotCommand.Execute(null);
-        PivotPanel.PutBy(false, 1, 2);
+        PivotPanel.PutBy(false, 1, new PivotPick(2));
         PivotPanel.MakeCommand.Execute(null);
         await Told();
         Book.ClosePanel();
@@ -184,7 +184,7 @@ internal sealed partial class UiTest
         Go("B8");
         Book.PivotCommand.Execute(null);
         await Told();
-        Check(PivotPanel is { IsOld: true, IsOnlyFresh: true, Reason: null }, "the panel can only refresh it");
+        Check(PivotPanel is { IsOld: true, IsOnlyFresh: false, CanArrange: true, Reason: null }, "the panel can refresh it and arrange it");
         await Shot("pivot-excel-panel");
         PressPanel("Frissítés");
         await Told();
@@ -447,7 +447,7 @@ internal sealed partial class UiTest
         Same(before, Seen("A1:D9"), "a part of it cannot be deleted or cut");
         var menu = Ribbon.CellMenu(Book);
         var items = menu.Items.OfType<MenuItem>().Select(i => i.Header?.ToString()).Where(t => t?.Contains("imutatás", StringComparison.Ordinal) == true).ToList();
-        Same("Kimutatás frissítése|Kimutatás beállítása…|Kimutatás törlése", string.Join('|', items), "the right button offers what can be done");
+        Same("Kimutatás frissítése|Kimutatás beállítása…|Kimutatásdiagram…|Kimutatás törlése", string.Join('|', items), "the right button offers what can be done");
 
         // Copied, its cells are ordinary ones elsewhere.
         Go("A3:B7");
@@ -461,11 +461,11 @@ internal sealed partial class UiTest
         Go("B5");
         Book.ChartCommand.Execute(null);
         await Told();
-        Same("A3:B6", (Book.Panel as NewChartPanel)?.SourceText, "the total is not taken for one of the items");
+        Same("Kimutatás: A3:B7", (Book.Panel as NewChartPanel)?.SourceText, "it will show the table");
         ((NewChartPanel)Book.Panel!).MakeCommand.Execute(null);
         await Told();
         await Shot("pivot-chart");
-        Same(1, Book.PicturesOf(Sheet).Count(p => p.Chart is not null), "a chart can be made of it");
+        Check(Book.PicturesOf(Sheet).Single(p => p.Chart is not null).Chart is { Chart.IsTied: true, Data.Series: [{ Values.Count: 3 }] }, "a chart can be made of it, and the total is not taken for one of the items");
         Shell.UndoCommand.Execute(null);
 
         // The whole of it selected: Delete takes it away; the panel open.

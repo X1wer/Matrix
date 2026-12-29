@@ -12,7 +12,7 @@ namespace Matrix.Sheets.UI;
 
 /// <summary>
 /// The macros of Excel that are in the file. They can be looked at, and one by one, after the user has agreed, be run by this
-/// program's own interpreter. None of them ever starts by itself.
+/// program's own interpreter. What would start by itself has an agreement of its own: see <see cref="AskStartsAsync"/>.
 /// </summary>
 public sealed partial class WorkbookViewModel
 {
@@ -29,7 +29,11 @@ public sealed partial class WorkbookViewModel
     /// <summary>There is something suspicious in the file.</summary>
     public bool IsAlarm => Notice is not null && Vba?.Verdict == VbaVerdict.Alarm;
 
-    private void MakeVbaCommands() => VbaCommand = new RelayCommand(() => ShowVba());
+    private void MakeVbaCommands()
+    {
+        VbaCommand = new RelayCommand(() => ShowVba());
+        MakeStartCommands();
+    }
 
     /// <summary>Opens the page of the macros.</summary>
     /// <param name="module">The module to show there; null for the overview.</param>
@@ -83,7 +87,12 @@ public sealed partial class WorkbookViewModel
     }
 
     /// <summary>What a message about a macro of Excel says, with the place when it is in another macro than the one that was started.</summary>
-    internal string Explain(VbaProblem p, VbaProgram program, Exception? cause = null)
+    internal string Explain(VbaProblem p, VbaProgram program, Exception? cause = null) => Explain(p, program.Module.Name, cause);
+
+    /// <param name="p">What it is.</param>
+    /// <param name="module">The module that needs no name.</param>
+    /// <param name="cause">What has refused it.</param>
+    private string Explain(VbaProblem p, string module, Exception? cause = null)
     {
         var why = p.Key switch
         {
@@ -92,7 +101,7 @@ public sealed partial class WorkbookViewModel
             "macro.vba.syntax" when p.Args is [""] => Loc.F(p.Key, LineOf(p)),
             _ => Loc.F(p.Key, p.Args),
         };
-        return p.Line < 0 ? why : p.Module == program.Module.Name ? Loc.F("Macro_Line", p.Line + 1, why) : Loc.F("Vba_Place", p.Module, p.Line + 1, why);
+        return p.Line < 0 ? why : p.Module == module ? Loc.F("Macro_Line", p.Line + 1, why) : Loc.F("Vba_Place", p.Module, p.Line + 1, why);
     }
 
     private string LineOf(VbaProblem p)
@@ -107,7 +116,7 @@ public sealed partial class WorkbookViewModel
     /// </summary>
     internal async Task RunVbaAsync(VbaModule module, VbaProcedure procedure)
     {
-        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping())
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping() || IsOnlyForOne())
         {
             return;
         }
@@ -116,8 +125,15 @@ public sealed partial class WorkbookViewModel
             Shell.ShowToast(Loc.Get("Macro_WhileRecording"));
             return;
         }
+        // Those that the last entry has set off come first.
+        await SettleAsync();
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || _isClosed)
+        {
+            return;
+        }
         ForgetTrial();
-        var program = VbaProgram.Read(Book, module, procedure);
+        // What it changes starts others only when the user has agreed to those.
+        var program = AreStartsOn && SelfStarts is { } starts ? starts.Read(module, procedure) : VbaProgram.Read(Book, module, procedure);
         if (program.Problems is [var wrong, ..])
         {
             if (await Shell.AskAsync(Loc.Get("Vba_CannotTitle"), Loc.F("Vba_CannotText", Explain(wrong, program)), wrong.Line < 0 ? [] : [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
@@ -137,7 +153,7 @@ public sealed partial class WorkbookViewModel
             {
                 text += "\n\n" + Loc.Get("Vba_AskAlarm");
             }
-            if (Vba?.Starts.Any(s => s.Kind is VbaStartKind.Event or VbaStartKind.Opening) == true)
+            if (!AreStartsOn && Vba?.Starts.Any(s => s.Kind == VbaStartKind.Event) == true)
             {
                 text += "\n\n" + Loc.Get("Vba_AskEvents");
             }
@@ -153,67 +169,86 @@ public sealed partial class WorkbookViewModel
                     return;
             }
         }
-        await RunVbaAsync(program);
+        await RunVbaAsync(program, null, null);
     }
 
-    private async Task RunVbaAsync(VbaProgram program)
+    /// <param name="program">What is run. The user has agreed to it.</param>
+    /// <param name="told">The change because of which it starts.</param>
+    /// <param name="series">What it belongs to when nobody has pressed anything for it: then all that is to be said is said by somebody else.</param>
+    private async Task<Ending> RunVbaAsync(VbaProgram program, ToldCells? told, Series? series)
     {
         var name = program.Procedure.Name;
         var before = _sheet;
-        // What it asks is about the cells: they have to be seen. What has been told about an earlier one is over.
-        Shell.Home();
-        Shell.ShowToast("");
+        if (series is null)
+        {
+            // What it asks is about the cells: they have to be seen. What has been told about an earlier one is over.
+            Shell.Home();
+            Shell.ShowToast("");
+        }
         VbaRunner runner;
         try
         {
-            runner = new VbaRunner(Editor, program, _sheet, Place.Areas, Editor.Layout, active: Place.Active);
+            runner = new VbaRunner(Editor, program, _sheet, Place.Areas, Editor.Layout, active: Place.Active, around: new VbaAround
+            {
+                Name = NameForMacros, Changed = told is null ? null : (told.Sheet, told.Areas), Memory = _agreed?.Memory, EventsAreOn = _agreed?.EventsAreOn ?? true,
+            });
         }
         catch (EditRefusedException e)
         {
             Refuse(e);
-            return;
+            return new Ending(false);
         }
+        var lent = new List<Lent>();
         VbaStoppedException? failed = null;
-        bool finished = false, changed = false;
+        bool finished = false, changed = false, wasRefused = false, hadSteps = false;
+        _isBroken = false;
         string? stillLoaded = null;
         _isPlaying = true;
-        var isBroken = false;
         // Only a macro with windows of its own needs a place for them.
         var stage = program.HasWindows ? new FormStage(runner, name) : null;
         _stage = stage;
         _interrupt = () =>
         {
-            isBroken = true;
+            _isBroken = true;
             runner.Cancel();
             stage?.Wake();
         };
         if (stage is not null)
         {
-            stage.Rested += () => Rest(runner);
+            stage.Rested += () => Rest(runner, lent);
         }
         try
         {
             while (true)
             {
                 // What was done on a window may have come to a question already.
-                finished = (runner.Question is not null || await WorkAsync(runner, name, stage)) && !isBroken;
+                finished = (runner.IsAsking || await WorkAsync(runner, name, stage, series)) && !_isBroken;
                 if (!finished)
                 {
                     break;
                 }
                 Shell.Cover = stage is not null && runner.Windows.Count > 0 ? stage : null;
-                if (runner.Question is not null)
+                if (runner.Wish is not null)
                 {
                     stage?.Forget();
-                    if (!(finished = await AnswerAsync(runner, name) && !isBroken))
+                    if (!(finished = await LendAsync(runner, name, lent, series) && !_isBroken))
+                    {
+                        wasRefused = !_isBroken;
+                        break;
+                    }
+                }
+                else if (runner.Question is not null)
+                {
+                    stage?.Forget();
+                    if (!(finished = await AnswerAsync(runner, name) && !_isBroken))
                     {
                         break;
                     }
                 }
                 else if (runner.IsListening && stage is not null)
                 {
-                    Rest(runner);
-                    if (!(finished = await stage.WaitAsync() && !isBroken))
+                    Rest(runner, lent);
+                    if (!(finished = await stage.WaitAsync() && !_isBroken))
                     {
                         break;
                     }
@@ -228,6 +263,8 @@ public sealed partial class WorkbookViewModel
                 }
             }
             stillLoaded = runner.StillLoaded;
+            // Afterwards its last piece counts as kept as well.
+            hadSteps = runner.HasKept;
             changed = finished && runner.Finish();
         }
         catch (VbaStoppedException e)
@@ -236,13 +273,23 @@ public sealed partial class WorkbookViewModel
         }
         finally
         {
-            // Nothing happens here when it has been finished.
-            runner.Cancel();
-            _isPlaying = false;
-            _interrupt = null;
-            _stage = null;
-            Shell.Cover = null;
-            CatchUp();
+            try
+            {
+                // Nothing happens here when it has been finished.
+                runner.Cancel();
+            }
+            finally
+            {
+                _isPlaying = false;
+                _interrupt = null;
+                _stage = null;
+                Shell.Cover = null;
+                if (series is null)
+                {
+                    GiveBack(lent);
+                }
+                CatchUp();
+            }
         }
         if (!finished || failed is not null)
         {
@@ -252,47 +299,103 @@ public sealed partial class WorkbookViewModel
             {
                 Show(before);
             }
+            if (failed?.Problem.Key == "macro.vba.onlyRead")
+            {
+                // The next time the user can decide otherwise.
+                _lent.RemoveAll(l => !l.MayWrite);
+            }
+            if (_isClosed)
+            {
+                return new Ending(false);
+            }
+            if (series is not null)
+            {
+                series.HasKept |= hasKept;
+                return new Ending(false, failed, wasRefused);
+            }
             if (failed is null)
             {
-                Shell.ShowToast(Loc.Get(hasKept ? "VbaForm_Stopped" : "Macro_Stopped"));
+                Shell.ShowToast(Loc.Get(hasKept ? "VbaForm_Stopped" : wasRefused ? "VbaOther_Refused" : "Macro_Stopped"));
             }
             else if (await Shell.AskAsync(Loc.Get("Macro_FailedTitle"), Loc.F(hasKept ? "VbaForm_FailedText" : "Vba_FailedText", Explain(failed.Problem, program, failed.InnerException)), [Loc.Get("Macro_FailedLook")], Loc.Get("Common_Ok")) == 0)
             {
                 ShowVba(failed.Problem.Module, failed.Problem.Line, failed.Problem.Start, failed.Problem.Length);
             }
-            return;
+            return new Ending(false);
         }
         Follow(runner);
         if (changed)
         {
-            Grow(runner);
+            Grow(runner, lent);
+        }
+        var others = lent.Where(l => runner.ChangedOthers.Contains(l.Other.Editor)).ToList();
+        if (series is not null)
+        {
+            series.HasKept |= hadSteps;
+            others.ForEach(l => series.Changed[l.Other] = name);
+            if (!series.HasKept)
+            {
+                // There may be a thousand of them, and so many steps are not kept.
+                series.Join();
+            }
+        }
+        foreach (var l in series is null ? others : [])
+        {
+            SayChanged(l.Other, name);
+        }
+        if (_agreed is { } agreed && agreed.EventsAreOn != runner.EventsAreOn)
+        {
+            agreed.EventsAreOn = runner.EventsAreOn;
+            StartsChanged?.Invoke();
+            if (!agreed.EventsAreOn)
+            {
+                Shell.ShowToast(Loc.F("VbaSelf_LeftOff", name));
+                return new Ending(true);
+            }
+        }
+        if (series is not null)
+        {
+            return new Ending(true);
         }
         // In Excel a window that was only hidden is still there the next time, with what was in it.
-        Shell.ShowToast((changed ? Loc.F("Macro_Done", name) + " " + Loc.Get("Play_Undo") : Loc.F("Macro_Nothing", name)) + (stillLoaded is null ? "" : " " + Loc.F("VbaForm_NotKept", stillLoaded)));
+        Shell.ShowToast((changed ? Loc.F("Macro_Done", name) + " " + Loc.Get("Play_Undo") : Loc.F("Macro_Nothing", name)) + (others.Count == 0 ? "" : " " + Loc.F("VbaOther_Also", string.Join(", ", others.Select(o => o.Name)))) + (stillLoaded is null ? "" : " " + Loc.F("VbaForm_NotKept", stillLoaded)));
+        return new Ending(true);
     }
+
+    /// <summary>Windows is being shut down.</summary>
+    private bool _isBroken;
 
     /// <summary>The place where the windows of the running macro are shown; null when there is none.</summary>
     internal FormStage? Stage => _stage;
 
     private FormStage? _stage;
 
-    /// <summary>Numbers that have come into the cells have to fit.</summary>
-    private void Grow(VbaRunner runner)
+    /// <summary>Numbers that have come into the cells have to fit, also in the other workbooks.</summary>
+    private void Grow(VbaRunner runner, IReadOnlyList<Lent> lent)
     {
-        if (runner.TakeTouched() is { Count: > 0 } touched)
+        if (runner.TakeTouched() is not { Count: > 0 } touched)
         {
-            GrowColumns([.. touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+            return;
+        }
+        foreach (var one in lent.Where(l => runner.ChangedOthers.Contains(l.Other.Editor)).Select(l => l.Other).Prepend(this))
+        {
+            if (touched.Where(t => t.Sheet == one._sheet).Select(t => t.Area).ToList() is { Count: > 0 } areas || one == this && (areas = []) is not null)
+            {
+                one.GrowColumns(areas);
+                one.MakeWay(one.Editor.TakeStood());
+            }
         }
     }
 
     /// <summary>It is up to the user what happens next on a window of the macro: the sheet behind it shows what there is.</summary>
-    private void Rest(VbaRunner runner)
+    private void Rest(VbaRunner runner, List<Lent> lent)
     {
         Follow(runner);
         if (runner.HasJustKept)
         {
-            Grow(runner);
+            Grow(runner, lent);
             CatchUp();
+            lent.ForEach(l => l.Other.CatchUp());
         }
     }
 
@@ -302,7 +405,7 @@ public sealed partial class WorkbookViewModel
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            while (runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null && !runner.IsListening && runner.Windows.Count > 0)
+            while (runner.Work(TimeSpan.FromMilliseconds(60)) && !runner.IsAsking && !runner.IsListening && runner.Windows.Count > 0)
             {
                 stage.Sync();
                 stage.IsWorking = clock.ElapsedMilliseconds > 700;
@@ -329,7 +432,7 @@ public sealed partial class WorkbookViewModel
     }
 
     /// <summary>Lets it work until it asks something, waits for the user on one of its windows, or is over; false when the user has stopped it.</summary>
-    private async Task<bool> WorkAsync(VbaRunner runner, string name, FormStage? stage)
+    private async Task<bool> WorkAsync(VbaRunner runner, string name, FormStage? stage, Series? series)
     {
         while (true)
         {
@@ -338,11 +441,11 @@ public sealed partial class WorkbookViewModel
             {
                 Shell.Cover = hasWindows ? stage : null;
             }
-            if (!await (hasWindows && stage is not null ? WorkOnStageAsync(runner, stage) : WorkAloneAsync(runner, name)))
+            if (!await (hasWindows && stage is not null ? WorkOnStageAsync(runner, stage) : WorkAloneAsync(runner, name, series)))
             {
                 return false;
             }
-            if (runner.Question is not null || runner.Windows.Count > 0 == hasWindows || stage is null)
+            if (runner.IsAsking || runner.Windows.Count > 0 == hasWindows || stage is null)
             {
                 break;
             }
@@ -357,13 +460,18 @@ public sealed partial class WorkbookViewModel
         return true;
     }
 
-    private async Task<bool> WorkAloneAsync(VbaRunner runner, string name)
+    private async Task<bool> WorkAloneAsync(VbaRunner runner, string name, Series? series)
     {
+        string Tell()
+        {
+            var what = series is { Count: > 2 } ? Loc.F("VbaSelf_Busy", name, series.Done + 1, series.Count) : Loc.F("Macro_Busy", name);
+            return runner.Status is { Length: > 0 } status ? what + "\n" + status : what;
+        }
         var cursor = Mouse.OverrideCursor;
         Mouse.OverrideCursor = Cursors.AppStarting;
         try
         {
-            return await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)) && runner.Question is null && runner.Windows.Count == 0, () => runner.Status is { Length: > 0 } status ? Loc.F("Macro_Busy", name) + "\n" + status : Loc.F("Macro_Busy", name), CatchUp);
+            return await Shell.InPiecesAsync(() => runner.Work(TimeSpan.FromMilliseconds(60)) && !runner.IsAsking && runner.Windows.Count == 0, Tell, CatchUp, waiting: series?.Waiting);
         }
         finally
         {

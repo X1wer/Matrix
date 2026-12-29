@@ -201,6 +201,8 @@ public class VbaFenceTests
     {
         var random = new Random(seed);
         var c = Us();
+        // A password a macro has set keeps even undoing from taking the protection away. What is looked for here is whether everything can be taken back, so undoing need not ask.
+        c.Book.History.MayStep = null;
         c.Ed.DefineName("nev", c.S, Calc.Range("A1"));
         c.Ed.SetNote(c.S, new CellPos(0, 0), "x");
         c.Ed.ToggleFilter(c.S, Calc.Range("A1:B3"));

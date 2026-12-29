@@ -247,8 +247,7 @@ internal static class MacroWords
                 return hungarian ? f.HungarianCode : f.EnglishCode;
             }
         }
-        var code = LocalFormat.ToFile(text, culture);
-        return NumberFormat.IsWellFormed(code) ? code : null;
+        return FormatRules.FromUser(text, culture);
     }
 }
 

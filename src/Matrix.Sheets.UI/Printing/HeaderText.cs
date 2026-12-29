@@ -79,7 +79,8 @@ public static class HeaderText
     /// <param name="fromBottom">It is a footer.</param>
     /// <param name="scale">How much smaller everything becomes.</param>
     /// <param name="pictures">The picture of each part; null where there is none.</param>
-    public static void Draw(DrawingContext dc, IReadOnlyList<Run>[] parts, double left, double width, double y, bool fromBottom, double scale, (ImageSource Image, Size Size)?[]? pictures = null)
+    /// <param name="ink">For what has no colour of its own; null for black.</param>
+    public static void Draw(DrawingContext dc, IReadOnlyList<Run>[] parts, double left, double width, double y, bool fromBottom, double scale, (ImageSource Image, Size Size)?[]? pictures = null, Brush? ink = null)
     {
         for (var i = 0; i < 3; i++)
         {
@@ -95,7 +96,7 @@ public static class HeaderText
             {
                 continue;
             }
-            var ft = new FormattedText(string.Concat(words.Select(r => r.Text)), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(FontNames.Family(words[0].Font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Math.Max(1, words[0].Size * 96 / 72 * scale), Brushes.Black, 1)
+            var ft = new FormattedText(string.Concat(words.Select(r => r.Text)), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(FontNames.Family(words[0].Font), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Math.Max(1, words[0].Size * 96 / 72 * scale), ink ?? Brushes.Black, 1)
             {
                 MaxTextWidth = Math.Max(10, width), TextAlignment = i switch { 0 => TextAlignment.Left, 1 => TextAlignment.Center, _ => TextAlignment.Right },
             };

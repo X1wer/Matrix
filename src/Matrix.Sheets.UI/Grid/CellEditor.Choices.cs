@@ -279,6 +279,20 @@ public sealed partial class CellEditor
         return null;
     }
 
+    /// <summary>The user has answered a question about other cells: typing ends now, or goes on where it was.</summary>
+    internal void GoOnTyping(bool finish)
+    {
+        var after = _after;
+        if (!finish)
+        {
+            Active.Focus();
+        }
+        else if (Finish(_everywhere) && after is { } a)
+        {
+            _grid.AfterEntry(a.Down, a.Back);
+        }
+    }
+
     /// <summary>The user has answered whether something unsuitable should stay.</summary>
     internal void GoOn(bool keep)
     {

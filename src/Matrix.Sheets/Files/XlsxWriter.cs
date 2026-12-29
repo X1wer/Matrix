@@ -63,17 +63,41 @@ public sealed class XlsxWriter
     /// <param name="book">The workbook.</param>
     /// <param name="kind">Follows from the name of the file; kinds without macros lose the macros.</param>
     /// <param name="active">The sheet shown when the file is opened.</param>
-    public static byte[] Write(Workbook book, XlsxKind kind = XlsxKind.Workbook, Sheet? active = null) => Prepare(book, kind, active)();
+    public static byte[] Write(Workbook book, XlsxKind kind = XlsxKind.Workbook, Sheet? active = null, string? folder = null) => Prepare(book, kind, active, folder: folder)();
 
     /// <summary>
     /// Gets everything ready that needs the workbook as a whole. The function that comes back puts the file together: it takes most
     /// of the time and only reads, so it can run while others read the workbook, too. Nobody may change it until then.
     /// </summary>
-    public static Func<byte[]> Prepare(Workbook book, XlsxKind kind = XlsxKind.Workbook, Sheet? active = null, CancellationToken stop = default)
+    /// <param name="book">The workbook.</param>
+    /// <param name="kind">The kind of file.</param>
+    /// <param name="active">The sheet in front.</param>
+    /// <param name="stop">Breaks it off.</param>
+    /// <param name="folder">Where the file is going to lie; null when it is the folder it comes from, or nobody knows.</param>
+    public static Func<byte[]> Prepare(Workbook book, XlsxKind kind = XlsxKind.Workbook, Sheet? active = null, CancellationToken stop = default, string? folder = null)
     {
         var writer = new XlsxWriter(book) { _stop = stop };
         writer.Write(kind, active);
+        writer.MoveLinks(folder);
         return () => writer._package.ToBytes(stop);
+    }
+
+    /// <summary>Other workbooks that are named by their place beside this one are still the same ones when it is saved into another folder.</summary>
+    private void MoveLinks(string? folder)
+    {
+        if (folder is null || _book.HomeFolder is not { } home)
+        {
+            return;
+        }
+        foreach (var part in _book.Others.All.OfType<OtherBook>().Select(o => o.Part).Distinct().Where(_package.Has))
+        {
+            // One whose place Excel has not known either ("xlPathMissing") says only its name.
+            var rels = _package.Rels(part).Select(r => r.External && !r.Type.EndsWith("Missing", StringComparison.Ordinal) && LocalPlaces.Moved(r.Target, home, folder) is { } moved ? r with { Target = moved } : r).ToList();
+            if (!rels.SequenceEqual(_package.Rels(part)))
+            {
+                _package.SetRels(part, rels);
+            }
+        }
     }
 
     private CancellationToken _stop;
@@ -361,7 +385,13 @@ public sealed class XlsxWriter
         Place(xml, views);
         // Excel works everything out again when it opens the file: should a result differ, its own one counts there.
         var calc = xml.Element(n + "calcPr") is { } c ? new XElement(c) : new XElement(n + "calcPr");
-        calc.SetAttributeValue("fullCalcOnLoad", 1);
+        // Not where formulas read other workbooks: SUMIF, COUNTIF and others give an error in Excel while the other one is shut, and the number that stood there would be gone.
+        // Nor where a formula has a function only the Excel of Microsoft 365 knows: any other one would put #NAME? in the place of its result.
+        calc.SetAttributeValue("fullCalcOnLoad", _book.Others.IsEmpty && !_book.Calculator.HasNewestFunctions ? 1 : null);
+        if (_book.Calculator.HasNewestFunctions)
+        {
+            SayWhoCalculated(xml, calc);
+        }
         Place(xml, calc);
 
         if (gone && xml.Element(n + "pivotCaches") is { } caches)
@@ -644,7 +674,7 @@ public sealed class XlsxWriter
                     }
                     if (s.LastView is { } last && views.Elements().FirstOrDefault() is { } view)
                     {
-                        SetView(view, s, last);
+                        SheetWindow.SetPlace(s, view, last);
                     }
                     views.WriteTo(w);
                     continue;
@@ -662,42 +692,6 @@ public sealed class XlsxWriter
             }
             w.WriteEndElement();
         }
-    }
-
-    /// <summary>Selection, scrolling and zoom, so the file opens where the user left it.</summary>
-    private static void SetView(XElement view, Sheet s, SheetView last)
-    {
-        var n = view.Name.Namespace;
-        var percent = (int)Math.Round(last.Zoom * 100);
-        view.SetAttributeValue("zoomScale", percent == 100 ? null : percent);
-        view.SetAttributeValue("zoomScaleNormal", percent == 100 ? null : percent);
-        var pane = view.Element(n + "pane");
-        var first = last.TopLeft == default ? null : last.TopLeft.ToString();
-        if (pane is null)
-        {
-            view.SetAttributeValue("topLeftCell", first);
-        }
-        else if ((string?)pane.Attribute("state") is "frozen" or "frozenSplit")
-        {
-            pane.SetAttributeValue("topLeftCell", new CellPos(Math.Max(last.TopLeft.Row, s.FrozenRows), Math.Max(last.TopLeft.Col, s.FrozenCols)).ToString());
-        }
-        var active = (string?)pane?.Attribute("activePane");
-        var selection = view.Elements(n + "selection").FirstOrDefault(x => (string?)x.Attribute("pane") == active);
-        if (selection is null)
-        {
-            selection = new XElement(n + "selection", active is null ? null : new XAttribute("pane", active));
-            if ((view.Elements(n + "selection").LastOrDefault() ?? pane) is { } before)
-            {
-                before.AddAfterSelf(selection);
-            }
-            else
-            {
-                view.AddFirst(selection);
-            }
-        }
-        selection.SetAttributeValue("activeCell", last.Active.ToString());
-        selection.SetAttributeValue("activeCellId", null);
-        selection.SetAttributeValue("sqref", A1.Range(last.Selection.Contains(last.Active) ? last.Selection : s.MergeAt(last.Active.Row, last.Active.Col) ?? Area.Of(last.Active.Row, last.Active.Col)));
     }
 
     private static void WriteFormat(XmlWriter w, Sheet s, XElement e)
@@ -903,7 +897,7 @@ public sealed class XlsxWriter
         string? formula = null, result = null;
         if (cell.Formula is { } f)
         {
-            if (f.Kind != FormulaKind.Normal || f.Attributes is not null || !CellText.IsPlain(formula = f.FileText(row, col)))
+            if (f.Kind != FormulaKind.Normal || f.Attributes is not null || f.IsLeftToExcel || value is { IsError: true, Error: ErrorCode.Circular } || !CellText.IsPlain(formula = f.FileText(row, col)))
             {
                 return false;
             }
@@ -1016,24 +1010,85 @@ public sealed class XlsxWriter
         }
     }
 
+    /// <summary>What the Excel of 2024 can calculate with.</summary>
+    private static readonly string[] CalculationFeatures = ["RD", "Single", "FV", "CNMTM", "LET_WF", "LAMBDA_WF", "ARRAYTEXT_WF"];
+
+    /// <summary>
+    /// Excel takes the results in a file as they are only when the file says that it was calculated the way this Excel does it: by the kind of file, the number of that way, and the list of what was known.
+    /// Where one of them is missing it works everything out (measured: excel/newest.ps1), and one that does not know GROUPBY puts #NAME? in its place. The Excel of Microsoft 365 knows more than is
+    /// listed here, and so works everything out itself. What has to be worked out in any case has the sign "ca" (<see cref="Formula.IsLeftToExcel"/>).
+    /// </summary>
+    private static void SayWhoCalculated(XElement workbook, XElement calc)
+    {
+        XNamespace n = Sheet.Ns, f = "http://schemas.microsoft.com/office/spreadsheetml/2018/calcfeatures";
+        const string id = "{B58B0392-4F1F-4190-BB64-5DF3571DCE5F}";
+        calc.SetAttributeValue("calcId", 191029);
+        if (workbook.Element(n + "fileVersion") is null)
+        {
+            Place(workbook, new XElement(n + "fileVersion", new XAttribute("appName", "xl"), new XAttribute("lastEdited", 7), new XAttribute("lowestEdited", 7)));
+        }
+        var more = workbook.Element(n + "extLst") is { } there ? new XElement(there) : new XElement(n + "extLst");
+        if (!more.Elements().Any(e => string.Equals((string?)e.Attribute("uri"), id, StringComparison.OrdinalIgnoreCase)))
+        {
+            more.Add(new XElement(n + "ext", new XAttribute("uri", id), new XAttribute(XNamespace.Xmlns + "xcalcf", f.NamespaceName),
+                new XElement(f + "calcFeatures", CalculationFeatures.Select(x => new XElement(f + "feature", new XAttribute("name", "microsoft.com:" + x))))));
+            Place(workbook, more);
+        }
+    }
+
     private static void WriteFormula(XmlWriter w, Sheet s, string ns, int row, int col, Formula f, CellValue value)
     {
         w.WriteStartElement("f", ns);
+        if (f is { Kind: FormulaKind.DataTable, Tree: not null })
+        {
+            foreach (var (name, said) in DataTables.Attributes(f))
+            {
+                w.WriteAttributeString(name, said);
+            }
+            Rest(w, s, f.Attributes);
+            w.WriteEndElement();
+            return;
+        }
+        // What the signs of a grouping say of its results is told anew every time: those that stood in the file were about the results of then.
+        var others = Calculator.HasGrouping(f) ? f.Attributes?.Where(a => a.Name.LocalName is not ("ca" or "aca")).ToList() : f.Attributes;
+        var hasSigns = others?.Any(a => a.Name.LocalName is "ca" or "aca") == true;
         if (f.Kind is FormulaKind.Array or FormulaKind.Dynamic)
         {
             w.WriteAttributeString("t", "array");
             var area = f.Kind == FormulaKind.Array ? f.ArrayArea : f.Filled;
             w.WriteAttributeString("ref", A1.Range(area ?? Area.Of(row, col)));
-            if (value is { IsError: true, Error: ErrorCode.Spill } && f.Attributes?.Any(a => a.Name.LocalName is "ca" or "aca") != true)
+            if (hasSigns)
+            {
+            }
+            else if (Calculator.IsKeptGrouping(f))
+            {
+                Kept();
+            }
+            else if (f.IsLeftToExcel || value is { IsError: true, Error: ErrorCode.Spill or ErrorCode.Circular })
             {
                 // As Excel itself writes a formula that has no room.
                 w.WriteAttributeString("aca", "1");
                 w.WriteAttributeString("ca", "1");
             }
         }
-        Rest(w, s, f.Attributes);
+        else if (!hasSigns && Calculator.IsKeptGrouping(f))
+        {
+            Kept();
+        }
+        else if (!hasSigns && (f.IsLeftToExcel || value is { IsError: true, Error: ErrorCode.Circular }))
+        {
+            w.WriteAttributeString("ca", "1");
+        }
+        Rest(w, s, others);
         w.WriteString(OoxmlPackage.Proper(f.FileText(row, col)));
         w.WriteEndElement();
+
+        // The same two signs the other way round: to Excel that is all the same, and this program knows by it that the results are those of Excel (Calculator.GroupingsLoaded).
+        void Kept()
+        {
+            w.WriteAttributeString("ca", "1");
+            w.WriteAttributeString("aca", "1");
+        }
     }
 
     // ---- Dynamic arrays ----

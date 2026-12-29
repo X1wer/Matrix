@@ -374,7 +374,15 @@ public sealed partial class StyleTable
         {
             if (int.TryParse((string?)f.Attribute("numFmtId"), out var id))
             {
-                _formats[id] = (string?)f.Attribute("formatCode") ?? "General";
+                var code = (string?)f.Attribute("formatCode") ?? "General";
+                if (FormatRules.IsDamaged(code))
+                {
+                    // Excel would not open the file without repairing it: it is put right with the next saving.
+                    code = FormatRules.Mended(code)!;
+                    f.SetAttributeValue("formatCode", code);
+                    Changed = true;
+                }
+                _formats[id] = code;
             }
         }
         foreach (var name in new[] { "fonts", "fills", "borders", "cellStyleXfs", "cellXfs" })
@@ -921,6 +929,7 @@ public sealed partial class StyleTable
         }
         if (change.Format is { } code)
         {
+            code = FormatRules.ForFile(code);
             dxf.Add(new XElement(N + "numFmt", new XAttribute("numFmtId", FormatNumber(code)), new XAttribute("formatCode", code)));
         }
         if (change.Fill is { } back)
@@ -1067,6 +1076,9 @@ public sealed partial class StyleTable
     /// <summary>The format with a number of the file; null for the plain one.</summary>
     internal string? FormatOf(int id) => _formats.TryGetValue(id, out var code) ? code : BuiltInFormats.Code(id) is var known and not "General" ? known : null;
 
+    /// <summary>The file has this format already.</summary>
+    internal bool Knows(string format) => _formats.ContainsValue(format) || BuiltInFormats.Number(format) is not null;
+
     /// <summary>The number of a format; it gets one when it has none yet.</summary>
     internal int FormatNumber(string code)
     {
@@ -1080,6 +1092,10 @@ public sealed partial class StyleTable
             {
                 return id;
             }
+        }
+        if (FormatRules.ForFile(code) is var taken && taken != code)
+        {
+            return taken == "General" ? 0 : FormatNumber(taken);
         }
         var next = Math.Max(164, _formats.Count == 0 ? 0 : _formats.Keys.Max() + 1);
         _formats[next] = code;

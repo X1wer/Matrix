@@ -204,14 +204,19 @@ public sealed partial class Editor
         }
         foreach (var f in ArraysIn(sheet, Area.Whole))
         {
-            if (f.ArrayArea is { } a && edit.CutsInto(a))
+            if (f.ArrayArea is not { } a)
             {
-                throw new EditRefusedException("refused.array", A1.Range(a));
+                continue;
+            }
+            // A "what if" table has to stay in one piece with its values and the formulas above them.
+            if (edit.CutsInto(f.Kind == FormulaKind.DataTable ? DataTables.Whole(a) : a))
+            {
+                throw new EditRefusedException(f.Kind == FormulaKind.DataTable ? "refused.dataTable" : "refused.array", A1.Range(a));
             }
         }
-        if (sheet.Cells.In(Area.Whole).Any(c => c.Cell.Formula is { Kind: FormulaKind.DataTable } f && f.ArrayArea is { } a && (edit.CutsInto(a) || edit.Map(a) != a)))
+        if (sheet.Cells.In(Area.Whole).Select(c => c.Cell.Formula).FirstOrDefault(f => f is { Kind: FormulaKind.DataTable, Tree: null, ArrayArea: { } a } && (edit.CutsInto(a) || edit.Map(a) != a)) is { } unread)
         {
-            throw new EditRefusedException("refused.dataTable", "");
+            throw new EditRefusedException("refused.dataTable", A1.Range(unread.ArrayArea!.Value));
         }
         foreach (var p in PivotAreas(sheet))
         {
@@ -235,9 +240,18 @@ public sealed partial class Editor
         }
         Do(name, sheet, edit.Within is null || name is "undo.insertCells" or "undo.deleteCells" ? edit.Span : edit.Rows ? edit.Span with { Col1 = 0, Col2 = A1.MaxCols - 1 } : edit.Span with { Row1 = 0, Row2 = A1.MaxRows - 1 }, () =>
         {
+            // How large everything is that lies there: before anything moves.
+            _shifted.Add(sheet);
+            Book.SizesChanging?.Invoke(sheet);
             (Sheet, Area)? Map(Sheet s, Area a) => s == sheet ? edit.Map(a) is { } now ? (s, now) : null : (s, a);
             var columns = ColumnsAfter(edit, tables);
-            Node Now(Node node, Host from, Host to) => Rewriter.Follow(columns(node, from), Book, from, to, Map);
+            // Several sheets that change together: what means cells of all of them follows when the last one has changed.
+            if (_isOnEach)
+            {
+                _shifts.Add((edit.Rows, edit.At, edit.Count, edit.Within, edit.Each is null));
+            }
+            var spans = _spans;
+            Node Now(Node node, Host from, Host to) => Rewriter.Follow(columns(node, from), Book, from, to, Map, spans is null ? null : span => spans(span) ? sheet : null);
 
             // The formulas first, while everything still stands in its old place; they are put in after the move.
             var formulas = new List<(Sheet Sheet, int Row, int Col, Cell Cell)>();
@@ -519,7 +533,7 @@ public sealed partial class Editor
 
     public static string? SheetNameProblem(Workbook book, string name, Sheet? own) =>
         name.Trim().Length == 0 ? "refused.sheetEmpty" : name.Length > 31 ? "refused.sheetLong"
-        : name.IndexOfAny(['\\', '/', '?', '*', '[', ']', ':']) >= 0 || name.StartsWith('\'') || name.EndsWith('\'') ? "refused.sheetChars"
+        : name.IndexOfAny(['\\', '/', '?', '*', '[', ']', ':']) >= 0 || name.StartsWith('\'') || name.EndsWith('\'') || Matrix.Common.Ooxml.OoxmlPackage.Proper(name) != name ? "refused.sheetChars"
         : book.FindSheet(name) is { } other && other != own ? "refused.sheetExists" : name.Equals("History", StringComparison.OrdinalIgnoreCase) ? "refused.sheetChars" : null;
 
     private string FreeSheetName(string pattern)
@@ -547,6 +561,10 @@ public sealed partial class Editor
     public Sheet AddSheet(int at, string? name = null)
     {
         CheckStructure();
+        if (name is not null && SheetNameProblem(Book, name, null) is { } problem)
+        {
+            throw new EditRefusedException(problem);
+        }
         var sheet = new Sheet(Book, name ?? FreeSheetName(Hungarian ? "Munka" : "Sheet")) { SheetId = NextSheetId, Changed = true };
         using var note = Note(Book.Sheets[Math.Clamp(at - 1, 0, Book.Sheets.Count - 1)], [], () => new AddSheetStep(name, sheet.Name));
         Do("undo.addSheet", sheet, Area.Of(0, 0), () => Book.InsertSheet(Math.Clamp(at, 0, Book.Sheets.Count), sheet));
@@ -584,6 +602,7 @@ public sealed partial class Editor
             _ => x,
         });
         CheckReadable(null, old);
+        var ties = Book.Package is null ? [] : sheet.Pivots.All.Select(t => (Table: t, Parts: TiedTo(t).Select(c => c.Part).ToList())).ToList();
         Do("undo.renameSheet", sheet, Area.Of(0, 0), () =>
         {
             EverywhereElse(Rename, (e, _) =>
@@ -598,6 +617,7 @@ public sealed partial class Editor
                 return false;
             });
             Book.RenameSheet(sheet, name);
+            RenameTies(sheet, ties);
         });
     }
 
@@ -646,6 +666,17 @@ public sealed partial class Editor
         CheckReadable(null, name);
         Do("undo.deleteSheet", next, Area.Of(0, 0), () =>
         {
+            if (!sheet.Pivots.IsEmpty)
+            {
+                // Charts of its pivot tables on other sheets keep the numbers they have.
+                var package = Book.Package!.Clone();
+                foreach (var t in sheet.Pivots.All)
+                {
+                    UntieCharts(package, t, false, sheet);
+                }
+                Book.SetPackage(package);
+            }
+            RememberCharts(sheet);
             EverywhereElse(node => Rewriter.Rewrite(node, x => x switch
             {
                 AreaNode { Sheet: { Book: null, Last: null } s } when Is(s.Name) => new ErrorNode(ErrorCode.Ref),

@@ -106,6 +106,9 @@ public sealed class History
 
     public bool IsRunning => _open is not null || _group is not null;
 
+    /// <summary>Several steps are being made into one (<see cref="StartGroup"/>).</summary>
+    public bool IsGrouped => _group is not null;
+
     private volatile string? _name;
 
     /// <summary>What the step that is going on (or was the last one) is called. It may be asked for from another thread.</summary>
@@ -258,6 +261,47 @@ public sealed class History
         Keep(group, _groupFrom);
         Changed?.Invoke(group);
         return true;
+    }
+
+    /// <summary>Several steps were an answer to the same thing: for the user they are one. All that were made after another one are joined into the first of them; nothing in the document changes.</summary>
+    /// <param name="since">The number of that other one (see <see cref="LastNumber"/>).</param>
+    public void Join(long since)
+    {
+        if (IsRunning)
+        {
+            throw new InvalidOperationException("a step is still open");
+        }
+        while (_undo.Last is { Value: var last, Previous.Value: var first } && first.Number > since)
+        {
+            first.Changes.AddRange(last.Changes);
+            first.After = last.After;
+            first.IsLong |= last.IsLong;
+            _positions[first] = (_positions[first].From, _positions[last].To);
+            _positions.Remove(last);
+            _undo.RemoveLast();
+        }
+    }
+
+    /// <summary>Takes back all steps made after another one, as if they had never been: they cannot be done again either.</summary>
+    public void TakeBack(long since)
+    {
+        if (IsRunning)
+        {
+            throw new InvalidOperationException("a step is still open");
+        }
+        while (_undo.Last?.Value is { } step && step.Number > since)
+        {
+            Changing?.Invoke();
+            for (var i = step.Changes.Count - 1; i >= 0; i--)
+            {
+                step.Changes[i].Undo();
+            }
+            _undo.RemoveLast();
+            step.IsDone = false;
+            _position = _positions[step].From;
+            _positions.Remove(step);
+            Changed?.Invoke(step);
+        }
     }
 
     public void CancelGroup()

@@ -34,8 +34,11 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { throw 'check_strings.py failed' }
     & python -X utf8 -I tools/check_project.py
     if ($LASTEXITCODE -ne 0) { throw 'check_project.py failed' }
-    & dotnet test Matrix.slnx -c Release -m:4 --nologo
+    # What measures time comes after the others: beside them it says more about how busy the computer is.
+    & dotnet test Matrix.slnx -c Release -m:4 --nologo --filter 'Category!=Speed&FullyQualifiedName!~Matrix.Tests.SpeedTests'
     if ($LASTEXITCODE -ne 0) { throw 'tests failed' }
+    & dotnet test Matrix.slnx -c Release -m:4 --nologo --no-build --filter 'Category=Speed|FullyQualifiedName~Matrix.Tests.SpeedTests'
+    if ($LASTEXITCODE -ne 0) { throw 'tests of speed failed' }
 }
 
 $rid = 'win-x64'

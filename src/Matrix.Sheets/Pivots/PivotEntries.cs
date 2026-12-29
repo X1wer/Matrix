@@ -29,8 +29,8 @@ internal static class PivotEntries
                 used[e.Item] = true;
             }
             all = [.. Enumerable.Range(0, column.Items.Count).Where(i => used[i])];
-            var values = NamedOrder([.. column.Items.Select(i => i.Value)], order, culture);
-            by = Comparer<int>.Create((x, y) => values.Compare(column.Items[x].Value, column.Items[y].Value));
+            var items = ItemOrder(NamedOrder([.. column.Items.Select(i => i.Value)], order, culture), culture);
+            by = Comparer<int>.Create((x, y) => items.Compare(column.Items[x], column.Items[y]));
             for (var i = 0; i < old.Count; i++)
             {
                 numbers[i] = old[i].Item;
@@ -39,14 +39,11 @@ internal static class PivotEntries
         else if (group.ByHand)
         {
             // Groups keep their numbers; those of new items follow them.
-            used = new bool[group.Items.Count];
-            var items = column.Used();
-            for (var i = 0; i < items.Length; i++)
-            {
-                used[group.Parts![i]] |= items[i];
-            }
-            all = [.. Enumerable.Range(0, group.Items.Count).Where(i => used[i])];
-            by = Comparer<int>.Create((x, y) => order.Compare(group.Items[x].Value, group.Items[y].Value));
+            used = Used(column, group);
+            // What the copy of the data lists has to be listed here as well, even if no row has it.
+            all = [.. Enumerable.Range(0, group.Items.Count)];
+            var items = ItemOrder(order, culture);
+            by = Comparer<int>.Create((x, y) => items.Compare(group.Items[x], group.Items[y]));
             for (var i = 0; i < old.Count; i++)
             {
                 numbers[i] = old[i].Item;
@@ -84,6 +81,7 @@ internal static class PivotEntries
             rises = !falls;
         }
         var hide = field.HidesNew && entries.Any(e => e.Hidden);
+        PivotEntry Fresh(int i) => new(i) { Hidden = hide, Missing = used is not null && !used[i] };
         var fresh = all.Where(i => !known.Contains(i)).Order(by).ToList();
         if (rises || falls)
         {
@@ -92,22 +90,22 @@ internal static class PivotEntries
             var next = 0;
             if (falls)
             {
-                fresh = [.. fresh.OrderBy(i => group is null && column.Items[i].Value.IsEmpty).ThenByDescending(i => i, by)];
+                fresh.Reverse();
             }
             foreach (var i in fresh)
             {
-                while (next < entries.Count && (group is null && column.Items[i].Value.IsEmpty || (rises ? 1 : -1) * by.Compare(entries[next].Item, i) < 0))
+                while (next < entries.Count && (rises ? 1 : -1) * by.Compare(entries[next].Item, i) < 0)
                 {
                     joined.Add(entries[next++]);
                 }
-                joined.Add(new PivotEntry(i) { Hidden = hide });
+                joined.Add(Fresh(i));
             }
             joined.AddRange(entries.Skip(next));
             entries = joined;
         }
         else
         {
-            entries.AddRange(fresh.Select(i => new PivotEntry(i) { Hidden = hide }));
+            entries.AddRange(fresh.Select(i => Fresh(i)));
         }
         var place = new Dictionary<int, int>();
         for (var i = 0; i < entries.Count; i++)
@@ -115,6 +113,18 @@ internal static class PivotEntries
             place[entries[i].Item] = i;
         }
         return (entries, [.. numbers.Select(n => n < 0 ? -1 : place.GetValueOrDefault(n, -1))]);
+    }
+
+    /// <summary>Which groups put together by hand have anything in them that some row has.</summary>
+    internal static bool[] Used(PivotColumn column, PivotGroup group)
+    {
+        var used = new bool[group.Items.Count];
+        var items = column.Used();
+        for (var i = 0; i < items.Length && i < group.Parts!.Count; i++)
+        {
+            used[group.Parts[i]] |= items[i];
+        }
+        return used;
     }
 
     private static bool InOrder(List<PivotEntry> entries, IComparer<int> by, int way)
@@ -127,6 +137,17 @@ internal static class PivotEntries
             }
         }
         return true;
+    }
+
+    /// <summary>
+    /// The order of items in a pivot table of Excel: numbers, texts, true and false, errors by their names, days, and what is empty; from the largest to the smallest it is the very same backwards.
+    /// </summary>
+    /// <param name="order">That of two of the same kind.</param>
+    internal static IComparer<PivotItem> ItemOrder(IComparer<CellValue> order, CultureInfo culture)
+    {
+        static int Kind(PivotItem i) => i.Value.IsEmpty ? 5 : i.IsDate ? 4 : i.Value.IsError ? 3 : i.Value.IsBool ? 2 : i.Value.IsText ? 1 : 0;
+        string Name(PivotItem i) => Errors.Name(i.Value.Error, culture.TwoLetterISOLanguageName == "hu");
+        return Comparer<PivotItem>.Create((x, y) => Kind(x) is var kind && kind != Kind(y) ? kind - Kind(y) : kind == 3 ? string.Compare(Name(x), Name(y), StringComparison.CurrentCulture) : order.Compare(x.Value, y.Value));
     }
 
     /// <summary>January comes before April, and Monday before Friday, when a column holds nothing but such names.</summary>

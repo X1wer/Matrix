@@ -34,6 +34,8 @@ public sealed record TraceItem(Sheet Sheet, Area Area, string Where, string What
 /// <summary>What the panels that follow a formula from cell to cell have in common: they are about the active cell, and one can go back the way one came.</summary>
 public abstract class FollowPanel : PanelViewModel, ITraces
 {
+    public override bool WorksTogether => true;
+
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly Stack<(Sheet Sheet, CellPos At)> _way;
 
@@ -246,7 +248,7 @@ public sealed class TracePanel : FollowPanel
             State = place == at ? null : Loc.F("Trace_Spilled", place);
             _sources = Editor.SourcesOf(sheet, at.Row, at.Col, out _elsewhere);
             Sources = [.. _sources.Take(MostShown).Select(s => ItemOf(s.Sheet, s.Area, s.Name))];
-            SourcesNote = Join(_sources.Count > MostShown ? Loc.F("Trace_More", _sources.Count - MostShown) : null, _elsewhere ? Loc.Get("Trace_Elsewhere") : null, _sources.Count == 0 && !_elsewhere ? Loc.Get("Trace_NoSources") : null);
+            SourcesNote = Join(_sources.Count > MostShown ? Loc.F("Trace_More", _sources.Count - MostShown) : null, _elsewhere ? Loc.F("Trace_Elsewhere", string.Join(", ", Editor.OthersOf(sheet, at.Row, at.Col).Take(5).Select(n => LinkTarget.Readable(n, 60)))) : null, _sources.Count == 0 && !_elsewhere ? Loc.Get("Trace_NoSources") : null);
         }
         (_users, _allUsers) = Editor.UsersOf(sheet, at.Row, at.Col, MostShown);
         Users = [.. _users.Select(u => ItemOf(u.Sheet, Area.Of(u.Row, u.Col), null))];
@@ -395,6 +397,8 @@ public sealed class StepsPanel : FollowPanel
         StepNote.Unknown => Loc.Get("StepNote_Unknown"),
         // What the formula gives by itself is not what the cell can show.
         _ when IsAtEnd && Cell is var (sheet, at) && sheet.ValueAt(at.Row, at.Col) is { IsError: true, Error: ErrorCode.Spill or ErrorCode.Circular } v => Loc.Get(TracePanel.FaultOf(v.Error)),
+        // Numbers out of another file that have not been read again, or something only Excel can work out.
+        _ when IsAtEnd && Cell is var (sheet, at) && FormulaTrace.OwnerOf(sheet, at.Row, at.Col) is { CanCalculate: false } => Loc.F("StepNote_Kept", CellWords.Value(sheet, at)),
         _ => null,
     };
 

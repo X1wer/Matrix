@@ -50,6 +50,7 @@ public sealed partial class WorkbookViewModel
         }, () => CurrentChart is not null);
         SparkCommand = new RelayCommand(() => Open(new SparkPanel(this)), () => IsWorksheet);
         DeleteSparkCommand = new RelayCommand(() => Do(() => Editor.DeleteSparks(Sheet, Place.Areas)), () => HasSparks);
+        MakePivotChartCommands();
         PastePictureCommand = new RelayCommand(() =>
         {
             if (FinishTyping() && Shell.Host.Clipboard.GetPicture() is { } picture)
@@ -83,11 +84,12 @@ public sealed partial class WorkbookViewModel
     internal bool AddChart(ChartForm form, ChartSource source, string? title)
     {
         var index = -1;
-        var place = SheetView.Grid.Room.PlaceOf(FreePlace(source));
-        if (!Do(() => index = Editor.AddChart(Sheet, form, source, title, place)))
-        {
-            return false;
-        }
+        var place = SheetView.Grid.Room.PlaceOf(FreePlace(source.Around));
+        return Do(() => index = Editor.AddChart(Sheet, form, source, title, place)) && ShowNewChart(index);
+    }
+
+    private bool ShowNewChart(int index)
+    {
         ChoosePicture(PicturesOf(_sheet).FirstOrDefault(p => p.Drawing.Index == index));
         ShowWhole();
         if (SheetView.IsCovered)
@@ -103,12 +105,17 @@ public sealed partial class WorkbookViewModel
     }
 
     /// <summary>Beside the data if there is nothing there, otherwise beside everything or below the data, whichever is nearer.</summary>
-    private Rect FreePlace(ChartSource source)
+    /// <param name="around">Where the data are.</param>
+    /// <param name="moved">A chart that is there already; null for a new one.</param>
+    /// <param name="on">The sheet; null for the one in front.</param>
+    private Rect FreePlace(Area around, PictureInfo? moved = null, Sheet? on = null)
     {
+        var sheet = on ?? _sheet;
         const double Gap = 16;
-        var room = SheetView.Grid.Room;
-        var others = PicturesOf(_sheet).Select(p => room.RectOf(p.Drawing)).ToList();
-        var (around, used) = (source.Around, _sheet.UsedArea);
+        var room = SheetView.Grid.RoomOf(sheet);
+        var others = PicturesOf(sheet).Where(p => p.Drawing.Index != moved?.Drawing.Index).Select(p => room.RectOf(p.Drawing)).ToList();
+        var size = moved is null ? NewChart : room.RectOf(moved.Drawing).Size;
+        var used = sheet.UsedArea;
         bool IsFree(Rect r)
         {
             var place = room.PlaceOf(r);
@@ -116,7 +123,7 @@ public sealed partial class WorkbookViewModel
             {
                 for (var col = place.From.Col; col <= Math.Min(place.To.Col, used.Col2); col++)
                 {
-                    if (!_sheet.IsFreeAt(row, col))
+                    if (!sheet.IsFreeAt(row, col))
                     {
                         return false;
                     }
@@ -124,7 +131,7 @@ public sealed partial class WorkbookViewModel
             }
             return !others.Exists(o => o.IntersectsWith(r));
         }
-        Rect At(int row, int col, double right, double down) => new(room.At(row, col) + new Vector(right, down), NewChart);
+        Rect At(int row, int col, double right, double down) => new(room.At(row, col) + new Vector(right, down), size);
         Rect beside = At(around.Row1, around.Col2 + 1, Gap, 0), below = At(around.Row2 + 1, around.Col1, 0, Gap), end = At(around.Row1, used.Col2 + 1, Gap, 0);
         // Past a few more columns it can still be seen together with its data.
         Rect[] places = end.X - beside.X < 400 ? [beside, end, below] : [beside, below, end];
@@ -197,7 +204,7 @@ public sealed partial class WorkbookViewModel
     /// </summary>
     private static (Workbook Book, Common.Ooxml.OoxmlPackage? Package, bool IsOnly)? _sharedFrom;
 
-    private void RememberShared(Drawing drawing) => _sharedFrom = (Book, Book.Package, PicturesOf(_sheet).Count(p => p.Drawing.Name == drawing.Name && p.Drawing.Kind == drawing.Kind) == 1);
+    private void RememberShared(Drawing drawing) => _sharedFrom = (Book, Book.Package, PicturesOf(_sheet).Count(p => Sheets.Editing.Editor.IsSameName(p.Drawing.Name, drawing.Name) && p.Drawing.Kind == drawing.Kind) == 1);
 
     /// <summary>
     /// Something has changed since a chart or shape was copied or cut: it is pasted as it is now, with the cells where they are now. When it has been deleted meanwhile, it is only
@@ -211,7 +218,7 @@ public sealed partial class WorkbookViewModel
         {
             return;
         }
-        Drawing? Now(Sheet sheet, Drawing was) => shared.IsOnly && Book.Sheets.Contains(sheet) && PicturesOf(sheet).Select(p => p.Drawing).Where(d => d.Name == was.Name && d.Kind == was.Kind).ToList() is [var only] ? only : null;
+        Drawing? Now(Sheet sheet, Drawing was) => shared.IsOnly && Book.Sheets.Contains(sheet) && PicturesOf(sheet).Select(p => p.Drawing).Where(d => Sheets.Editing.Editor.IsSameName(d.Name, was.Name) && d.Kind == was.Kind).ToList() is [var only] ? only : null;
         _sharedFrom = shared with { Package = Book.Package };
         if (_sharedChart is { Clip: { IsLive: true } chart } c && c.Number == number && chart.Sheet.Book == Book)
         {
@@ -281,7 +288,7 @@ public sealed partial class WorkbookViewModel
         }
         ChoosePicture(PicturesOf(_sheet).FirstOrDefault(p => p.Drawing.Index == index));
         ShowWhole();
-        Shell.ShowToast(Loc.Get(clip.IsCut ? "Chart_Moved" : "Chart_Pasted"));
+        Shell.ShowToast(Loc.Get(clip.IsCut ? "Chart_Moved" : CurrentChart?.Chart?.Chart.Pivot is not null ? "Chart_PastedTied" : "Chart_Pasted"));
         return true;
     }
 }

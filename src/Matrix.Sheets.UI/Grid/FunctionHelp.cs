@@ -62,9 +62,17 @@ public static class FunctionHelp
     }
 
     /// <summary>The function whose arguments are being typed at the end of this text.</summary>
-    public static string HintFor(string before, FormulaSyntax syntax)
+    public static string HintFor(string before, FormulaSyntax syntax) =>
+        Around(before, syntax).Function is { } f && Of(f) is { Text.Length: > 0 } d ? $"{NameOf(f, syntax.Hungarian)}({d.Arguments})\n{d.Text}" : "";
+
+    /// <summary>Whether the next thing to be typed is a function by its name alone, as in GROUPBY(A2:A9,C2:C9,SUM).</summary>
+    public static bool WantsName(string before, FormulaSyntax syntax, FunctionInfo chosen) =>
+        chosen.Name is not ("LAMBDA" or "LET" or "HSTACK" or "VSTACK") && Around(before, syntax) is ({ } f, var argument) && GivenFunctions.IsWantedAt(f, argument);
+
+    /// <summary>The function whose parentheses are open at the end of this text, and which argument (from 0) is being typed.</summary>
+    private static (FunctionInfo? Function, int Argument) Around(string before, FormulaSyntax syntax)
     {
-        var depth = 0;
+        var (depth, argument) = (0, 0);
         var quoted = before.Count(c => c == '"') % 2 == 1;
         for (var i = before.Length - 1; i > 0; i--)
         {
@@ -76,9 +84,17 @@ public static class FunctionHelp
             {
                 continue;
             }
-            if (before[i] == ')')
+            if (before[i] is ')' or '}')
             {
                 depth++;
+            }
+            else if (before[i] == '{')
+            {
+                depth--;
+            }
+            else if (before[i] == syntax.Argument && depth == 0)
+            {
+                argument++;
             }
             else if (before[i] == '(' && --depth < 0)
             {
@@ -89,11 +105,11 @@ public static class FunctionHelp
                 }
                 if (i < end)
                 {
-                    return FunctionTable.Find(before[i..end], syntax.Hungarian) is { } f && Of(f) is { Text.Length: > 0 } d ? $"{NameOf(f, syntax.Hungarian)}({d.Arguments})\n{d.Text}" : "";
+                    return (FunctionTable.Find(before[i..end], syntax.Hungarian), argument);
                 }
-                depth = 0;
+                (depth, argument) = (0, 0);
             }
         }
-        return "";
+        return (null, 0);
     }
 }

@@ -73,7 +73,49 @@ public sealed partial class ChartLayout
         }
     }
 
-    private static double? ShareOf(ChartGroup group, List<Row> rows, Row row, int i) => group.Stacking == Stacking.Full && rows.Sum(x => i < x.Data.Values.Count ? Math.Abs(x.Data.Values[i] ?? 0) : 0) is > 0 and var whole ? (row.Data.Values[i] ?? 0) / whole : null;
+    /// <summary>Lines from the end of each bar to the end of the next one, where they stand on top of each other.</summary>
+    private void Joints(Rails r, ChartGroup group, List<Row> rows)
+    {
+        if (group.Joins is not { Color.IsNone: false } line || group.Stacking == Stacking.None || r.Slots is not { } slots)
+        {
+            return;
+        }
+        var way = slots.Reversed ? -1 : 1;
+        foreach (var row in rows)
+        {
+            var (_, wide) = PlaceIn(group, rows.Count, row.Order);
+            for (var i = 0; i + 1 < row.To.Length; i++)
+            {
+                if (row.To[i] is { } a && row.To[i + 1] is { } b && r.At(row, i) is { } t && r.At(row, i + 1) is { } next)
+                {
+                    _shapes.Add(new LineShape(ShapeRole.Mark, [Place(t + (way * wide * slots.Slot / 2), r.Scale.At(a), r.Flat), Place(next - (way * wide * slots.Slot / 2), r.Scale.At(b), r.Flat)]) { Line = line.Color, Width = Units(Math.Max(1, line.Width ?? 1)), Dash = line.Dash, Clipped = true });
+                }
+            }
+        }
+    }
+
+    private double? ShareOf(ChartGroup group, List<Row> rows, Row row, int i) => group.Stacking == Stacking.Full && WholeOf(group, rows.Select(r => r.Data), i) is > 0 and var whole ? (row.Data.Values[i] ?? 0) / whole : null;
+
+    private readonly Dictionary<ChartGroup, double[]> _wholes = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>What the values of all series of a group add up to in one place; added up once, for there may be hundreds of series.</summary>
+    private double WholeOf(ChartGroup group, IEnumerable<SeriesData> series, int i)
+    {
+        if (!_wholes.TryGetValue(group, out var all))
+        {
+            List<SeriesData> list = [.. series];
+            all = new double[list.Select(s => s.Values.Count).DefaultIfEmpty(0).Max()];
+            foreach (var values in list.Select(s => s.Values))
+            {
+                for (var k = 0; k < values.Count; k++)
+                {
+                    all[k] += Math.Abs(values[k] ?? 0);
+                }
+            }
+            _wholes[group] = all;
+        }
+        return i < all.Length ? all[i] : 0;
+    }
 
     private void BarLabel(string text, ChartLabels labels, Frame bar, ChartColor fill, bool flat, bool up, bool stacked)
     {
@@ -134,11 +176,11 @@ public sealed partial class ChartLayout
         // The small ones over the large ones, so that none is hidden by another.
         foreach (var (row, i, x, y, radius) in BubblesOf(r, _plot).Where(b => rows.Contains(b.Row)).OrderByDescending(b => b.Radius))
         {
-            if (r.Across!.LogBase is not null && x <= 0 || r.Value.LogBase is not null && y <= 0)
+            if (r.Across is not { } along || along.LogBase is not null && x <= 0 || r.Value.LogBase is not null && y <= 0)
             {
                 continue;
             }
-            var at = Place(r.Across.At(x), r.Scale.At(y), true);
+            var at = Place(along.At(x), r.Scale.At(y), true);
             if (!_plot.Grown(radius).Contains(at.X, at.Y))
             {
                 continue;
@@ -211,7 +253,7 @@ public sealed partial class ChartLayout
             var s = row.Data;
             var isArea = group.Kind == ChartKind.Area;
             IEnumerable<int> order = Enumerable.Range(0, row.To.Length);
-            if (r.Slots is { IsDates: true, Places: { } places })
+            if (r.Slots is { IsDates: true, Places: { } places } && group.Kind != ChartKind.Scatter)
             {
                 // Dates are joined in their own order, not in that of the cells.
                 order = order.Where(i => i < places.Count).OrderBy(i => places[i]);
@@ -227,7 +269,7 @@ public sealed partial class ChartLayout
                     }
                     continue;
                 }
-                parts[^1].Add((Place(t, r.Scale.At(to), true), Place(t, r.Scale.At(row.From[i] ?? r.Scale.Base), true), i));
+                parts[^1].Add((Place(t, r.Scale.At(to), r.Flat), Place(t, r.Scale.At(row.From[i] ?? r.Scale.Base), r.Flat), i));
             }
             var total = parts.Sum(p => p.Count);
             var line = s.Series.Look.Line;
@@ -446,7 +488,41 @@ public sealed partial class ChartLayout
     {
         var layout = new ChartLayout(chart, data, 1, 1, 1, (_, _) => (0, 0));
         var s = data.Series[hit.Series];
-        return new ChartWords(s.Name, layout.PointName(s, hit.Point), layout.ValueText(s, hit.Point), hit.Share is { } p ? layout.PercentText(p) : "") { Size = s.Group.Kind == ChartKind.Bubble ? layout.SizeText(s, hit.Point) : "" };
+        return new ChartWords(s.Name, layout.PointName(s, hit.Point), layout.ValueText(s, hit.Point), hit.Share is { } p ? layout.PercentText(p) : "") { Size = s.Group.Kind == ChartKind.Bubble ? layout.SizeText(s, hit.Point) : "", Details = layout.DetailsOf(s, hit.Point) };
+    }
+
+    /// <summary>What there is to be told besides the value itself.</summary>
+    private IReadOnlyList<ChartDetail> DetailsOf(SeriesData s, int point)
+    {
+        var details = new List<ChartDetail>();
+        if (s.Group.Kind == ChartKind.Stock)
+        {
+            // All prices of a day belong together.
+            details.AddRange(_data.Series.Where(x => x.Group == s.Group).Select(x => new ChartDetail("", x.Name, ValueText(x, point))).Where(d => d.Value.Length > 0));
+        }
+        else if (point < s.Boxes.Count && s.Boxes[point] is { } b)
+        {
+            string N(double v) => _data.SpreadText(s, v);
+            details.AddRange([new("Count", "", b.Count.ToString(_data.Culture)), new("Middle", "", N(b.Middle)), new("Quarters", "", $"{N(b.First)} – {N(b.Third)}"), new("Ends", "", $"{N(b.Low)} – {N(b.High)}"), new("Mean", "", N(b.Mean))]);
+            if (b.Far.Count > 0)
+            {
+                details.Add(new("Far", "", string.Join("; ", b.Far.Take(8).Select(N)) + (b.Far.Count > 8 ? "; …" : "")));
+            }
+        }
+        foreach (var e in s.Errors)
+        {
+            var values = e.Errors.Across ? s.X : s.Values;
+            if (point < values.Count && values[point] is { } v && e.At(point) is var (down, up))
+            {
+                var like = e.Errors.Across && s.Categories.Count > 0 ? s.Categories.Format : e.Errors.Across ? "General" : s.Items.Format;
+                details.Add(new(e.Errors.Across ? "ErrorAcross" : "Error", "", $"{_data.SpreadText(like, v - down)} – {_data.SpreadText(like, v + up)}"));
+            }
+        }
+        if (details.Count == 0)
+        {
+            return [];
+        }
+        return details;
     }
 }
 
@@ -458,4 +534,13 @@ public sealed record ChartWords(string Series, string Category, string Value, st
 {
     /// <summary>The size of a bubble; otherwise empty.</summary>
     public string Size { get; init; } = "";
+
+    /// <summary>What else there is to be told: the quarters of a box, the prices of a day, how far a value may be off.</summary>
+    public IReadOnlyList<ChartDetail> Details { get; init; } = [];
 }
+
+/// <summary>Something more about a value.</summary>
+/// <param name="Key">What it is, as the texts know it; empty when it has a name of its own.</param>
+/// <param name="Name">The name of its own.</param>
+/// <param name="Value">The number, or from where to where.</param>
+public sealed record ChartDetail(string Key, string Name, string Value);

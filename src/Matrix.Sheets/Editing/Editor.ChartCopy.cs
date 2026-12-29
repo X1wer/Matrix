@@ -122,11 +122,30 @@ public sealed partial class Editor
         if (space is not null)
         {
             Resettle(space, sheets);
+            SettleTie(space, to, part, sheets);
             to.Set(part, space);
         }
         link.Value = to.AddRel(toPart, rel.Type, part);
+        // Whatever else it leads to, a page that opens with a click for one, is linked from the new place as well.
+        foreach (var other in frame.DescendantsAndSelf().Attributes().Where(a => a.Name.Namespace == Sheet.RelNs && a != link).ToList())
+        {
+            if (from.Rel(fromPart, other.Value) is { } there && (there.External || to.Has(there.Target)))
+            {
+                other.Value = to.AddRel(toPart, there.Type, there.Target, there.External);
+            }
+            else
+            {
+                other.Parent!.Remove();
+            }
+        }
         // One of the newer kind needs the words for older programs around it again.
-        return space?.Name.Namespace == Chart.Newer ? ChartFrame(link.Value, Chart.Newer, new XElement(about), size) : frame;
+        if (space?.Name.Namespace != Chart.Newer)
+        {
+            return frame;
+        }
+        var made = ChartFrame(link.Value, space, new XElement(about), size);
+        made.DescendantsAndSelf().First(e => e.Name.LocalName == "graphicFrame").SetAttributeValue("macro", (string?)frame.Attribute("macro") ?? "");
+        return made;
     }
 
     /// <summary>A copy of a part with everything that belongs to it; pictures can be shared.</summary>
@@ -191,14 +210,6 @@ public sealed partial class Editor
                     f.Value = Printer.Print(now, FormulaSyntax.InFile, 0, 0);
                 }
             }
-        }
-        if (sheets is not null)
-        {
-            // The pivot table it is made of stays behind; the copy shows the cells that have come along, as any other chart.
-            space.Elements().Where(e => e.Name.LocalName == "pivotSource").Remove();
-            space.Descendants().Where(e => e.Name.LocalName is "pivotFmts" or "pivotOptions").ToList().ForEach(e => e.Remove());
-            space.Descendants().Where(e => e.Name.LocalName is "ext" && !e.HasElements).ToList().ForEach(e => e.Remove());
-            space.Descendants().Where(e => e.Name.LocalName is "extLst" && !e.HasElements).ToList().ForEach(e => e.Remove());
         }
     }
 }

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mátrix contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace Matrix.Shell;
@@ -19,17 +20,19 @@ public interface ISpelling
 
 /// <summary>
 /// The spelling of Windows itself. Which languages it has depends on the language features the user has installed; this program installs none. It only asks:
-/// neither the user's own words of Windows nor anything else is changed.
+/// neither the user's own words of Windows nor anything else is changed. It can be asked from any thread, each of which gets a checker of its own.
 /// </summary>
 public sealed class WindowsSpelling : ISpelling
 {
     private const int Most = 8;
 
-    private readonly Dictionary<string, ISpellChecker?> _checkers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ThreadLocal<Dictionary<string, ISpellChecker?>> _ofThread = new(() => new Dictionary<string, ISpellChecker?>(StringComparer.OrdinalIgnoreCase));
+
+    private Dictionary<string, ISpellChecker?> Checkers => _ofThread.Value!;
 
     private ISpellChecker? Of(string language)
     {
-        if (_checkers.TryGetValue(language, out var known))
+        if (Checkers.TryGetValue(language, out var known))
         {
             return known;
         }
@@ -45,7 +48,7 @@ public sealed class WindowsSpelling : ISpelling
         {
             // A Windows without this part has no dictionaries.
         }
-        return _checkers[language] = checker;
+        return Checkers[language] = checker;
     }
 
     public bool Knows(string language)
@@ -55,32 +58,40 @@ public sealed class WindowsSpelling : ISpelling
             return true;
         }
         // The user may have installed it a moment ago.
-        _checkers.Remove(language);
+        Checkers.Remove(language);
         return false;
     }
 
     public IReadOnlyList<(int Start, int Length)> Check(string language, string text)
     {
-        var all = new List<(int, int)>();
-        try
+        for (var tries = 0; ; tries++)
         {
-            if (Of(language)?.Check(text) is { } errors)
+            var all = new List<(int, int)>();
+            try
             {
-                while (errors.Next(out var error) == 0 && error is not null)
+                if (Of(language)?.Check(text) is { } errors)
                 {
-                    // A word said twice is no wrong word.
-                    if (error.CorrectiveAction is 1 or 2 && error.StartIndex + error.Length <= text.Length)
+                    while (errors.Next(out var error) == 0 && error is not null)
                     {
-                        all.Add(((int)error.StartIndex, (int)error.Length));
+                        // A word said twice is no wrong word.
+                        if (error.CorrectiveAction is 1 or 2 && error.StartIndex + error.Length <= text.Length)
+                        {
+                            all.Add(((int)error.StartIndex, (int)error.Length));
+                        }
                     }
+                }
+                return all;
+            }
+            catch (COMException)
+            {
+                // The service of Windows may have been started anew: it is asked once more.
+                Checkers.Remove(language);
+                if (tries > 0)
+                {
+                    return all;
                 }
             }
         }
-        catch (COMException)
-        {
-            _checkers.Remove(language);
-        }
-        return all;
     }
 
     public IReadOnlyList<string> Suggest(string language, string word)
@@ -98,7 +109,7 @@ public sealed class WindowsSpelling : ISpelling
         }
         catch (COMException)
         {
-            _checkers.Remove(language);
+            Checkers.Remove(language);
         }
         return all;
     }
@@ -165,7 +176,7 @@ public sealed class WindowsSpelling : ISpelling
 public sealed class TestSpelling : ISpelling
 {
     /// <summary>By language, the words that are right.</summary>
-    public Dictionary<string, HashSet<string>> Words { get; } = [];
+    public ConcurrentDictionary<string, HashSet<string>> Words { get; } = [];
 
     public bool Knows(string language) => Words.ContainsKey(language);
 
@@ -179,7 +190,7 @@ public sealed class TestSpelling : ISpelling
             {
                 end++;
             }
-            if (end > i && Words.TryGetValue(language, out var words) && !words.Contains(text[i..end]) && !words.Contains(text[i..end].ToLowerInvariant()))
+            if (end > i && Words.TryGetValue(language, out var words) && !words.Contains(text[i..end]) && !(IsOrdinary(text[i..end]) && words.Contains(text[i..end].ToLowerInvariant())))
             {
                 all.Add((i, end - i));
             }
@@ -188,5 +199,8 @@ public sealed class TestSpelling : ISpelling
         return all;
     }
 
-    public IReadOnlyList<string> Suggest(string language, string word) => Words.TryGetValue(language, out var words) ? [.. words.Where(w => w.Length > 1 && w[0] == char.ToLowerInvariant(word[0]) && Math.Abs(w.Length - word.Length) < 2).Order(StringComparer.Ordinal).Take(5)] : [];
+    /// <summary>Alma and ALMA are right where alma is, ALma is not.</summary>
+    private static bool IsOrdinary(string word) => word.Skip(1).All(char.IsLower) || word.All(char.IsUpper);
+
+    public IReadOnlyList<string> Suggest(string language, string word) => Words.TryGetValue(language, out var words) ? [.. words.Where(w => w.Length > 1 && w[0] == char.ToLowerInvariant(word[0]) && Math.Abs(w.Length - word.Length) < 2).OrderByDescending(w => w.Zip(word.ToLowerInvariant()).TakeWhile(p => p.First == p.Second).Count()).ThenBy(w => w, StringComparer.Ordinal).Take(5)] : [];
 }

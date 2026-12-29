@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using Matrix.Sheets.Charts;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Pivots;
 
 namespace Matrix.Sheets.UI.Grid;
 
@@ -18,6 +19,11 @@ public sealed class ChartInfo(Chart chart, Sheet home)
     public Chart Chart => chart;
 
     public Sheet Home => home;
+
+    private readonly int? _dress = chart.Pivot?.Dress;
+
+    /// <summary>The cells of the pivot table it shows have got other formats since.</summary>
+    public bool IsBehind => _dress is { } d && chart.Pivot!.Dress != d;
 
     /// <summary>Another object after every change of the workbook.</summary>
     public ChartData Data
@@ -34,6 +40,10 @@ public sealed class ChartInfo(Chart chart, Sheet home)
         }
     }
 
+    /// <summary>What can be chosen on the chart itself: the fields of the pivot table it shows, as far as the file has buttons for them.</summary>
+    public IReadOnlyList<PivotLever> Levers => field ??= chart is { Pivot: { } table, Buttons: var b } && (b.Filters || b.Points || b.Series)
+        ? [.. Matrix.Sheets.Editing.Editor.LeversOf(table).Where(l => l.Place switch { PivotLeverPlace.Above => b.Filters, PivotLeverPlace.Down => b.Points, _ => b.Series })] : [];
+
     /// <summary>The title, or the names of the series where there is none.</summary>
     public string Name => Data.Title.Length > 0 ? Data.Title.Replace('\n', ' ') : string.Join(", ", Data.Series.Where(s => s.HasName).Select(s => s.Name).Distinct().Take(6));
 
@@ -48,7 +58,12 @@ public sealed class ChartInfo(Chart chart, Sheet home)
     {
         var w = ChartLayout.Words(chart, Data, hit);
         var what = string.Join(", ", ((string[])[w.Category, Data.Series.Count > 1 || Data.Series[hit.Series].HasName ? w.Series : ""]).Where(t => t.Length > 0));
-        var value = w.Percent.Length > 0 ? $"{w.Value} ({w.Percent})" : w.Size.Length > 0 ? $"{w.Value}, {Loc.F("Chart_BubbleSize", w.Size)}" : w.Value;
+        var kind = Data.Series[hit.Series].Group.Kind;
+        var value = kind == ChartKind.Funnel && w.Percent.Length > 0 ? Loc.F("Chart_OfFirst", w.Value, w.Percent) : w.Percent.Length > 0 ? $"{w.Value} ({w.Percent})" : w.Size.Length > 0 ? $"{w.Value}, {Loc.F("Chart_BubbleSize", w.Size)}" : w.Value;
+        var more = string.Join(", ", w.Details.Select(d => d.Key.Length > 0 ? Loc.F("ChartDetail_" + d.Key, d.Value) : $"{d.Name}: {d.Value}"));
+        // Of a day all prices are told, of a box its quarters: the value alone would say too little.
+        value = kind is ChartKind.Stock or ChartKind.Box ? more : more.Length > 0 ? $"{value}, {more}" : value;
+        what = kind == ChartKind.Stock ? w.Category : what;
         return what.Length > 0 ? $"{what}: {value}" : value;
     }
 }
@@ -264,7 +279,9 @@ public sealed class ChartPainter(TextMaker texts, Color paper, Color ink, bool a
             pen.Freeze();
             return pen;
         }
-        Pen? Edge(ChartShape s) => s.Apart ? PenOf(s, back, Math.Max(1, 1.2 * zoom)) : s.Line.IsNone ? null : PenOf(s, Mark(s.Line, back), Thick(s.Width));
+        // On a mark a line is black or white; elsewhere it has its own colour.
+        Color Edged(ChartShape s) => s.Over.IsNone ? Mark(s.Line, back) : InkOn(Over(Mark(s.Over, back), back));
+        Pen? Edge(ChartShape s) => s.Apart ? PenOf(s, back, Math.Max(1, 1.2 * zoom)) : s.Line.IsNone && s.Over.IsNone ? null : PenOf(s, Edged(s), s is AreaShape ? s.Width : Thick(s.Width));
         var isFirst = true;
         foreach (var s in picture.Shapes)
         {
@@ -302,13 +319,19 @@ public sealed class ChartPainter(TextMaker texts, Color paper, Color ink, bool a
                     }
                     dc.DrawRectangle(b.Fill.IsNone ? null : Brush(Mark(b.Fill, back)), Edge(b), bar);
                     break;
+                case LineShape { Role: ShapeRole.Ground, Points.Count: > 1 } halo:
+                    dc.DrawGeometry(null, PenOf(halo, back, Math.Max(pixel, halo.Width), true), Way(halo.Points, false));
+                    break;
                 case LineShape { Points: [var p, var q] } l when l.Role != ShapeRole.Mark && (p.X == q.X || p.Y == q.Y):
                     var thick = Thick(l.Width);
                     var pen = PenOf(l, l.Role == ShapeRole.Grid ? Thin(l.Line, back, 1.2, 0.84) : Thin(l.Line, back, 1.5, 0.5), thick)!;
                     dc.DrawLine(pen, p.X == q.X ? new Point(Middle(p.X, thick), p.Y) : new Point(p.X, Middle(p.Y, thick)), p.X == q.X ? new Point(Middle(q.X, thick), q.Y) : new Point(q.X, Middle(q.Y, thick)));
                     break;
                 case LineShape { Points.Count: > 1 } l:
-                    dc.DrawGeometry(null, PenOf(l, l.Role == ShapeRole.Mark ? Mark(l.Line, back) : Thin(l.Line, back, 1.5, 0.5), Math.Max(pixel, l.Width), true), Way(l.Points, false));
+                    dc.DrawGeometry(null, PenOf(l, l.Role == ShapeRole.Mark ? Edged(l) : Thin(l.Line, back, l.Role == ShapeRole.Grid ? 1.2 : 1.5, l.Role == ShapeRole.Grid ? 0.84 : 0.5), Math.Max(pixel, l.Width), true), Way(l.Points, false));
+                    break;
+                case PatchShape { Pieces.Count: > 0 } patch:
+                    dc.DrawGeometry(patch.Fill.IsNone ? null : Brush(Mark(patch.Fill, back)), patch.Line.IsNone && patch.Over.IsNone ? null : PenOf(patch, Edged(patch), Math.Max(pixel * 0.7, patch.Width), true), Ways(patch.Pieces));
                     break;
                 case AreaShape { Points.Count: > 2 } a:
                     dc.DrawGeometry(a.Fill.IsNone ? null : Brush(Mark(a.Fill, back)), Edge(a), Way(a.Points, true));
@@ -376,6 +399,23 @@ public sealed class ChartPainter(TextMaker texts, Color paper, Color ink, bool a
         var style = new DashStyle(parts, 0);
         style.Freeze();
         return style;
+    }
+
+    /// <summary>Many small areas, or many short lines, as one.</summary>
+    private static StreamGeometry Ways(IReadOnlyList<IReadOnlyList<Spot>> pieces)
+    {
+        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var c = g.Open())
+        {
+            foreach (var points in pieces.Where(p => p.Count > 1))
+            {
+                var closed = points.Count > 2;
+                c.BeginFigure(new Point(points[0].X, points[0].Y), closed, closed);
+                c.PolyLineTo([.. points.Skip(1).Select(p => new Point(p.X, p.Y))], true, true);
+            }
+        }
+        g.Freeze();
+        return g;
     }
 
     private static StreamGeometry Way(IReadOnlyList<Spot> points, bool closed)

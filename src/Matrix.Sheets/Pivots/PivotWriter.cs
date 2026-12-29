@@ -28,6 +28,9 @@ internal sealed record PivotCacheField(string Name, int Column, bool Own = true)
 
     /// <summary>As the file had it.</summary>
     public XElement? Xml { get; init; }
+
+    /// <summary>What a calculated field is worked out from, as it stands in the file.</summary>
+    public string? Formula { get; init; }
 }
 
 /// <summary>Writes pivot tables and their caches the way Excel does. What is not worked out anew stays as it was.</summary>
@@ -70,39 +73,57 @@ internal static class PivotWriter
         void Put(string part, XElement? e)
         {
             xml.Elements(n + part).Remove();
-            if (e is null)
+            if (e is not null)
             {
-                return;
-            }
-            var place = Array.IndexOf(Order, part);
-            if (xml.Elements().LastOrDefault(x => Array.IndexOf(Order, x.Name.LocalName) is var i && i >= 0 && i < place) is { } after)
-            {
-                after.AddAfterSelf(e);
-            }
-            else
-            {
-                xml.AddFirst(e);
+                PivotWriter.Put(xml, e);
             }
         }
 
         var several = setup.Values.Count > 1;
         var place = xml.Element(n + "location") is { } old ? new XElement(old) : new XElement(n + "location");
         place.SetAttributeValue("ref", A1.Range(body));
-        place.SetAttributeValue("firstHeaderRow", setup.Columns.Count > 0 || setup.ValuesDown || setup.ValuesRow ? 1 : several ? 0 : layout.HeadingRows);
+        // Without a row for headings there is no first one below them either: Excel takes 1 for damaged then.
+        place.SetAttributeValue("firstHeaderRow", Math.Min(layout.HeadingRows, setup.Columns.Count > 0 || setup.ValuesDown || setup.ValuesRow ? 1 : several ? 0 : layout.HeadingRows));
         place.SetAttributeValue("firstDataRow", layout.HeadingRows);
         place.SetAttributeValue("firstDataCol", layout.LabelColumns);
         place.SetAttributeValue("rowPageCount", setup.Pages.Count > 0 ? setup.Pages.Count : null);
         place.SetAttributeValue("colPageCount", setup.Pages.Count > 0 ? 1 : null);
         Put("location", place);
+        // The totals and the form of the table itself; what is said already, or is the usual thing, is left as it is.
+        foreach (var (name2, on, usual) in new[] { ("rowGrandTotals", setup.TotalColumn, true), ("colGrandTotals", setup.TotalRow, true), ("compact", setup.Compact, true), ("compactData", setup.ValuesCompact, true), ("outlineData", setup.ValuesOutline, false) })
+        {
+            if (Sheet.Flag(xml, name2, usual) != on)
+            {
+                xml.SetAttributeValue(name2, on ? 1 : 0);
+            }
+        }
+        // Where the names of the values stand is told twice. What a table of one value says about it is left as it is.
+        if (several)
+        {
+            var (isDown, at) = (Sheet.Flag(xml, "dataOnRows", false), setup.ValuesAt < (setup.ValuesDown ? setup.Rows : setup.Columns).Count ? setup.ValuesAt : (int?)null);
+            if (isDown != setup.ValuesDown)
+            {
+                xml.SetAttributeValue("dataOnRows", setup.ValuesDown ? 1 : null);
+            }
+            if (PivotSetup.Number(xml, "dataPosition") != at)
+            {
+                xml.SetAttributeValue("dataPosition", at);
+            }
+        }
 
+        // Formats and orders name the values by their places as well; one that stays may stand somewhere else now.
+        var hadValues = before?.Element(n + "dataFields")?.Elements().ToList() ?? [];
+        var values = Enumerable.Range(0, hadValues.Count).ToDictionary(i => i, i => setup.Values.ToList().FindIndex(v => ReferenceEquals(v.Xml, hadValues[i])));
         var had = before?.Element(n + "pivotFields")?.Elements().ToList() ?? [];
         var from = Enumerable.Range(0, had.Count).Where(i => fields is null || fields.ContainsKey(i)).ToDictionary(i => fields is null ? i : fields[i], i => had[i]);
-        Put("pivotFields", Counted(n + "pivotFields", setup.Fields.Select(f => Field(n, setup, f, from.GetValueOrDefault(f.Number), fields, moved, formatNumber))));
+        Put("pivotFields", Counted(n + "pivotFields", setup.Fields.Select(f => Field(n, setup, f, from.GetValueOrDefault(f.Number), fields, moved, values, formatNumber))));
         XElement? Axis(string part, bool down) => setup.Axis(down) is { Count: > 0 } levels ? Counted(n + part, levels.Select(f => new XElement(n + "field", new XAttribute("x", f)))) : null;
         Put("rowFields", Axis("rowFields", true));
-        Put("rowItems", Counted(n + "rowItems", layout.Rows.Select(l => Line(n, l))));
+        // Without any line, when the filters have left nothing and there are no totals, there is no list of them.
+        XElement? Lines(string part, IReadOnlyList<PivotLine> lines) => lines.Count == 0 ? null : Counted(n + part, lines.Select(l => Line(n, l)));
+        Put("rowItems", Lines("rowItems", layout.Rows));
         Put("colFields", Axis("colFields", false));
-        Put("colItems", Counted(n + "colItems", layout.Columns.Select(l => Line(n, l))));
+        Put("colItems", Lines("colItems", layout.Columns));
         Put("pageFields", setup.Pages.Count == 0 ? null : Counted(n + "pageFields", setup.Pages.Select(p =>
         {
             var e = before?.Element(n + "pageFields")?.Elements().FirstOrDefault(x => int.TryParse((string?)x.Attribute("fld"), out var f) && (fields?.GetValueOrDefault(f, -1) ?? f) == p.Field) is { } known ? new XElement(known) : new XElement(n + "pageField", new XAttribute("fld", p.Field), new XAttribute("hier", -1));
@@ -118,10 +139,25 @@ internal static class PivotWriter
         {
             if (xml.Element(n + part) is { } list)
             {
-                Put(part, Areas(list, setup, fields, moved));
+                Put(part, Areas(list, setup, fields, moved, values));
             }
         }
         return xml;
+    }
+
+    /// <summary>Puts a part into the definition of a table where it belongs, in place of the one of its kind.</summary>
+    internal static void Put(XElement xml, XElement e)
+    {
+        xml.Elements(e.Name).Remove();
+        var place = Array.IndexOf(Order, e.Name.LocalName);
+        if (xml.Elements().LastOrDefault(x => Array.IndexOf(Order, x.Name.LocalName) is var i && i >= 0 && i < place) is { } after)
+        {
+            after.AddAfterSelf(e);
+        }
+        else
+        {
+            xml.AddFirst(e);
+        }
     }
 
     private static XElement NewTable(PivotLayout layout, string name)
@@ -135,12 +171,18 @@ internal static class PivotWriter
             new XElement(n + "extLst", new XElement(n + "ext", new XAttribute("uri", "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}"), new XAttribute(XNamespace.Xmlns + "x14", x14), new XElement(x14 + "pivotTableDefinition", new XAttribute("hideValuesRow", 1)))));
     }
 
-    private static XElement Field(XNamespace n, PivotSetup setup, PivotField f, XElement? before, IReadOnlyDictionary<int, int>? fields, IReadOnlyDictionary<int, int[]>? moved, Func<string, int> formatNumber)
+    private static XElement Field(XNamespace n, PivotSetup setup, PivotField f, XElement? before, IReadOnlyDictionary<int, int>? fields, IReadOnlyDictionary<int, int[]>? moved, IReadOnlyDictionary<int, int> values, Func<string, int> formatNumber)
     {
-        var e = before is null ? new XElement(n + "pivotField") : new XElement(before);
         var page = setup.Pages.Any(p => p.Field == f.Number);
         var axis = setup.Rows.Contains(f.Number) ? "axisRow" : setup.Columns.Contains(f.Number) ? "axisCol" : page ? "axisPage" : null;
-        var had = (string?)e.Attribute("axis");
+        var had = (string?)before?.Attribute("axis");
+        if (before is not null && axis is not null && had is null)
+        {
+            // What a field says that is not shown was never looked at: only what is known to be harmless goes along.
+            before = new XElement(before.Name, before.Attributes().Where(a => a.Name.LocalName is "numFmtId" or "showAll" or "dataField"));
+            before.SetAttributeValue("showAll", 0);
+        }
+        var e = before is null ? new XElement(n + "pivotField") : new XElement(before);
         // The attributes come in an order of their own only for the eye; the ones that say nothing new are left as they are.
         void Set(string name, object? value)
         {
@@ -165,9 +207,19 @@ internal static class PivotWriter
         {
             e.SetAttributeValue("showAll", 0);
             e.SetAttributeValue("numFmtId", axis is not null && f.Group is null && f.Format is { } format && format != "General" ? formatNumber(format) : null);
+            if (f.Formula is not null)
+            {
+                // It can only be a result.
+                foreach (var way in new[] { "dragToRow", "dragToCol", "dragToPage", "defaultSubtotal" })
+                {
+                    e.SetAttributeValue(way, 0);
+                }
+            }
         }
         void PutItems()
         {
+            // With all groups of a field closed at once Excel says so of the total as well.
+            var isClosed = f.Entries.All(x => x.Folded) && e.Element(n + "items")?.Elements().Any(x => x.Attribute("t") is not null && !Sheet.Flag(x, "sd", true)) == true;
             e.Elements(n + "items").Remove();
             e.AddFirst(Counted(n + "items", f.Entries.Select(x =>
             {
@@ -176,10 +228,10 @@ internal static class PivotWriter
                 item.SetAttributeValue("h", x.Hidden ? 1 : null);
                 item.SetAttributeValue("sd", x.Folded ? 0 : null);
                 item.SetAttributeValue("f", x.Calculated ? 1 : null);
-                item.SetAttributeValue("m", x.Missing ? 1 : null);
+                item.SetAttributeValue("m", x.Missing && f.Group is null ? 1 : null);
                 item.SetAttributeValue("x", x.Item);
                 return item;
-            }).Concat(f.Subtotals.Select(t => new XElement(n + "item", new XAttribute("t", PivotSetup.SubtotalName(t)))))));
+            }).Concat(f.Subtotals.Select(t => new XElement(n + "item", new XAttribute("t", PivotSetup.SubtotalName(t)), isClosed ? new XAttribute("sd", 0) : null)))));
         }
         if (axis is null)
         {
@@ -201,6 +253,7 @@ internal static class PivotWriter
                     e.SetAttributeValue(name, null);
                 }
             }
+            Flag("includeNewItemsInFilter", f.Entries.Any(x => x.Hidden) && !f.HidesNew, false);
             return e;
         }
         Flag("showAll", f.ShowsAll, true);
@@ -224,10 +277,13 @@ internal static class PivotWriter
         if (f.Sort is { } sort)
         {
             var known = e.Element(n + "autoSortScope");
-            if (known is null || Areas(new XElement(n + "x", known), setup, fields, moved)?.Elements().First() is not { } now)
+            // It may be sorted by something else than before.
+            (long, int)[] by = [(ValuesField, sort.Value), .. sort.At.Select(a => ((long)a.Field, a.Place))];
+            static (long, int) Said(XElement r) => (long.TryParse((string?)r.Attribute("field"), out var f) ? f == PivotTable.Values ? ValuesField : f : -1, PivotSetup.Number(r.Elements().FirstOrDefault(), "v") ?? 0);
+            if (known is null || Areas(new XElement(n + "x", known), setup, fields, moved, values)?.Elements().First() is not { } now || !now.Descendants().Where(x => x.Name.LocalName == "reference" && x.HasElements).Select(Said).ToHashSet().SetEquals(by))
             {
                 now = new XElement(n + "autoSortScope", new XElement(n + "pivotArea", new XAttribute("dataOnly", 0), new XAttribute("outline", 0), new XAttribute("fieldPosition", 0), new XElement(n + "references", new XAttribute("count", 1 + sort.At.Count),
-                    sort.At.Select(a => ((long)a.Field, a.Place)).Prepend((ValuesField, sort.Value)).Select(r => new XElement(n + "reference", new XAttribute("field", r.Item1), new XAttribute("count", 1), new XAttribute("selected", 0), new XElement(n + "x", new XAttribute("v", r.Item2)))))));
+                    by.Select(r => new XElement(n + "reference", new XAttribute("field", r.Item1), new XAttribute("count", 1), new XAttribute("selected", 0), new XElement(n + "x", new XAttribute("v", r.Item2)))))));
             }
             known?.Remove();
             e.Element(n + "items")!.AddAfterSelf(now);
@@ -273,11 +329,14 @@ internal static class PivotWriter
             e.SetAttributeValue("baseField", Math.Max(0, v.BaseField));
             e.SetAttributeValue("baseItem", v.BaseItem);
         }
+        if (v.Xml is null || v.IsReformatted)
+        {
+            e.SetAttributeValue("numFmtId", v.Format is { } f && f != "General" ? formatNumber(f) : null);
+        }
         if (v.Xml is null)
         {
             var name = v.Function.ToString();
             e.SetAttributeValue("subtotal", v.Function == PivotFunction.Sum ? null : char.ToLowerInvariant(name[0]) + name[1..]);
-            e.SetAttributeValue("numFmtId", v.Format is { } f && f != "General" ? formatNumber(f) : null);
             var (old, newer) = NameOf(v.Show);
             e.SetAttributeValue("showDataAs", old);
             if (newer is not null)
@@ -298,7 +357,7 @@ internal static class PivotWriter
     };
 
     /// <summary>Formats and colours of a chart name fields and items by their places; those that no longer mean anything are dropped.</summary>
-    private static XElement? Areas(XElement list, PivotSetup setup, IReadOnlyDictionary<int, int>? fields, IReadOnlyDictionary<int, int[]>? moved)
+    private static XElement? Areas(XElement list, PivotSetup setup, IReadOnlyDictionary<int, int>? fields, IReadOnlyDictionary<int, int[]>? moved, IReadOnlyDictionary<int, int> values)
     {
         var copy = new XElement(list);
         var used = setup.Rows.Concat(setup.Columns).Concat(setup.Pages.Select(p => p.Field)).ToHashSet();
@@ -309,18 +368,27 @@ internal static class PivotWriter
             {
                 if (!long.TryParse((string?)e.Attribute("field"), out var number) || number is < 0 or >= ValuesField)
                 {
-                    // The values themselves: the place among them must still exist.
-                    keep &= e.Name.LocalName != "reference" || e.Elements().Where(x => x.Name.LocalName == "x").All(x => !int.TryParse((string?)x.Attribute("v"), out var v) || v < setup.Values.Count);
+                    // The values themselves.
+                    foreach (var x in e.Name.LocalName == "reference" ? e.Elements().Where(x => x.Name.LocalName == "x").ToList() : [])
+                    {
+                        // The first one may go without its number.
+                        var (v, now) = (PivotSetup.Number(x, "v") ?? 0, values.GetValueOrDefault(PivotSetup.Number(x, "v") ?? 0, -1));
+                        keep &= now >= 0;
+                        if (now != v)
+                        {
+                            x.SetAttributeValue("v", now);
+                        }
+                    }
                     continue;
                 }
                 var field = (int)number;
-                var now = fields is null ? field : fields.GetValueOrDefault(field, -1);
-                keep &= now >= 0 && used.Contains(now);
+                var place = fields is null ? field : fields.GetValueOrDefault(field, -1);
+                keep &= place >= 0 && used.Contains(place);
                 if (!keep)
                 {
                     break;
                 }
-                e.SetAttributeValue("field", now);
+                e.SetAttributeValue("field", place);
                 if (e.Name.LocalName == "reference" && moved?.GetValueOrDefault(field) is { } places)
                 {
                     foreach (var x in e.Elements().Where(x => x.Name.LocalName == "x").ToList())
@@ -398,6 +466,10 @@ internal static class PivotWriter
                 e.SetAttributeValue(a.Name, a.Value);
             }
             e.SetAttributeValue("numFmtId", (string?)known.Attribute("numFmtId") ?? "0");
+        }
+        if (f.Formula is not null)
+        {
+            e.SetAttributeValue("formula", TableInfo.Escape(f.Formula));
         }
         if (f.Own)
         {

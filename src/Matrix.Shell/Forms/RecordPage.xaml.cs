@@ -328,6 +328,12 @@ public partial class RecordPage : UserControl, IPage
 
     internal void LeftField(FieldView view)
     {
+        if (_shell.IsAway)
+        {
+            // The table is being changed by another thread: the field is looked at when that is through.
+            _shell.WhenBack(() => LeftField(view));
+            return;
+        }
         if (_choosing == view || !Session.Entries.Contains(view.Entry))
         {
             return;

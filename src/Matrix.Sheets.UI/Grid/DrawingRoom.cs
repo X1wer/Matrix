@@ -33,10 +33,18 @@ public sealed class DrawingRoom(Metrics m)
         return new Rect(x, y, Math.Max(0, right - x), Math.Max(0, bottom - y));
     }
 
-    public DrawingPlace PlaceOf(Rect r)
+    /// <param name="r">Where it is to lie.</param>
+    /// <param name="mayLookOut">A turned shape may look out of the sheet at its upper and left edge, and stays as it is: otherwise it is put back onto it.</param>
+    public DrawingPlace PlaceOf(Rect r, bool mayLookOut = false)
     {
-        r.X = Math.Max(0, r.X);
-        r.Y = Math.Max(0, r.Y);
+        if (!mayLookOut)
+        {
+            r.X = Math.Max(0, r.X);
+            r.Y = Math.Max(0, r.Y);
+        }
+        // At the end of the sheet it keeps its size, and comes back so far that it is all there.
+        r.X = Math.Min(r.X, Math.Max(0, r.X - Beyond(r.Right, A1.MaxCols, m.ColWidth)));
+        r.Y = Math.Min(r.Y, Math.Max(0, r.Y - Beyond(r.Bottom, A1.MaxRows, m.RowHeight)));
         var (col, x) = Find(r.Left, A1.MaxCols, m.ColWidth);
         var (row, y) = Find(r.Top, A1.MaxRows, m.RowHeight);
         var (toCol, toX) = Find(r.Right, A1.MaxCols, m.ColWidth);
@@ -55,6 +63,20 @@ public sealed class DrawingRoom(Metrics m)
             sum += size(i);
         }
         return sum;
+    }
+
+    /// <summary>How far it is from the end of the sheet to a place behind it.</summary>
+    private static double Beyond(double at, int count, Func<int, double> size)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            at -= size(i);
+            if (at <= 0)
+            {
+                return 0;
+            }
+        }
+        return at;
     }
 
     private static (int Index, double Within) Find(double at, int count, Func<int, double> size)

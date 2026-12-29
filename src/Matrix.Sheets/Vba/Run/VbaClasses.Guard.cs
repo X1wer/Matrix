@@ -31,6 +31,7 @@ internal static partial class VbaClasses
     /// </summary>
     private static void Protect(VbaRunner r, Sheet s, object?[] a)
     {
+        r.ForgetClip();
         var password = PasswordOf(r, a[0]);
         var may = OrYes(r, a[1]) ? Permissions.None : Permissions.Objects;
         may |= OrYes(r, a[3]) ? Permissions.None : Permissions.Scenarios;
@@ -122,7 +123,7 @@ internal static partial class VbaClasses
             }
             name = one;
         }
-        return new VbaPart(Style!, name!);
+        return new VbaPart(Style!, name!) { In = c.On };
     }
 
     private static void SetStyle(VbaRunner r, VbaRange c, object? value)
@@ -132,6 +133,7 @@ internal static partial class VbaClasses
         // A macro may come from an Excel of another language than the workbook.
         var style = all.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
             ?? (BuiltInCellStyles.Find(name) is { } known ? all.FirstOrDefault(s => s.BuiltIn == known.Id) : null) ?? throw new VbaError(450);
+        r.ForgetClip();
         r.Editor.ApplyStyle(c.Sheet, c.Areas, style);
         r.Touch(c.Sheet, c.Area);
     }
@@ -193,6 +195,8 @@ internal sealed class VbaLetters(VbaRange range, int? start, int? length) : VbaO
 
     public override VbaClass Class => VbaClasses.Characters;
 
+    public override Workbook On => range.On;
+
     public VbaRange Range => range;
 
     private int First => Math.Max(0, (start ?? 1) - 1);
@@ -227,6 +231,7 @@ internal sealed class VbaLetters(VbaRange range, int? start, int? length) : VbaO
         {
             throw new EditRefusedException("refused.tooMany");
         }
+        r.ForgetClip(change);
         foreach (var a in range.Areas)
         {
             for (var row = a.Row1; row <= a.Row2; row++)

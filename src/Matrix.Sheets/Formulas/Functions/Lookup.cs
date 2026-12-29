@@ -35,7 +35,7 @@ public static partial class FunctionTable
                 results = ArrayVal.Column([.. Enumerable.Range(0, x.Rows).Select(r => x[r, x.Cols - 1])]);
             }
             var i = Find(e, a[0].Single, keys.Data, 1);
-            return i < 0 ? ErrorCode.NA : i < results.Data.Length ? Filled(results.Data[i]) : ErrorCode.NA;
+            return i < 0 ? ErrorCode.NA : i < results.Data.Length ? results.Data[i] : ErrorCode.NA;
         });
         Add("MATCH", "HOL.VAN", 2, 3, "van", K, (e, a) =>
         {
@@ -90,8 +90,15 @@ public static partial class FunctionTable
                     : i < x.Rows ? new RefVal(r.Sheet, new Area(x.Row1 + i, x.Col1, x.Row1 + i, x.Col2)) : ErrorCode.Value;
             }
             var results = e.ToArray(a[2]);
-            return across ? i < results.Cols ? ArrayVal.Column([.. Enumerable.Range(0, results.Rows).Select(k => results[k, i])]) : ErrorCode.Value
-                : i < results.Rows ? ArrayVal.Row([.. Enumerable.Range(0, results.Cols).Select(k => results[i, k])]) : ErrorCode.Value;
+            if (i >= (across ? results.Cols : results.Rows))
+            {
+                return ErrorCode.Value;
+            }
+            if ((across ? results.Rows : results.Cols) == 1)
+            {
+                return results.Data[i];
+            }
+            return across ? ArrayVal.Column([.. Enumerable.Range(0, results.Rows).Select(k => results[k, i])]) : ArrayVal.Row([.. Enumerable.Range(0, results.Cols).Select(k => results[i, k])]);
         }, reference: true);
         Add("INDEX", "INDEX", 2, 4, "annn", K, (e, a) =>
         {
@@ -112,8 +119,9 @@ public static partial class FunctionTable
                 {
                     (row, col) = (1, row);
                 }
-                if (row > x.Rows || col > x.Cols)
+                if (row > x.Rows || col > x.Cols || a.Length < 3 && row > 0 && x.Rows > 1 && x.Cols > 1)
                 {
+                    // One number does not say which cell of several columns; of a list it means the whole row all the same.
                     return ErrorCode.Ref;
                 }
                 return new RefVal(sheet, new Area(row == 0 ? x.Row1 : x.Row1 + row - 1, col == 0 ? x.Col1 : x.Col1 + col - 1, row == 0 ? x.Row2 : x.Row1 + row - 1, col == 0 ? x.Col2 : x.Col1 + col - 1));
@@ -127,18 +135,22 @@ public static partial class FunctionTable
             {
                 return ErrorCode.Ref;
             }
-            if (row > 0 && (col > 0 || v.Cols == 1))
+            if (row > 0 && col > 0)
             {
-                return Filled(v[row - 1, Math.Max(0, col - 1)]);
+                return v[row - 1, col - 1];
             }
             return row > 0 ? ArrayVal.Row([.. Enumerable.Range(0, v.Cols).Select(c => v[row - 1, c])])
                 : col > 0 ? ArrayVal.Column([.. Enumerable.Range(0, v.Rows).Select(k => v[k, col - 1])]) : v;
         }, reference: true);
-        Add("OFFSET", "ELTOLÁS", 3, 5, "rnnnn", K, (_, a) =>
+        Add("OFFSET", "ELTOLÁS", 3, 5, "rnnnn", K, (e, a) =>
         {
             if (a[0].Ref is not { IsSimple: true } r)
             {
                 return a[0].IsSingle && a[0].Single.IsError ? a[0] : ErrorCode.Value;
+            }
+            if (e.IsElsewhere(r))
+            {
+                return e.Keep();
             }
             int rows = I(a, 3, r.Area.Rows), cols = I(a, 4, r.Area.Cols);
             long row = r.Area.Row1 + (long)I(a, 1), col = r.Area.Col1 + (long)I(a, 2);
@@ -152,6 +164,10 @@ public static partial class FunctionTable
         }, isVolatile: true, reference: true);
         Add("GETPIVOTDATA", "KIMUTATÁSADATOT.VESZ", 2, Many, "sr|sv", K, (e, a) =>
         {
+            if (a[1].Ref is { } there && e.IsElsewhere(there))
+            {
+                return e.Keep();
+            }
             if (a[1].Ref is not { IsSimple: true } at || at.Sheet.Pivots.At(at.Area.Row1, at.Area.Col1) is not { } table || a.Length % 2 != 0)
             {
                 return ErrorCode.Ref;
@@ -174,7 +190,16 @@ public static partial class FunctionTable
                 return R1C1(e, s) is { } x ? x : ErrorCode.Ref;
             }
             // Written in either language: the name of a sheet has no translation.
-            return Parser.TryParse(s, FormulaSyntax.English, e.Row, e.Col, out var node) && node is AreaNode or NameNode or TableNode && e.Run(node!, true) is { Ref: { } r } ? r : ErrorCode.Ref;
+            if (!Parser.TryParse(s, FormulaSyntax.English, e.Row, e.Col, out var node))
+            {
+                return ErrorCode.Ref;
+            }
+            if (node is AreaNode { Sheet.Book: not null } or NameNode { Sheet.Book: not null })
+            {
+                // Another workbook cannot be reached like this, not in Excel either as long as it is shut; but what it gave last is no error.
+                return e.Keep();
+            }
+            return node is AreaNode or NameNode or TableNode && e.Run(node, true) is { Ref: { } r } ? r : ErrorCode.Ref;
         }, isVolatile: true, reference: true);
         Add("ADDRESS", "CÍM", 2, 5, "nnnbs", K, (e, a) =>
         {
@@ -196,10 +221,13 @@ public static partial class FunctionTable
         Add("COLUMNS", "OSZLOPOK", 1, 1, "a", K, (e, a) => a[0].Ref is { IsSimple: true } r ? r.Area.Cols : a[0].IsSingle && a[0].Single.IsError ? a[0] : (double)e.ToArray(a[0]).Cols);
         Add("AREAS", "TERÜLET", 1, 1, "r", K, (_, a) => a[0].Ref is { } r ? (double)r.Areas.Count : ErrorCode.Value);
         Add("HYPERLINK", "HIPERHIVATKOZÁS", 1, 2, "sv", K, (_, a) => Has(a, 1) ? a[1] : a[0]);
-        Add("TRANSPOSE", "TRANSZPONÁLÁS", 1, 1, "a", K, (e, a) => Zeros(e.ToArray(a[0]).Transpose()), array: true);
+        Add("TRANSPOSE", "TRANSZPONÁLÁS", 1, 1, "a", K, (e, a) => e.ToArray(a[0]).Transpose(), array: true);
     }
 
-    /// <summary>An empty cell in a result is shown as 0.</summary>
+    /// <summary>
+    /// 0 in the place of an empty cell. Few functions do that: those that look something up or give lists leave empty what is empty, and only the cell
+    /// that shows it says 0 (<see cref="Calculator"/>). So COUNT and AVERAGE do not take it for a number, and VLOOKUP(…)&amp;"" is an empty text.
+    /// </summary>
     private static CellValue Filled(CellValue v) => v.IsEmpty ? 0.0 : v;
 
     private static ArrayVal Zeros(ArrayVal a)
@@ -225,7 +253,7 @@ public static partial class FunctionTable
             var x = r.Area;
             var (list, known) = e.ToList(new RefVal(r.Sheet, vertical ? x with { Col2 = x.Col1 } : x with { Row2 = x.Row1 }));
             var i = near ? Find(e, a[0].Single, list.Data, 1) : FindExact(e, a[0].Single, list.Data, known);
-            return i < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > (vertical ? x.Cols : x.Rows) ? ErrorCode.Ref : Filled(vertical ? e.At(r.Sheet, x.Row1 + i, x.Col1 + index - 1) : e.At(r.Sheet, x.Row1 + index - 1, x.Col1 + i));
+            return i < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > (vertical ? x.Cols : x.Rows) ? ErrorCode.Ref : vertical ? e.At(r.Sheet, x.Row1 + i, x.Col1 + index - 1) : e.At(r.Sheet, x.Row1 + index - 1, x.Col1 + i);
         }
         var t = e.ToArray(a[1]);
         if (a[1].IsSingle && a[1].Single.IsError)
@@ -235,7 +263,7 @@ public static partial class FunctionTable
         t = vertical ? t : t.Transpose();
         var keys = ArrayVal.Column([.. Enumerable.Range(0, t.Rows).Select(k => t[k, 0])]);
         var at = near ? Find(e, a[0].Single, keys.Data, 1) : FindExact(e, a[0].Single, keys.Data, null);
-        return at < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > t.Cols ? ErrorCode.Ref : Filled(t[at, index - 1]);
+        return at < 0 ? ErrorCode.NA : index < 1 ? ErrorCode.Value : index > t.Cols ? ErrorCode.Ref : t[at, index - 1];
     }
 
     /// <summary>How XLOOKUP and XMATCH may be told to compare (exact, next smaller, next larger, with wildcards, as a pattern) and to go through the list.</summary>
@@ -450,15 +478,23 @@ public static partial class FunctionTable
             ErrorCode.Calc => 14.0,
             _ => 13.0,
         } : ErrorCode.NA);
-        Add("TYPE", "TÍPUS", 1, 1, "!a", I2, (e, a) => a[0].Lambda is not null ? 128.0 : a[0].Array is not null || a[0].Ref is { IsSingle: false } ? 64.0 : e.One(a[0]).Kind switch { ValueKind.Text => 2.0, ValueKind.Bool => 4.0, ValueKind.Error => 16.0, _ => 1.0 });
+        Add("TYPE", "TÍPUS", 1, 1, "!a", I2, (e, a) => a[0].Lambda is not null ? 128.0 : a[0].Array is not null || a[0].IsListed || a[0].Ref is { IsSingle: false } ? 64.0 : e.One(a[0]).Kind switch { ValueKind.Text => 2.0, ValueKind.Bool => 4.0, ValueKind.Error => 16.0, _ => 1.0 });
         Add("SHEET", "LAP", 0, 1, "r", I2, (e, a) =>
         {
+            if (a.Length > 0 && a[0].Ref is { } there && e.IsElsewhere(there))
+            {
+                return ErrorCode.NA;
+            }
             var s = a.Length == 0 ? e.Sheet : a[0].Ref is { } r ? r.Sheet : e.Book.FindSheet(e.ToText(a[0].Single).Text);
             return s is null ? ErrorCode.NA : e.Book.Sheets.IndexOf(s) + 1.0;
         });
         Add("SHEETS", "LAPOK", 0, 1, "r", I2, (e, a) => a.Length == 0 ? e.Book.Sheets.Count : a[0].Ref is { } r ? (double)r.Areas.Select(x => x.Sheet).Distinct().Count() : ErrorCode.Ref);
         Add("CELL", "CELLA", 1, 2, "sr", I2, (e, a) =>
         {
+            if (a.Length > 1 && a[1].Ref is { } there && e.IsElsewhere(there))
+            {
+                return e.Keep();
+            }
             var (sheet, row, col) = a.Length > 1 && a[1].Ref is { } r ? (r.Sheet, r.Area.Row1, r.Area.Col1) : (e.Sheet, e.Row, e.Col);
             switch (S(a, 0).ToLowerInvariant())
             {
@@ -505,11 +541,19 @@ public static partial class FunctionTable
             {
                 return error;
             }
+            if (Array.Exists(test.Data, x => x.IsText))
+            {
+                return ErrorCode.Value;
+            }
             bool On(int i) => i < test.Data.Length && Eval.ToBool(test.Data[i]) is { IsBool: true, Bool: true };
             var full = a[1].Ref is { IsSimple: true } r ? r.Area : new Area(0, 0, test.Rows - 1, test.Cols - 1);
             var given = a[0].Ref is { IsSimple: true } g ? g.Area : new Area(0, 0, v.Rows - 1, v.Cols - 1);
             ArrayVal? result = null;
-            if (full.Cols == 1 && full.Rows == given.Rows)
+            if (full.IsSingle)
+            {
+                result = On(0) ? v : null;
+            }
+            else if (full.Cols == 1 && full.Rows == given.Rows)
             {
                 var kept = Enumerable.Range(0, v.Rows).Where(On).ToList();
                 result = kept.Count == 0 ? null : new ArrayVal(kept.Count, v.Cols, [.. kept.SelectMany(i => Enumerable.Range(0, v.Cols).Select(c => v[i, c]))]);
@@ -523,7 +567,7 @@ public static partial class FunctionTable
             {
                 return ErrorCode.Value;
             }
-            return result is not null ? Zeros(result) : Has(a, 2) ? a[2] : ErrorCode.Calc;
+            return result is not null ? result : Has(a, 2) ? a[2].Array is null && a[2].Ref is null ? a[2] : Zeros(e.ToArray(a[2])) : ErrorCode.Calc;
         }, array: true);
         Add("SORT", "SORBA.RENDEZ", 1, 4, "arrb", A, (e, a) =>
         {
@@ -532,7 +576,7 @@ public static partial class FunctionTable
             v = across ? v.Transpose() : v;
             var keys = Has(a, 1) ? e.ToArray(a[1]).Data.Select(x => (int)e.ToNumber(x).Number).ToArray() : [1];
             var orders = Has(a, 2) ? e.ToArray(a[2]).Data.Select(x => (int)e.ToNumber(x).Number).ToArray() : [1];
-            if (keys.Any(k => k < 1 || k > v.Cols) || orders.Any(o => o is not (1 or -1)))
+            if (keys.Any(k => k < 1 || k > v.Cols) || orders.Any(o => o is not (1 or -1)) || orders.Length > keys.Length)
             {
                 return ErrorCode.Value;
             }
@@ -540,7 +584,7 @@ public static partial class FunctionTable
             {
                 for (var i = 0; i < keys.Length; i++)
                 {
-                    var d = SortOrder(e, v[x, keys[i] - 1], v[y, keys[i] - 1], orders[Math.Min(i, orders.Length - 1)] < 0);
+                    var d = ListOrder(e, v[x, keys[i] - 1], v[y, keys[i] - 1], orders[Math.Min(i, orders.Length - 1)] < 0);
                     if (d != 0)
                     {
                         return d;
@@ -548,7 +592,7 @@ public static partial class FunctionTable
                 }
                 return x.CompareTo(y);
             })).ToList();
-            var result = new ArrayVal(v.Rows, v.Cols, [.. sorted.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => Filled(v[r, c])))]);
+            var result = new ArrayVal(v.Rows, v.Cols, [.. sorted.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => v[r, c]))]);
             return across ? result.Transpose() : result;
         }, array: true);
         Add("SORTBY", "RENDEZÉS.ALAP.SZERINT", 2, Many, "a|an", A, (e, a) =>
@@ -571,7 +615,7 @@ public static partial class FunctionTable
             {
                 foreach (var (values, down) in keys)
                 {
-                    var d = SortOrder(e, values[x], values[y], down);
+                    var d = ListOrder(e, values[x], values[y], down);
                     if (d != 0)
                     {
                         return d;
@@ -579,7 +623,7 @@ public static partial class FunctionTable
                 }
                 return x.CompareTo(y);
             })).ToList();
-            var result = new ArrayVal(v.Rows, v.Cols, [.. sorted.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => Filled(v[r, c])))]);
+            var result = new ArrayVal(v.Rows, v.Cols, [.. sorted.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => v[r, c]))]);
             return across ? result.Transpose() : result;
         }, array: true);
         Add("UNIQUE", "EGYEDI", 1, 3, "abb", A, (e, a) =>
@@ -587,23 +631,27 @@ public static partial class FunctionTable
             var v = e.ToArray(a[0]);
             var across = B(a, 1, false);
             v = across ? v.Transpose() : v;
-            var groups = RowsOf(v).GroupBy(r => string.Join((char)1, r.Select(x => (char)('0' + (int)Filled(x).Kind) + Upper(e, Filled(x).ToString())))).ToList();
+            var groups = RowsOf(v).GroupBy(r => string.Join((char)1, r.Select(x => (char)('0' + (int)x.Kind) + Upper(e, x.ToString())))).ToList();
             var kept = (B(a, 2, false) ? groups.Where(g => g.Count() == 1) : groups).Select(g => g.First()).ToList();
             if (kept.Count == 0)
             {
                 return ErrorCode.Calc;
             }
-            var result = Zeros(new ArrayVal(kept.Count, v.Cols, [.. kept.SelectMany(r => r)]));
+            var result = new ArrayVal(kept.Count, v.Cols, [.. kept.SelectMany(r => r)]);
             return across ? result.Transpose() : result;
         }, array: true);
-        Add("VSTACK", "FÜGG.HALMOZÁS", 1, Many, "a", A, (e, a) => Stack([.. a.Select(e.ToArray)]), array: true);
-        Add("HSTACK", "VÍZSZ.HALMOZÁS", 1, Many, "a", A, (e, a) => Stack([.. a.Select(x => e.ToArray(x).Transpose())]).Transpose(), array: true);
+        Add("VSTACK", "FÜGG.HALMOZÁS", 1, Many, "a", A, (e, a) => WrongAlone(a) ?? Functions(e, a, false) ?? Stack([.. a.Select(e.ToArray)]), array: true);
+        Add("HSTACK", "VÍZSZ.HALMOZÁS", 1, Many, "a", A, (e, a) => WrongAlone(a) ?? Functions(e, a, true) ?? Stack([.. a.Select(x => e.ToArray(x).Transpose())]).Transpose(), array: true);
         Add("TAKE", "ÁTHELYEZ", 2, 3, "ann", A, (e, a) => Cut(e, a, true), reference: true, array: true);
         Add("DROP", "ELTÁVOLÍT", 2, 3, "ann", A, (e, a) => Cut(e, a, false), reference: true, array: true);
         Add("CHOOSEROWS", "SORVÁLASZTÁS", 2, Many, "a|a", A, (e, a) => Chosen(e, e.ToArray(a[0]), a) ?? ErrorCode.Value, array: true);
         Add("CHOOSECOLS", "OSZLOPVÁLASZTÁS", 2, Many, "a|a", A, (e, a) => Chosen(e, e.ToArray(a[0]).Transpose(), a) is { Array: var x } v ? x is null ? v : x.Transpose() : ErrorCode.Value, array: true);
         Add("EXPAND", "KITERJESZT", 2, 4, "annv", A, (e, a) =>
         {
+            if (a.Length > 3 && !a[3].IsSingle)
+            {
+                return ErrorCode.Value;
+            }
             var v = e.ToArray(a[0]);
             int rows = I(a, 1, v.Rows), cols = I(a, 2, v.Cols);
             if (rows < v.Rows || cols < v.Cols)
@@ -615,16 +663,19 @@ public static partial class FunctionTable
             {
                 for (var j = 0; j < cols; j++)
                 {
-                    r[i, j] = i < v.Rows && j < v.Cols ? Filled(v[i, j]) : Has(a, 3) ? a[3].Single : ErrorCode.NA;
+                    r[i, j] = i < v.Rows && j < v.Cols ? v[i, j] : Pad(a, 3);
                 }
             }
             return r;
         }, array: true);
         Add("TOCOL", "OSZLOPHOZ", 1, 3, "anb", A, (e, a) => Line(e, a) is { Count: > 0 } l ? ArrayVal.Column(l) : ErrorCode.Calc, array: true);
         Add("TOROW", "SORHOZ", 1, 3, "anb", A, (e, a) => Line(e, a) is { Count: > 0 } l ? ArrayVal.Row(l) : ErrorCode.Calc, array: true);
-        Add("WRAPROWS", "SORTÖRDELÉS", 2, 3, "anv", A, (e, a) => Wrap(e.ToArray(a[0]), I(a, 1), Has(a, 2) ? a[2].Single : ErrorCode.NA) is { } r ? r : ErrorCode.Num, array: true);
-        Add("WRAPCOLS", "OSZLOPTÖRDELÉS", 2, 3, "anv", A, (e, a) => Wrap(e.ToArray(a[0]), I(a, 1), Has(a, 2) ? a[2].Single : ErrorCode.NA) is { } r ? r.Transpose() : ErrorCode.Num, array: true);
+        Add("WRAPROWS", "SORTÖRDELÉS", 2, 3, "anv", A, (e, a) => Wrap(e.ToArray(a[0]), I(a, 1), Pad(a, 2)) is { } r ? r : ErrorCode.Num, array: true);
+        Add("WRAPCOLS", "OSZLOPTÖRDELÉS", 2, 3, "anv", A, (e, a) => Wrap(e.ToArray(a[0]), I(a, 1), Pad(a, 2)) is { } r ? r.Transpose() : ErrorCode.Num, array: true);
     }
+
+    /// <summary>What fills up a result that is too short; an empty cell will do, too, and stays one.</summary>
+    private static CellValue Pad(Val[] a, int i) => i < a.Length && a[i].IsSingle ? a[i].Single : ErrorCode.NA;
 
     /// <summary>Empty cells always come last, whichever way the sorting goes.</summary>
     internal static int SortOrder(Eval e, CellValue a, CellValue b, bool down)
@@ -635,6 +686,55 @@ public static partial class FunctionTable
         }
         var d = a.IsError && b.IsError ? 0 : e.Compare(a, b);
         return down ? -d : d;
+    }
+
+    /// <summary>As SORT and its relatives do it: errors have an order of their own there, unlike in the cells.</summary>
+    internal static int ListOrder(Eval e, CellValue a, CellValue b, bool down) => a.IsError && b.IsError ? down ? b.Error.CompareTo(a.Error) : a.Error.CompareTo(b.Error) : SortOrder(e, a, b, down);
+
+    /// <summary>An error that stands there by itself, neither in a cell nor in a list.</summary>
+    private static Val? WrongAlone(Val[] a) => Array.Find(a, x => x is { IsSingle: true, IsListed: false, Single.IsError: true }) is { Single.IsError: true } wrong ? wrong : default(Val?);
+
+    /// <summary>The same with functions among what is put together; null when there is none.</summary>
+    private static Val? Functions(Eval e, Val[] a, bool across)
+    {
+        if (!Array.Exists(a, x => x.Lambda is not null || x.Functions is not null))
+        {
+            return null;
+        }
+        FunctionTableVal Table(Val v)
+        {
+            if (v.Functions is { } known)
+            {
+                return known;
+            }
+            var values = v.Lambda is null ? e.ToArray(v) : new ArrayVal(1, 1);
+            var t = new FunctionTableVal(values.Rows, values.Cols);
+            for (var i = 0; i < values.Data.Length; i++)
+            {
+                t[i / t.Cols, i % t.Cols] = (v.Lambda, values.Data[i]);
+            }
+            return t;
+        }
+        var parts = a.Select(Table).ToList();
+        var (rows, cols) = across ? (parts.Max(p => p.Rows), parts.Sum(p => (long)p.Cols)) : (parts.Sum(p => p.Rows), parts.Max(p => (long)p.Cols));
+        if ((long)rows * cols > 10_000)
+        {
+            return ErrorCode.Value;
+        }
+        var all = new FunctionTableVal(rows, (int)cols);
+        var at = 0;
+        foreach (var p in parts)
+        {
+            for (var r = 0; r < p.Rows; r++)
+            {
+                for (var c = 0; c < p.Cols; c++)
+                {
+                    all[across ? r : at + r, across ? at + c : c] = p[r, c];
+                }
+            }
+            at += across ? p.Cols : p.Rows;
+        }
+        return new Val(all);
     }
 
     private static ArrayVal Stack(List<ArrayVal> parts)
@@ -648,7 +748,7 @@ public static partial class FunctionTable
             {
                 for (var j = 0; j < p.Cols; j++)
                 {
-                    r[at + i, j] = Filled(p[i, j]);
+                    r[at + i, j] = p[i, j];
                 }
             }
             at += p.Rows;
@@ -685,7 +785,7 @@ public static partial class FunctionTable
             return new RefVal(cells.Sheet, new Area(row, col, row + rn - 1, col + cn - 1));
         }
         var v = e.ToArray(a[0]);
-        return new ArrayVal(rn, cn, [.. Enumerable.Range(r0, rn).SelectMany(r => Enumerable.Range(c0, cn).Select(c => Filled(v[r, c])))]);
+        return new ArrayVal(rn, cn, [.. Enumerable.Range(r0, rn).SelectMany(r => Enumerable.Range(c0, cn).Select(c => v[r, c]))]);
     }
 
     private static Val? Chosen(Eval e, ArrayVal v, Val[] a)
@@ -700,7 +800,7 @@ public static partial class FunctionTable
             }
             rows.Add(n > 0 ? n - 1 : v.Rows + n);
         }
-        return new ArrayVal(rows.Count, v.Cols, [.. rows.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => Filled(v[r, c])))]);
+        return new ArrayVal(rows.Count, v.Cols, [.. rows.SelectMany(r => Enumerable.Range(0, v.Cols).Select(c => v[r, c]))]);
     }
 
     private static List<CellValue> Line(Eval e, Val[] a)
@@ -708,7 +808,7 @@ public static partial class FunctionTable
         var v = e.ToArray(a[0]);
         v = B(a, 2, false) ? v.Transpose() : v;
         var skip = I(a, 1);
-        return [.. v.Data.Where(x => !((skip & 1) == 1 && x.IsEmpty) && !((skip & 2) == 2 && x.IsError)).Select(Filled)];
+        return [.. v.Data.Where(x => !((skip & 1) == 1 && x.IsEmpty) && !((skip & 2) == 2 && x.IsError))];
     }
 
     private static ArrayVal? Wrap(ArrayVal v, int n, CellValue pad)
@@ -721,7 +821,7 @@ public static partial class FunctionTable
         Array.Fill(r.Data, pad);
         for (var i = 0; i < v.Data.Length; i++)
         {
-            r.Data[i] = Filled(v.Data[i]);
+            r.Data[i] = v.Data[i];
         }
         return r;
     }

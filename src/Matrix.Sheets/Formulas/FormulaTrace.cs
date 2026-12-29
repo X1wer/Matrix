@@ -32,6 +32,14 @@ public static class FormulaTrace
             var eval = new Eval(book, sheet, f.Row, f.Col);
             // A name says the same wherever it stands: names that are made of names would be gone through millions of times otherwise.
             var names = new HashSet<DefinedName>(ReferenceEqualityComparer.Instance);
+            if (f is { Kind: FormulaKind.DataTable, ArrayArea: { } results })
+            {
+                // Each result of a "what if" table has a formula and a value, or two, of its own.
+                foreach (var at in DataTables.HeadOf(f, results, row, col))
+                {
+                    Add(sheet, Area.Of(at.Row, at.Col), null);
+                }
+            }
             Walk(tree, null, 0, []);
 
             void Add(Sheet s, Area a, string? name)

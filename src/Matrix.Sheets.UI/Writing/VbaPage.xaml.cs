@@ -102,6 +102,19 @@ public partial class VbaPage : UserControl, IPage
         RunButton.Command = _run;
         WhyButton.Click += async (_, _) => await ShowWhyAsync();
         ForgetButton.Click += (_, _) => Forget();
+        StartsButton.Click += async (_, _) => await SwitchStartsAsync();
+        StartsGoOn.Click += (_, _) =>
+        {
+            _book.GoOnWithStarts();
+            StartsButton.Focus();
+        };
+        LentButton.Click += (_, _) =>
+        {
+            _book.TakeLentBack();
+            Items.Focus();
+        };
+        // Taken off again when the page is left.
+        _book.StartsChanged += TellStarts;
         PreviewKeyDown += (_, e) => e.Handled = Press(e.Key, Keyboard.Modifiers);
         SizeChanged += (_, _) => Arrange();
         Loaded += (_, _) =>
@@ -146,6 +159,7 @@ public partial class VbaPage : UserControl, IPage
     {
         _search.Stop();
         Loc.Instance.PropertyChanged -= OnLanguage;
+        _book.StartsChanged -= TellStarts;
     }
 
     /// <summary>Begins with a place in the texts instead of the overview.</summary>
@@ -349,6 +363,7 @@ public partial class VbaPage : UserControl, IPage
     {
         _program = Items.SelectedItem is VbaItem { Module: { } m, Procedure: { } p } ? VbaProgram.Read(_book.Book, m, p) : null;
         RunBar.Visibility = _program is null || ListCovers ? Visibility.Collapsed : Visibility.Visible;
+        TellStarts();
         if (_program is not { } program)
         {
             return;
@@ -365,6 +380,45 @@ public partial class VbaPage : UserControl, IPage
             [var first, ..] => Loc.F("Vba_Barred", _book.Explain(first, program)),
         };
         RunText.ToolTip = RunText.Text;
+    }
+
+    // ---- What starts by itself, and other workbooks ----
+
+    /// <summary>What is said about the macros that start by themselves; null when there are none, or another macro is chosen.</summary>
+    public string? StartsSay => StartsBar.Visibility == Visibility.Visible && StartsPart.Visibility == Visibility.Visible ? StartsText.Text : null;
+
+    public string? LentSays => StartsBar.Visibility == Visibility.Visible && LentPart.Visibility == Visibility.Visible ? LentText.Text : null;
+
+    public Button SwitchStarts => StartsButton;
+
+    public Button StartAgain => StartsGoOn;
+
+    public Button TakeLent => LentButton;
+
+    private void TellStarts()
+    {
+        var (starts, lent) = (_book.SelfStarts, _book.LentNames);
+        StartsBar.Visibility = _program is not null || ListCovers || starts is null && lent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        StartsPart.Visibility = starts is null ? Visibility.Collapsed : Visibility.Visible;
+        LentPart.Visibility = lent.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        StartsGoOn.Visibility = _book.AreStartsPaused ? Visibility.Visible : Visibility.Collapsed;
+        StartsText.Text = Loc.Get(_book.AreStartsPaused ? "VbaSelf_BarPaused" : _book.AreStartsOn ? "VbaSelf_BarOn" : starts?.CanRun == true ? "VbaSelf_BarOff" : "VbaSelf_BarNever");
+        StartsButtonText.Text = Loc.Get(_book.AreStartsOn ? "VbaSelf_SwitchOff" : starts?.CanRun == true ? "VbaSelf_SwitchOn" : "VbaSelf_Which");
+        // Read aloud, the button says what it is about.
+        AutomationProperties.SetName(StartsButton, StartsButtonText.Text + " " + Loc.Get("VbaSelf_Button"));
+        LentText.Text = Loc.F("VbaOther_Bar", string.Join(", ", lent));
+    }
+
+    private async Task SwitchStartsAsync()
+    {
+        if (_book.AreStartsOn)
+        {
+            _book.StopStarts();
+        }
+        else
+        {
+            await _book.AskStartsAsync();
+        }
     }
 
     private async Task RunAsync()

@@ -197,7 +197,15 @@ internal sealed partial class UiTest
         Same("Étel", Shown("A2"), "and written into");
         Book.CloseNoticeCommand.Execute(null);
         await Settle(200);
-        Check(View.FormulaBar.IsVisible, "without the notice the bar with the content is there again");
+        // In a window as low as this the rows of the sheet come first; the bar with the content comes when it is asked for.
+        for (var i = 0; i < 6 && !View.PlaceBox.IsFocused; i++)
+        {
+            View.NextPart(back: true);
+            await Settle();
+        }
+        Check(View.FormulaBar.IsVisible && View.PlaceBox.IsFocused, "the bar with the content is there when it is asked for (F6)");
+        View.FocusSheet();
+        await Settle(200);
         var target = Path.Combine(OutDir, "old-large.xlsx");
         _picker.Answers.Enqueue(target);
         Shell.SaveCommand.Execute(null);

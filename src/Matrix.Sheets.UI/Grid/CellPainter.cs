@@ -25,6 +25,24 @@ public sealed record ReadyText(CellText Cell, FormattedText Text, double Width, 
 
     internal double FullWidth => Raised?.FullWidth ?? Text.WidthIncludingTrailingWhitespace;
 
+    /// <summary>Where some of its letters are when it is drawn at a point: a rectangle for each line they are in.</summary>
+    internal List<Rect> PlacesOf(int start, int length, Point at)
+    {
+        if (Raised is { } raised)
+        {
+            return [.. raised.PlacesOf(start, length).Select(r => Rect.Offset(r, at.X, at.Y))];
+        }
+        if (Text.BuildHighlightGeometry(at, start, length) is not { } shape || shape.IsEmpty())
+        {
+            return [];
+        }
+        if (!Wraps)
+        {
+            return shape.Bounds is { Width: > 0 } all ? [all] : [];
+        }
+        return [.. shape.GetFlattenedPathGeometry().Figures.Select(f => new PathGeometry([f]).Bounds).Where(r => r is { IsEmpty: false, Width: > 0 })];
+    }
+
     internal void Draw(DrawingContext dc, Point at)
     {
         if (Raised is { } raised)
@@ -37,6 +55,9 @@ public sealed record ReadyText(CellText Cell, FormattedText Text, double Width, 
         }
     }
 }
+
+/// <summary>A word that gets a line; "IsRight": it was put right.</summary>
+public readonly record struct WordMark(int Start, int Length, bool IsRight = false);
 
 /// <summary>Draws the content of cells: on the screen and on paper alike.</summary>
 public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool adapt)
@@ -54,6 +75,12 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
 
     /// <summary>For paper: what stands in place of errors.</summary>
     public Editing.ErrorsOnPaper InsteadOfErrors { get; init; }
+
+    /// <summary>What a cell shows in place of its result; null for all that show what they always do. Only the window has this, paper never.</summary>
+    public Func<Sheet, int, int, string?>? Instead { get; init; }
+
+    /// <summary>The colour of what is shown instead.</summary>
+    public Color InsteadInk { get; init; }
 
     /// <summary>Draws the charts of the sheet in the same colours.</summary>
     public ChartPainter Charts => field ??= new ChartPainter(Texts, paper, ink, adapt);
@@ -174,6 +201,12 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
     public ReadyText? Prepare(Sheet sheet, int row, int col, CellStyle s, double width, double zoom, double digit)
     {
         var inner = Math.Max(0, width - (2 * Padding * zoom) - (s.Indent * IndentWidth * zoom));
+        if (Instead?.Invoke(sheet, row, col) is { } instead)
+        {
+            var back = Fill(s) ?? paper;
+            var line = Texts.Make(instead.ReplaceLineEndings(" "), s, zoom, Brush(Contrast(InsteadInk, back) >= 4.5 ? InsteadInk : Readable(InsteadInk, back)), sheet.Book.Culture);
+            return new ReadyText(new CellText(line.Text, HAlign.Left, false), line, line.WidthIncludingTrailingWhitespace + (2 * Padding * zoom) + (s.Indent * IndentWidth * zoom), false);
+        }
         var cell = TextOf(sheet, row, col, s, (int)(inner / Math.Max(1, digit * zoom * s.FontSize / sheet.Book.Styles[0].FontSize)));
         if (InsteadOfErrors != Editing.ErrorsOnPaper.Shown && sheet.ValueAt(row, col).Kind == ValueKind.Error)
         {
@@ -233,8 +266,6 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
         {
             return;
         }
-        var pad = Padding * zoom;
-        var indent = s.Indent * IndentWidth * zoom;
         dc.PushClip(new RectangleGeometry(clip));
         if (s.Rotation is not 0)
         {
@@ -242,7 +273,22 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
             dc.Pop();
             return;
         }
-        var ft = t.Text;
+        var at = OriginOf(t, s, cell, zoom);
+        if (!t.Wraps && t.Cell.FillAt >= 0 && t.Cell.FillAt <= t.Text.Text.Length)
+        {
+            DrawFilled(dc, t, s, cell, at.Y, zoom);
+            dc.Pop();
+            return;
+        }
+        t.Draw(dc, at);
+        dc.Pop();
+    }
+
+    /// <summary>Where a text that is not turned begins in its cell.</summary>
+    private static Point OriginOf(ReadyText t, CellStyle s, Rect cell, double zoom)
+    {
+        var pad = Padding * zoom;
+        var indent = s.Indent * IndentWidth * zoom;
         var y = s.VAlign switch
         {
             VAlign.Top or VAlign.Justify => cell.Top + Math.Min(1, zoom),
@@ -254,12 +300,6 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
             // What does not fit is cut off at the bottom, so the beginning can be read.
             y = cell.Top + Math.Min(1, zoom);
         }
-        if (!t.Wraps && t.Cell.FillAt >= 0 && t.Cell.FillAt <= ft.Text.Length)
-        {
-            DrawFilled(dc, t, s, cell, y, zoom);
-            dc.Pop();
-            return;
-        }
         var x = t.Wraps
             ? cell.Left + pad + (t.Cell.Align == HAlign.Right ? 0 : indent)
             : t.Cell.Align switch
@@ -268,8 +308,77 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
                 HAlign.Center or HAlign.CenterAcross => cell.Left + ((cell.Width - t.LetterWidth) / 2),
                 _ => cell.Left + pad + indent,
             };
-        t.Draw(dc, new Point(x, y));
+        return new Point(x, y);
+    }
+
+    /// <summary>Lays out lines under some words of a text: wavy ones under those that look wrong, straight ones under those that were put right.</summary>
+    /// <param name="t">The text.</param>
+    /// <param name="s">The look of its cell.</param>
+    /// <param name="cell">Its cell.</param>
+    /// <param name="clip">What the text can be seen in.</param>
+    /// <param name="zoom">1 = 100%.</param>
+    /// <param name="words">The words.</param>
+    /// <returns>The picture, and where each of the words is; empty for one that cannot be seen.</returns>
+    public WordLinesDrawn MarkWords(ReadyText t, CellStyle s, Rect cell, Rect clip, double zoom, IReadOnlyList<WordMark> words)
+    {
+        var places = new Rect[words.Count];
+        Array.Fill(places, Rect.Empty);
+        var picture = new DrawingGroup();
+        if (clip.Width <= 0 || clip.Height <= 0 || s.Rotation == 255 || t.Cell.FillAt >= 0)
+        {
+            // Letters one below the other have no line to be put under.
+            return new WordLinesDrawn(words, picture, places);
+        }
+        using var dc = picture.Open();
+        var turned = s.Rotation == 0 ? null : TurnOf(t, s, cell);
+        var at = turned is null ? OriginOf(t, s, cell, zoom) : default;
+        var back = Fill(s) ?? paper;
+        Brush InkOf(string key) => Appearance.ColorOf(key) is var c && Contrast(c, back) >= 3 ? Brush(c) : Brush(Readable(c, back, 3));
+        var family = FontNames.Family(s.FontName);
+        dc.PushClip(new RectangleGeometry(clip));
+        if (turned is not null)
+        {
+            dc.PushTransform(turned);
+        }
+        for (var i = 0; i < words.Count; i++)
+        {
+            var (start, length, isRight) = words[i];
+            if (start + length > t.Text.Text.Length)
+            {
+                continue;
+            }
+            foreach (var r in t.PlacesOf(start, length, at))
+            {
+                if (turned is null && !r.IntersectsWith(clip))
+                {
+                    // Cut off by the cell beside it.
+                    continue;
+                }
+                var size = Math.Clamp(r.Height / family.LineSpacing / (11 * TextMaker.Point), 0.5, 12);
+                var y = r.Top + (r.Height * family.Baseline / family.LineSpacing) + (2.6 * size);
+                if (turned is null)
+                {
+                    // In a low row it lies on the letters rather than nowhere.
+                    y = Math.Min(y, clip.Bottom - (2.1 * size));
+                }
+                if (isRight)
+                {
+                    dc.DrawRectangle(InkOf("MxAccentBrush"), null, new Rect(r.Left, y - size, r.Width, 2.2 * size));
+                }
+                else
+                {
+                    WordLines.Wave(dc, InkOf("MxCriticalBrush"), r.Left, r.Right, y, size);
+                }
+                var seen = Rect.Intersect(turned?.TransformBounds(r) ?? r, clip);
+                places[i] = places[i].IsEmpty ? seen : seen.IsEmpty ? places[i] : Rect.Union(places[i], seen);
+            }
+        }
+        if (turned is not null)
+        {
+            dc.Pop();
+        }
         dc.Pop();
+        return new WordLinesDrawn(words, picture, places);
     }
 
     /// <summary>"Ft      1 200": a format may ask for its middle to be stretched.</summary>
@@ -306,6 +415,14 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
             dc.DrawText(ft, new Point(cell.Left + (cell.Width / 2), s.VAlign == VAlign.Top ? cell.Top + 1 : s.VAlign == VAlign.Center ? cell.Top + ((cell.Height - ft.Height) / 2) : cell.Bottom - ft.Height - 1));
             return;
         }
+        dc.PushTransform(TurnOf(t, s, cell));
+        t.Draw(dc, default);
+        dc.Pop();
+    }
+
+    /// <summary>Takes a turned text to its place in the cell.</summary>
+    private static MatrixTransform TurnOf(ReadyText t, CellStyle s, Rect cell)
+    {
         // A positive number of degrees rises, a negative one falls.
         var turn = new RotateTransform(-s.Rotation);
         var box = turn.TransformBounds(new Rect(0, 0, t.LetterWidth, t.Height));
@@ -322,11 +439,9 @@ public sealed class CellPainter(TextMaker text, Color paper, Color ink, bool ada
             VAlign.Center => cell.Top + ((cell.Height - box.Height) / 2),
             _ => cell.Bottom - box.Height - 2,
         };
-        dc.PushTransform(new TranslateTransform(x - box.Left, y - box.Top));
-        dc.PushTransform(turn);
-        t.Draw(dc, default);
-        dc.Pop();
-        dc.Pop();
+        var way = turn.Value;
+        way.Translate(x - box.Left, y - box.Top);
+        return new MatrixTransform(way);
     }
 
     // ---- Bars and icons of rules ----

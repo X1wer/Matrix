@@ -42,6 +42,7 @@ public abstract record Node
             (SingleNode c, SingleNode d) => Same(c.Arg, d.Arg),
             (SpillNode c, SpillNode d) => Same(c.Arg, d.Arg),
             (InvokeNode c, InvokeNode d) => Same(c.Target, d.Target) && Same(c.Args, d.Args),
+            (FunctionNode c, FunctionNode d) => ReferenceEquals(c.Function, d.Function),
             // Those without parts of their own; the others are compared by their lists and do not share.
             (NumberNode or TextNode or BoolNode or ErrorNode or MissingNode or AreaNode or NameNode or TableNode, _) => a.Equals(b),
             _ => false,
@@ -134,6 +135,9 @@ public sealed record PercentNode(Node Arg) : Node;
 public enum Op : byte { Add, Sub, Mul, Div, Pow, Concat, Eq, Ne, Lt, Le, Gt, Ge, Range, Intersect, Union }
 
 public sealed record BinaryNode(Op Op, Node Left, Node Right) : Node;
+
+/// <summary>The name of a function without parentheses, given on to another one that calls it: GROUPBY(A1:A9,B1:B9,SUM).</summary>
+public sealed record FunctionNode(FunctionInfo Function) : Node;
 
 public sealed record CallNode(string Name, IReadOnlyList<Node> Args) : Node
 {

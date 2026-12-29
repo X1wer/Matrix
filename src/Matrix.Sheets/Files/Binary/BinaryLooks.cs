@@ -91,7 +91,7 @@ internal sealed class BinaryLooks
             case 44: // BrtFmt
                 {
                     var id = r.Short();
-                    var code = r.Text();
+                    var code = FormatRules.Healed(r.Text());
                     if (code.Length is > 0 and <= 255 && _codes.TryAdd(id, code))
                     {
                         _formats.Add(Format(id, code));

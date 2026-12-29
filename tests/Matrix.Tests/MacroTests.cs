@@ -80,6 +80,7 @@ public class MacroTests
             c.Ed.KeepStyle("Másik", c.S, 0, 5);
             c.Ed.DeleteStyle("Másik", c.S);
         }),
+        ("numbers out of texts", c => { c.Ed.SetStyle(c.S, [R("F2:F5")], new StyleChange { Format = "@" }); c["F2"] = "12"; c["F3"] = "13"; c["F4"] = "alma"; }, c => { c.Ed.SetQuiet(c.S, [R("F2:F3")], SuspectKind.TextNumber, true); c.Ed.SetQuiet(c.S, [R("F3")], SuspectKind.TextNumber, false); c.Ed.MakeNumbers(c.S, [R("F2:F5")]); }),
         ("boxes", c => { }, c => { c.Ed.SetBoxes(c.S, [R("F2:F5")], true); c.Ed.Tick(c.S, [R("F2:F3")], true); c.Ed.Tick(c.S, [R("F3")], false); c.Ed.SetBoxes(c.S, [R("F5")], false); }),
         ("width", c => { }, c => { c.Ed.SetWidth(c.S, 1, 2, 25.5); c.Ed.SetWidth(c.S, 2, 2, null); }),
         ("fitWidth", c => { }, c => c.Ed.FitWidth(c.S, 0, 3, _ => null)),
@@ -87,6 +88,8 @@ public class MacroTests
         ("hide", c => { }, c => { c.Ed.HideRows(c.S, 2, 3, true); c.Ed.HideCols(c.S, 1, 1, true); c.Ed.HideRows(c.S, 3, 3, false); }),
         ("merge", c => { }, c => { c.Ed.Merge(c.S, R("F1:H1"), true); c.Ed.Merge(c.S, R("F3:F4"), false); c.Ed.Unmerge(c.S, R("F3:F4")); }),
         ("freeze", c => { }, c => { c.Ed.Freeze(c.S, 1, 1); c.Ed.ShowGridLines(c.S, false); }),
+        ("window", c => { }, c => { c.Ed.CutWindow(c.S, new WindowCut(120, 200)); c.Ed.CutWindow(c.S, null); c.Ed.CutWindow(c.S, new WindowCut(0, 150)); }),
+        ("views", c => c.Ed.Freeze(c.S, 2, 1), c => { c.Ed.LookAt(c.S, ViewKind.Pages); c.Ed.LookAt(c.S, ViewKind.Breaks, 2, 1); c.Ed.MoveBreak(c.S, true, 50, 30); c.Ed.MoveBreak(c.S, true, 30, 60, 80); c.Ed.MoveBreak(c.S, false, 9, 3); }),
         ("name", c => c.Ed.DefineName("régi", c.S, R("A1")), c => { c.Ed.DefineName("összegek", c.S, R("D2:D5")); c["F1"] = "=SZUM(összegek)"; c.Ed.DeleteName(c.Book.Names.First(n => n.Name == "régi"), c.S); }),
         ("nameAnything", c => { c.Ed.DefineName("régi", c.S, R("D2:D5")); c["F1"] = "=SZUM(régi)"; }, c =>
         {
@@ -104,6 +107,22 @@ public class MacroTests
             c.Ed.SetGoal(c.Ed.SeekGoal(c.S, P("F2"), 60, c.S, P("F1")).Run());
             c.Ed.SetGoal(c.Ed.SeekGoal(c.S, P("F3"), 100, c.S, P("F1")).Run());
         }),
+        ("cases", c => { c["F1"] = "5%"; c["F2"] = "20"; c["F3"] = "=F1*F2"; }, c =>
+        {
+            c.Ed.SaveCase(c.S, "Olcsó", [(P("F1"), .03), (P("F2"), null)], "ha engednek");
+            c.Ed.SaveCase(c.S, "Drága", [(P("F1"), .08)]);
+            c.Ed.SaveCase(c.S, "Nagyon drága", [(P("F1"), .09), (P("F2"), "sok")], instead: "Drága");
+            c.Ed.SetCaseResults(c.S, [P("F3")]);
+            c.Ed.ShowCase(c.S, "Olcsó");
+            c.Ed.ReportCases(c.S, [P("F3")], new Dictionary<CellPos, string> { [P("F1")] = "Kamat" }, "Esetek");
+            c.Ed.DeleteCase(c.S, "nagyon drága");
+        }),
+        ("whatIf", c => { c["F1"] = "5%"; c["F2"] = "20"; c["F3"] = "=F1*F2"; }, c =>
+        {
+            c.Ed.MakeWhatIfTable(c.S, new WhatIfTable([new(null, P("F3"), "Mennyi")], new(P("F1"), "Kamat", [.01, .02]), null, P("H1")));
+            c.Ed.MakeWhatIfTable(c.S, new WhatIfTable([new(null, P("F3"), "Mennyi")], new(P("F1"), "Kamat", [.01, .02]), new(P("F2"), "Év", [10, 30]), P("H10")));
+        }),
+        ("forecast", c => { }, c => c.Ed.MakeForecast(new ForecastPlan(c.S, R("D2:D5"), null, 3, 0, .8, false) { GapsAreZero = true }, "Előre")),
         ("copy", c => { }, c => { c.Ed.Paste(c.Ed.Copy(c.S, R("A1:D3")), c.S, R("F1")); c.Ed.Paste(c.Ed.Copy(c.S, R("A1:B3")), c.S, R("F10"), PasteWhat.Values, true); }),
         ("cut", c => c["F1"] = "=D2", c => c.Ed.Paste(c.Ed.Cut(c.S, R("D1:D5")), c.S, R("H1"))),
         ("fill", c => { c["F1"] = "1"; c["F2"] = "2"; }, c => { c.Ed.Fill(c.S, R("F1:F2"), R("F1:F6")); c.Ed.Fill(c.S, R("F1:F2"), R("F1:H2"), true); }),
@@ -189,6 +208,7 @@ public class MacroTests
             var s = c.Ed.AddQuery(c.Book.Tables[0], new RecordQuery([new("Tétel"), new("Hol", "Bolt")], [new(new("Hol", "Bolt"), QueryTest.Contains, "utca")]), "Kérdés", "Hol?");
             c.Ed.SetInput(s, 0, 5, "kész");
         }),
+        ("gather", c => c.Ed.AddSheet(1, "Másik"), c => { var o = c.Book.FindSheet("Másik")!; c.Ed.SetInput(o, 0, 0, "Mi"); c.Ed.SetInput(o, 0, 1, "Összeg"); c.Ed.SetInput(o, 1, 0, "alma"); c.Ed.SetInput(o, 1, 1, "5"); c.Ed.Gather(new GatherPlan([c.S, o], GatherBy.Labels, TotalKind.Sum, true), "Együtt"); }),
         ("summary", c => { }, c => { var s = c.Ed.AddSummary(c.Ed.ListAt(c.S, R("A1")), new SummaryPlan(1, GroupUnit.Value, 3, TotalKind.Sum), "Összesítés"); c.Ed.SetInput(s, 0, 5, "kész"); }),
         ("table", c => { }, c =>
         {
@@ -241,6 +261,28 @@ public class MacroTests
             c.Ed.SetChartTrend(c.S, D(), 0, new ChartTrend(TrendKind.Polynomial) { Order = 3, Forward = 1, ShowsFit = true });
             c.Ed.SetChartTrend(c.S, D(), 1, new ChartTrend(TrendKind.Average) { Period = 2 });
             c.Ed.SetChartTrend(c.S, D(), 1, null);
+            c.Ed.SetChartErrors(c.S, D(), 0, false, new ErrorLook(true, false, ErrorKind.Percent, 5));
+            c.Ed.SetChartErrors(c.S, D(), 1, false, new ErrorLook(true, true, ErrorKind.Custom, 0, c.S.Name, R("I2:I4"), R("H2:H4")));
+            c.Ed.SetChartTable(c.S, D(), true);
+            c.Ed.SetChartErrors(c.S, D(), 0, false, null);
+            c.Ed.SetChartTable(c.S, D(), false);
+            c.Ed.SetChartForm(c.S, D(), new ChartForm(ChartKind.Column, Points: true));
+            c.Ed.SetChartForm(c.S, D(), new ChartForm(ChartKind.Bar, Lines: true));
+        }),
+        ("rareCharts", c => c.Fill("F1", "Nap|Nyitó|Max|Min|Záró/h|5|9|4|8/k|8|10|6|7/sze|7|8|3|4/cs|4|9|3|8"), c =>
+        {
+            Drawing D(int i) => Drawing.Of(c.S)[i];
+            c.Ed.AddChart(c.S, new ChartForm(ChartKind.Stock), c.Ed.ChartSourceFor(c.S, [R("F1:J5")]), "Árak", Place("F8", "L20"));
+            c.Ed.SetChartColor(c.S, D(0), 0, -1, new Rgb(0x2E8B57));
+            c.Ed.AddChart(c.S, new ChartForm(ChartKind.Box), c.Ed.ChartSourceFor(c.S, [R("F1:J5")]), "Dobozok", Place("M8", "S20"));
+            c.Ed.SetChartBox(c.S, D(1), new ChartBox(true, true, false, true, false));
+            c.Ed.SetChartSource(c.S, D(1), c.Ed.ChartSourceFor(c.S, [R("G1:H5")]));
+            foreach (var kind in (ChartKind[])[ChartKind.Treemap, ChartKind.Sunburst, ChartKind.Funnel, ChartKind.Surface, ChartKind.Contour])
+            {
+                c.Ed.AddChart(c.S, new ChartForm(kind), c.Ed.ChartSourceFor(c.S, [R("F1:J5")]), null, Place("F22", "L34"));
+            }
+            c.Ed.SetChartColor(c.S, D(2), 0, 1, new Rgb(0xC00000));
+            c.Ed.SetChartColor(c.S, D(6), 0, 2, new Rgb(0xC00000));
         }),
         ("newerCharts", c => { }, c =>
         {
@@ -269,6 +311,26 @@ public class MacroTests
             c.Ed.PasteShape(c.Ed.CopyShape(c.S, D(1)), c.S, Place("K2", "M6"));
             c.Ed.PasteShape(c.Ed.CopyShape(c.S, D(0), cut: true), c.Book.Sheets[1], Place("B2", "D6"));
         }),
+        ("tiedLines", c => { }, c =>
+        {
+            Drawing D(int i) => Drawing.Of(c.S)[i];
+            c.Ed.AddShape(c.S, "rect", Place("F2", "H6"));
+            c.Ed.AddShape(c.S, "ellipse", Place("K12", "M16"));
+            c.Ed.ConnectShapes(c.S, "bentConnector3", LineEnd.On(D(0).Id), LineEnd.On(D(1).Id), new ShapeDress { End = "triangle" });
+            c.Ed.ConnectShapes(c.S, "straightConnector1", LineEnd.On(D(0).Id, 2), LineEnd.Loose(700_000, 5_000_000));
+            c.Ed.TieLine(c.S, D(3), LineEnd.On(D(0).Id, 1), LineEnd.On(D(1).Id));
+            c.Ed.GroupShapes(c.S, [D(0), D(1), D(2)]);
+            c.Ed.UngroupShape(c.S, Drawing.Of(c.S).Single(d => d.Name.StartsWith("Csoport", StringComparison.Ordinal)));
+            c.Ed.GroupShapes(c.S, [D(0), D(1)]);
+        }),
+        ("diagrams", c => { }, c =>
+        {
+            Drawing D(int i) => Drawing.Of(c.S)[i];
+            c.Ed.AddIcon(c.S, "house", Place("F2", "H6"), "ház", new ShapeDress { Fill = 0x00AA00 });
+            c.Ed.AddDiagram(c.S, new DiagramForm(DiagramKind.Tree, DiagramColors.Many), "Nagymama\n- Péter\n- Kati", Place("K2", "P16"));
+            c.Ed.ChangeDiagram(c.S, D(1), new DiagramForm(DiagramKind.Process), null);
+            c.Ed.ChangeDiagram(c.S, D(1), null, "Egy\nKettő\nHárom");
+        }),
         ("byExample", c => c.Fill("F1", "Név|Vezetéknév/Kovács János|Kovács/Nagy Éva/Tóth Anna Mária"), c => c.Ed.FillByExample(c.S, P("G2"))),
         ("ownList", c => { c.Ed.OwnLists = [["Anya", "Apa", "Zsófi", "Bence"]]; c.Fill("F1", "Zsófi"); }, c => c.Ed.Fill(c.S, R("F1"), R("F1:F6"))),
         ("sparks", c => c.Fill("F1", "a|1|2|3/b|4|5|6/c|7|8|7"), c =>
@@ -293,6 +355,26 @@ public class MacroTests
             c.Ed.FoldPivot(s.Pivots.All[0], "Kategória", null, true);
             c.Ed.FoldPivot(s.Pivots.All[0], "Kategória", "Rezsi", false);
         }),
+        ("pivotParts", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(2)], Values = [new PivotAsk(3)] }, "Kimutatás"), c =>
+        {
+            PivotTable Now() => c.Book.Sheets[1].Pivots.All[0];
+            var column = c.Ed.PivotColumnsToGroup(Now())[0];
+            var shops = c.Ed.PivotPartiesOf(Now(), column).Alone;
+            c.Ed.GroupPivot(Now(), column, [.. shops.Take(2)], "Egyik");
+            c.Ed.GroupPivot(Now(), column, [shops[0], shops[^1]], "Másik", null, "Egyik");
+            c.Ed.RenamePivotGroup(Now(), column, "Másik", "Harmadik");
+            c.Ed.SetPivotField(Now(), null, "Áfával", c.Ed.PivotDeskOf(Now(), null).Try("Összeg*1,27").Formula);
+            c.Ed.SetPivotField(Now(), "Áfával", "Bruttó", "Összeg*1.05");
+            var plan = c.Ed.PlanOf(Now(), c.Ed.SourceOf(Now()))!;
+            c.Ed.ChangePivot(Now(), plan with { Rows = [plan.Rows[0], new PivotBy(0, PivotUnit.Months) { Alone = true }], ValuesDown = true });
+            c.Ed.SetPivotField(Now(), null, "Még", "1");
+            c.Ed.RemovePivotField(Now(), "Még");
+            c.Ed.RemovePivotField(Now(), "Bruttó");
+            plan = c.Ed.PlanOf(Now(), c.Ed.SourceOf(Now()))!;
+            c.Ed.ChangePivot(Now(), plan with { Totals = new Dictionary<PivotBy, IReadOnlyList<PivotFunction>> { [plan.Rows[0]] = [PivotFunction.Average, PivotFunction.Max] }, Values = [plan.Values[0], new(3) { Base = new PivotBase(plan.Rows[0], "Harmadik"), Show = PivotShow.DifferenceFrom }] });
+            c.Ed.ChangePivot(Now(), plan);
+            c.Ed.UngroupPivot(Now(), column, "Harmadik");
+        }),
         ("slicers", c => { c.Ed.MakeTable(c.S, R("A1:D5"), true); c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(2)], Values = [new PivotAsk(3)] }, "Kimutatás"); c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Másik"); }, c =>
         {
             Matrix.Sheets.Slicers.Slicer Of(string name) => c.Book.Slicers.All.Single(s => s.Name == name);
@@ -304,6 +386,17 @@ public class MacroTests
             c.Ed.SetSlicerLook(Of("Dátum"), new SlicerLook { Level = Matrix.Sheets.Slicers.TimeLevel.Quarters });
         }),
         ("pivot beside", c => { }, c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(3, PivotUnit.Ranges, 1000)], Values = [new PivotAsk(3, PivotFunction.Sum, PivotShow.PercentOfTotal)], Top = new PivotTop(2) }, "Kimutatás", (c.S, new CellPos(0, 9)))),
+        ("pivotChart", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Columns = [new PivotBy(2)], Values = [new PivotAsk(3)] }, "Kimutatás"), c =>
+        {
+            PivotTable Now() => c.Book.Sheets[1].Pivots.All[0];
+            c.Ed.AddPivotChart(Now(), new ChartForm(ChartKind.Bar), "Mire ment el?", Place("H2", "N15"));
+            c.Ed.AddPivotChart(Now(), new ChartForm(ChartKind.Line), null, Place("H20", "N32"));
+            c.Ed.ChoosePivot(Now(), "Kategória", [Editor.ItemsOf(Now(), "Kategória")[0].Name]);
+            c.Ed.SetChartButtons(c.Book.Sheets[1], Drawing.Of(c.Book.Sheets[1])[1], false);
+            c.Ed.ChoosePivot(Now(), "Kategória", null);
+            var across = Editor.LeversOf(Now())[1].Field;
+            c.Ed.ChoosePivot(Now(), across, [.. Editor.ItemsOf(Now(), across).Skip(1).Select(i => i.Name)]);
+        }),
         ("deletePivot", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Kimutatás"), c => c.Ed.DeletePivot(c.Book.Sheets[1].Pivots.All[0])),
         ("plainPivot", c => c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, R("A1"))), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] }, "Kimutatás"), c => c.Ed.MakePivotPlain(c.Book.Sheets[1].Pivots.All[0])),
     ];

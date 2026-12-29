@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Matrix.Sheets.Editing;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 
 namespace Matrix.Sheets.UI.Grid;
 
@@ -50,7 +51,7 @@ public sealed partial class SheetGrid
         if (at is { } p)
         {
             p = Matrix.Sheets.Editing.Editor.Owner(Sheet, p);
-            at = Sheet.Notes.At(p.Row, p.Col) is not null || _vm!.Editor.LinkAt(Sheet, p) is not null ? p : null;
+            at = Sheet.Notes.At(p.Row, p.Col) is not null || _vm!.Editor.LinkAt(Sheet, p) is not null || _vm.SuspectAt(p.Row, p.Col) is not null ? p : null;
         }
         if (at == _cardAt)
         {
@@ -87,6 +88,11 @@ public sealed partial class SheetGrid
             t.SetResourceReference(TextBlock.ForegroundProperty, "MxTextBrush");
             _cardLines.Children.Add(t);
         }
+        if (_vm!.SuspectAt(at.Row, at.Col) is { } suspect)
+        {
+            Say(Panels.SuspectWords.Title(suspect), true, 16);
+            Say(Panels.SuspectWords.Short(suspect), size: 16, above: 2);
+        }
         if (Sheet.Notes.At(at.Row, at.Col) is { } note)
         {
             if (note.IsThread)
@@ -106,7 +112,7 @@ public sealed partial class SheetGrid
                 Say(note.Body);
             }
         }
-        if (_vm!.Editor.LinkAt(Sheet, at) is { } link)
+        if (_vm.Editor.LinkAt(Sheet, at) is { } link)
         {
             var above = _cardLines.Children.Count > 0 ? 10 : 0;
             if (link.Tip is { Length: > 0 } tip)
@@ -138,7 +144,7 @@ public sealed partial class SheetGrid
         {
             return;
         }
-        var size = Math.Clamp(7 * Place.Zoom, 6, 20);
+        var size = Math.Clamp(7 * CellZoom, 6, 20);
         var brush = Appearance.Brush("MxCriticalBrush");
         var edge = new Pen(Appearance.Brush("MxSheetBrush"), 1.2);
         int top = _rows[p.Rows].Index, bottom = _rows[p.Rows + p.RowCount - 1].Index, left = _cols[p.Cols].Index, right = _cols[p.Cols + p.ColCount - 1].Index;
@@ -173,18 +179,15 @@ public sealed partial class SheetGrid
     private Point _grabbed;
     private int _corner;
 
-    /// <summary>Measures and lays out texts for this screen.</summary>
-    public TextMaker Texts => Painter.Texts;
-
     /// <summary>Places of drawings at normal size.</summary>
-    public DrawingRoom Room => RoomOf(Sheet);
+    public DrawingRoom Room => _plan is { } plan ? new(plan.MetricsFor(1, 1)) : RoomOf(Sheet);
 
-    internal DrawingRoom RoomOf(Sheet sheet) => new(new Metrics(sheet, 1, 1, Painter.Texts));
+    internal DrawingRoom RoomOf(Sheet sheet) => new(new Metrics(sheet, 1, 1, Texts));
 
     /// <summary>What lies on top at a point of the window.</summary>
     private (PictureInfo Picture, Rect Rect)? PictureAt(Point p)
     {
-        var pictures = _vm!.PicturesOf(Sheet);
+        var pictures = Pictures;
         if (pictures.Count == 0 || p.X < _rowHead || p.Y < _colHead)
         {
             return null;
@@ -195,7 +198,7 @@ public sealed partial class SheetGrid
             {
                 var r = _drawer.PictureRect(pictures[i].Drawing, pane);
                 // Beside a line, and inside a shape nothing fills, the cells below are meant.
-                if (pictures[i] is { Shape: { } shape, Drawing.Button: null } ? Painter.Shapes.Hits(shape, r, p, Place.Zoom) : r.Contains(p))
+                if (pictures[i] is { Shape: { } shape, Drawing.Button: null } ? Painter.Shapes.Hits(shape, r, p, CellZoom) : r.Contains(p))
                 {
                     return (pictures[i], r);
                 }
@@ -207,7 +210,7 @@ public sealed partial class SheetGrid
     /// <summary>The visible place of a drawing; null when it cannot be seen.</summary>
     public Rect? RectOf(PictureInfo picture)
     {
-        foreach (var pane in Panes())
+        foreach (var pane in PanesFromActive())
         {
             var r = _drawer.PictureRect(picture.Drawing, pane);
             // A line may have no height at all, and still be seen.
@@ -246,17 +249,68 @@ public sealed partial class SheetGrid
         return -1;
     }
 
-    /// <summary>Where a line begins and where it ends; null for everything that is not a line, or lies turned.</summary>
-    private static (Point Begin, Point End)? LineEnds(PictureInfo picture, Rect r) => picture is { IsShape: true, Turn: 0, Shape.Part.IsLine: true, Flips: var (x, y) }
-        ? (new Point(x ? r.Right : r.Left, y ? r.Bottom : r.Top), new Point(x ? r.Left : r.Right, y ? r.Top : r.Bottom)) : null;
+    /// <summary>Where a line begins and where it ends; null for everything that is not a line. One with corners may lie turned by a quarter.</summary>
+    private static (Point Begin, Point End)? LineEnds(PictureInfo picture, Rect r) => picture is { IsShape: true, Shape.Part: { IsLine: true } line } && line.SeenIn(new ShapeBox(r.X, r.Y, r.Width, r.Height)).First().Ends is var (a, b)
+        ? (new Point(a.X, a.Y), new Point(b.X, b.Y)) : null;
 
     /// <summary>Where the ends of the chosen line are while one of them is dragged.</summary>
     private (Point Begin, Point End)? _lineTarget;
+
+    // ---- Tying a line to a shape ----
+
+    /// <summary>The shapes a line can be tied to, looked up when somebody takes hold of one of its ends.</summary>
+    private IReadOnlyList<TieTarget> _tieTargets = [];
+
+    /// <summary>The place the dragged end would be tied to if it were let go now, and the places of the shape it is near to.</summary>
+    private (ShapeTie Tie, Point At)? _tieAt;
+
+    private IReadOnlyList<Point> _tieSpots = [];
+
+    /// <summary>The place of a shape near a point of the window; the shape itself is enough to see its places.</summary>
+    private void LookForTie(Point p)
+    {
+        const double near = 18;
+        (_tieAt, _tieSpots) = (null, []);
+        var least = near;
+        foreach (var t in Enumerable.Reverse(_tieTargets))
+        {
+            if (_vm!.ChosenPicture is { } own && own.Drawing.Index == t.Drawing.Index || Pictures.FirstOrDefault(x => x.Drawing.Index == t.Drawing.Index) is not { } picture)
+            {
+                continue;
+            }
+            foreach (var pane in Panes().Where(x => x.Clip.Contains(p)))
+            {
+                var r = _drawer.PictureRect(picture.Drawing, pane);
+                if (!Rect.Inflate(r, near, near).Contains(p) || picture.Shape is not { } shape)
+                {
+                    continue;
+                }
+                // Worked out anew where it is seen: enlarged, and in the part of the window the mouse is in.
+                var sites = shape.Part.SeenIn(new ShapeBox(r.X, r.Y, r.Width, r.Height)).FirstOrDefault(x => x.Part.Id == t.Id)?.Sites ?? [];
+                var spots = sites.Select(s => new Point(s.At.X, s.At.Y)).ToList();
+                _tieSpots = _tieSpots.Count == 0 ? spots : _tieSpots;
+                for (var i = 0; i < spots.Count; i++)
+                {
+                    if ((spots[i] - p).Length < least)
+                    {
+                        (_tieAt, _tieSpots, least) = ((new ShapeTie(t.Id, i), spots[i]), spots, (spots[i] - p).Length);
+                    }
+                }
+            }
+        }
+    }
 
     private void DragLineEnd(Point p, Point begin, Point end)
     {
         var still = _corner == 2 ? begin : end;
         p += (_corner == 2 ? end : begin) - _grabbed;
+        LookForTie(p);
+        if (_tieAt is var (_, spot))
+        {
+            _lineTarget = _corner == 2 ? (begin, spot) : (spot, end);
+            RedrawOverlay();
+            return;
+        }
         // Nearly straight is meant to be straight.
         if (Math.Abs(p.Y - still.Y) < 7 && Math.Abs(p.X - still.X) > 14)
         {
@@ -277,6 +331,7 @@ public sealed partial class SheetGrid
         if (corner >= 0 && RectOf(_vm!.ChosenPicture!) is { } now)
         {
             (_corner, _pictureStart, _grabbed) = (corner, now, p);
+            _tieTargets = _vm!.ChosenPicture is { Shape.Part.IsLine: true } ? _vm.FindOut(() => _vm.Editor.TieTargets(Sheet)) ?? [] : [];
             _drag = new DragState(Drag.PictureSize);
             return true;
         }
@@ -305,8 +360,14 @@ public sealed partial class SheetGrid
             InvalidateVisual();
             return true;
         }
-        if (!right && _vm!.Panel is not Panels.IPicksCells { IsPicking: true } && PressSlicer(p, clicks, keys))
+        if (!right && _vm!.Panel is not Panels.IPicksCells { IsPicking: true } && (PressSlicer(p, clicks, keys) || PressLever(p)))
         {
+            return true;
+        }
+        if (!right && keys is ModifierKeys.Control or ModifierKeys.Shift && (_vm!.Panel is Panels.TogetherShapesPanel || _vm.ChosenPicture is { } first && first.Drawing.Index != hit.Picture.Drawing.Index))
+        {
+            // Several are meant.
+            _vm.PickAlso(hit.Picture);
             return true;
         }
         _vm!.ChoosePicture(hit.Picture);
@@ -322,7 +383,7 @@ public sealed partial class SheetGrid
         {
             _vm.SlicerCommand.Execute(null);
         }
-        else if (clicks == 2 && hit.Picture.IsShape)
+        else if (clicks == 2 && (hit.Picture.IsShape || hit.Picture.IsSmartArt))
         {
             _vm.ShapeCommand.Execute(null);
         }
@@ -392,7 +453,7 @@ public sealed partial class SheetGrid
             // The opposite corner stays where it is, and a picture keeps its shape.
             var still = CornerOf(r, (_corner + 2) % 4);
             var (dx, dy) = (Math.Abs(p.X + (CornerOf(r, _corner).X - _grabbed.X) - still.X), Math.Abs(p.Y + (CornerOf(r, _corner).Y - _grabbed.Y) - still.Y));
-            if ((_vm!.ChosenPicture is { Kind: Files.DrawingKind.Picture } || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && r is { Width: > 1, Height: > 1 })
+            if ((_vm!.ChosenPicture is { Kind: Files.DrawingKind.Picture } or { Drawing.KeepsRatio: true } || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) && r is { Width: > 1, Height: > 1 })
             {
                 var by = Math.Max(dx / r.Width, dy / r.Height);
                 (dx, dy) = (r.Width * by, r.Height * by);
@@ -408,12 +469,14 @@ public sealed partial class SheetGrid
     {
         if (_lineTarget is var (begin, end) && _vm!.ChosenPicture is { } line)
         {
+            var tie = _tieAt?.Tie;
             _lineTarget = null;
+            ForgetTie();
             var corner = Room.RectOf(line.Drawing).TopLeft;
-            Point To(Point x) => corner + ((x - _pictureStart.TopLeft) / Place.Zoom) is var at ? new Point(Math.Max(0, at.X), Math.Max(0, at.Y)) : default;
+            Point To(Point x) => corner + ((x - _pictureStart.TopLeft) / CellZoom) + new Vector(Slip(false, _grabbed.X, x.X), Slip(true, _grabbed.Y, x.Y)) is var at ? new Point(Math.Max(0, at.X), Math.Max(0, at.Y)) : default;
             if ((begin - end).Length > 4)
             {
-                _vm.MoveLineEnd(line, To(begin), To(end));
+                _vm.MoveLineEnd(line, _corner == 2, To(_corner == 2 ? end : begin), tie);
             }
             RedrawOverlay();
             return;
@@ -424,13 +487,46 @@ public sealed partial class SheetGrid
         }
         // Counted at normal size: only the difference comes from the screen, so nothing slips by rounding.
         var r = Room.RectOf(chosen.Drawing);
-        var zoom = Place.Zoom;
-        r = new Rect(r.X + ((to.X - _pictureStart.X) / zoom), r.Y + ((to.Y - _pictureStart.Y) / zoom), size ? to.Width / zoom : r.Width, size ? to.Height / zoom : r.Height);
+        var zoom = CellZoom;
+        // Let go in another part of the window, or on another page, it gets to the cells that are seen there.
+        var (slipX, slipY) = size ? (0, 0) : (Slip(false, _grabbed.X, _grabbed.X + to.X - _pictureStart.X), Slip(true, _grabbed.Y, _grabbed.Y + to.Y - _pictureStart.Y));
+        r = new Rect(Math.Max(0, r.X + ((to.X - _pictureStart.X) / zoom) + slipX), Math.Max(0, r.Y + ((to.Y - _pictureStart.Y) / zoom) + slipY), size ? to.Width / zoom : r.Width, size ? to.Height / zoom : r.Height);
         _vm.PlacePicture(chosen, r, size);
+    }
+
+    /// <summary>Between two places of the window lies more (or less) of the sheet than it seems, when they are in different parts of it or on different pages: how much, at normal size.</summary>
+    private double Slip(bool rows, double from, double to)
+    {
+        var way = rows ? _down : _over;
+        int i = way.At(from), j = way.Nearest(to);
+        if (i < 0 || j < 0 || way.Runs.FindIndex(r => i >= r.First && i < r.First + r.Count) == way.Runs.FindIndex(r => j >= r.First && j < r.First + r.Count))
+        {
+            return 0;
+        }
+        var (a, b) = (way.Strips[i], way.Strips[j]);
+        var between = Length(rows, Math.Min(a.Index, b.Index), Math.Max(a.Index, b.Index) - 1) * (a.Index <= b.Index ? 1 : -1);
+        return (between + (Math.Clamp(to, b.At, b.End) - b.At) - (from - a.At) - (to - from)) / CellZoom;
+    }
+
+    private void ForgetTie() => (_tieAt, _tieSpots) = (null, []);
+
+    /// <summary>A frame around everything a panel means at the moment.</summary>
+    private void DrawMarked(DrawingContext dc, Pane p)
+    {
+        if (_vm!.Marked.Count == 0)
+        {
+            return;
+        }
+        var pen = new Pen(Appearance.Brush("MxAccentBrush"), 3) { DashStyle = DashStyles.Dash };
+        foreach (var picture in Pictures.Where(x => _vm.Marked.Contains(x.Drawing.Index)))
+        {
+            dc.DrawRectangle(null, pen, Rect.Inflate(_drawer.PictureRect(picture.Drawing, p), 5, 5));
+        }
     }
 
     private void DrawChosenPicture(DrawingContext dc, Pane p)
     {
+        DrawMarked(dc, p);
         if (_vm!.ChosenPicture is not { } chosen)
         {
             return;
@@ -442,6 +538,14 @@ public sealed partial class SheetGrid
             if (_lineTarget is not null || _pictureTarget is not null)
             {
                 dc.DrawLine(new Pen(accent, 3), begin, end);
+            }
+            foreach (var s in _tieSpots)
+            {
+                dc.DrawEllipse(Appearance.Brush("MxSheetBrush"), new Pen(accent, 2.5), s, 5.5, 5.5);
+            }
+            if (_tieAt is var (_, there))
+            {
+                dc.DrawEllipse(null, new Pen(accent, 4), there, 13, 13);
             }
             foreach (var c in chosen.Drawing.CanChange ? new[] { begin, end } : [])
             {
@@ -465,7 +569,7 @@ public sealed partial class SheetGrid
     /// <summary>A key while a drawing is chosen; false when it is not for the drawing.</summary>
     private bool PressOnPicture(Key key, bool ctrl, bool shift, bool alt = false)
     {
-        if (_vm!.ChosenPicture is not { } chosen || alt && key is not (Key.Left or Key.Right))
+        if (_vm!.ChosenPicture is not { } chosen || alt && key is not (Key.Left or Key.Right) && !(key == Key.Down && chosen.Chart is { Levers.Count: > 0 }))
         {
             return false;
         }
@@ -480,9 +584,11 @@ public sealed partial class SheetGrid
             case Key.Escape: _vm.ChoosePicture(null); return true;
             case Key.Enter or Key.Space when chosen.IsButton: _vm.PressButtonCommand.Execute(null); return true;
             case Key.Enter or Key.F2 or Key.Space when chosen.Slicer is not null: _vm.SlicerCommand.Execute(null); return true;
+            case Key.Down when alt: _vm.OpenLever(chosen, LeverBar.All); return true;
+            case Key.Space when chosen.Chart is { Levers.Count: > 0 }: _vm.OpenLever(chosen, LeverBar.All); return true;
             case Key.Enter when chosen.Chart is not null: _vm.EnlargeCommand.Execute(null); return true;
             case Key.F2 when chosen.Chart is not null: _vm.EditChartCommand.Execute(null); return true;
-            case Key.Enter or Key.F2 when chosen.IsShape: _vm.ShapeCommand.Execute(null); return true;
+            case Key.Enter or Key.F2 when chosen.IsShape || chosen.IsSmartArt: _vm.ShapeCommand.Execute(null); return true;
             case Key.Enter or Key.F2: _vm.PicturesCommand.Execute(null); return true;
             case Key.Add or Key.OemPlus: _vm.SizePictureCommand.Execute(1); return true;
             case Key.Subtract or Key.OemMinus: _vm.SizePictureCommand.Execute(-1); return true;

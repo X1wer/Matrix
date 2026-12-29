@@ -83,7 +83,7 @@ public sealed partial class Editor
     private List<PivotField> SlicedFields(PivotCase known)
     {
         var names = Book.Slicers.Of(known.Table).Select(c => c.Field).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. known.Setup.Fields.Where(f => f.Column >= 0 && f.Group?.ByHand != true && (names.Contains(f.Source) || !IsPlaced(known.Setup, f.Number) && f.Entries.Any(e => e.Hidden)))];
+        return [.. known.Setup.Fields.Where(f => f.Column >= 0 && (names.Contains(f.Source) || !IsPlaced(known.Setup, f.Number) && f.Entries.Any(e => e.Hidden)))];
     }
 
     private static bool IsPlaced(PivotSetup s, int field) => s.Rows.Contains(field) || s.Columns.Contains(field) || s.Pages.Any(p => p.Field == field);
@@ -302,12 +302,15 @@ public sealed partial class Editor
         }
         var tables = cache.Pivots;
         using var note = Note(slicer.Sheet, [], () => new SliceStep(slicer.Name, names is null ? null : [.. names.Order(StringComparer.Ordinal)]));
+        // The names are those the first table has for the items; another one may show them in another format.
+        var (one, of) = (Understand(tables[0]), FieldOf(Understand(tables[0]), cache.Field)!);
+        var shown = Enumerable.Range(0, of.Entries.Count).Where(i => names?.Contains(SliceName(one.Layout, of, i)) == true).Select(i => of.Entries[i].Item).ToHashSet();
         Resliced("undo.slice", tables, (known, setup) =>
         {
             var field = FieldOf(known, cache.Field)!;
             return setup with
             {
-                Fields = [.. setup.Fields.Select(f => f.Number != field.Number ? f : f with { Entries = [.. f.Entries.Select((e, i) => e with { Hidden = names is not null && !names.Contains(SliceName(known.Layout, field, i)) })] })],
+                Fields = [.. setup.Fields.Select(f => f.Number != field.Number ? f : f with { Entries = [.. f.Entries.Select(e => e with { Hidden = names is not null && !shown.Contains(e.Item) })] })],
                 Pages = [.. setup.Pages.Select(p => p.Field == field.Number ? p with { Entry = null } : p)],
             };
         });
@@ -338,7 +341,8 @@ public sealed partial class Editor
     }
 
     /// <summary>Works tables out again from the data they have, with other items left out.</summary>
-    private void Resliced(string name, IReadOnlyList<PivotTable> tables, Func<PivotCase, PivotSetup, PivotSetup> change)
+    /// <param name="needsRows">Refuse it when nothing would be left.</param>
+    private void Resliced(string name, IReadOnlyList<PivotTable> tables, Func<PivotCase, PivotSetup, PivotSetup> change, bool needsRows = false)
     {
         var drafts = tables.Select(t =>
         {
@@ -346,6 +350,10 @@ public sealed partial class Editor
             var now = change(known, known.Setup);
             return new PivotDraft(now, new PivotLayout(now, known.Data, known.Words, known.FormatOf, Book), known);
         }).ToList();
+        if (needsRows && drafts[0] is { Setup.Rows.Count: > 0 } first && first.Layout.Rows.All(r => r.Kind == PivotLineKind.Grand))
+        {
+            throw new EditRefusedException("pivot.nothingLeft");
+        }
         Rewrite(name, tables[0], drafts, _ => (tables[0].CachePart!, null));
     }
 

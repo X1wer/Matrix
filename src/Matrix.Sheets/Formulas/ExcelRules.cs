@@ -163,7 +163,7 @@ public static partial class ExcelRules
         BinaryNode { Op: Op.Range or Op.Union or Op.Intersect } => true,
         ParenNode p => CanBeCells(p.Arg),
         CallNode { Function: null } => true,
-        CallNode c => c.Name is "IF" or "IFS" or "CHOOSE" or "SWITCH" or "INDEX" or "INDIRECT" or "OFFSET" or "XLOOKUP" or "TAKE" or "DROP" or "REDUCE" or "LET",
+        CallNode c => c.Name is "IF" or "IFS" or "CHOOSE" or "SWITCH" or "INDEX" or "INDIRECT" or "OFFSET" or "XLOOKUP" or "TAKE" or "DROP" or "TRIMRANGE" or "REDUCE" or "LET",
         _ => false,
     };
 }

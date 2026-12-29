@@ -62,20 +62,33 @@ internal static class ChartTip
         double side = 12 * size, ends = 8 * size;
         var words = ChartLayout.Words(chart.Chart, chart.Data, hit);
         var ink = Appearance.Brush("MxTextBrush");
+        // What is too long ends behind a word: cut within a number it would be another one.
         FormattedText Line(string text, double height, FontWeight weight) => new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal), height * size, ink, pixelsPerDip)
         {
-            MaxTextWidth = Math.Max(40, Math.Min(360 * size, room.Width - (2 * side) - 8)), MaxLineCount = 2, Trimming = TextTrimming.CharacterEllipsis,
+            MaxTextWidth = Math.Max(40, Math.Min(360 * size, room.Width - (2 * side) - 8)), MaxLineCount = 3, Trimming = TextTrimming.WordEllipsis,
         };
         var lines = new List<FormattedText>();
         if (words.Category.Length > 0)
         {
             lines.Add(Line(words.Category, 16, FontWeights.SemiBold));
         }
-        if (chart.Data.Series.Count > 1 || chart.Data.Series[hit.Series].HasName)
+        var kind = chart.Data.Series[hit.Series].Group.Kind;
+        if (kind != ChartKind.Stock && (chart.Data.Series.Count > 1 || chart.Data.Series[hit.Series].HasName))
         {
             lines.Add(Line(words.Series, 16, FontWeights.Normal));
         }
-        lines.Add(Line(words.Percent.Length > 0 ? $"{words.Value} ({words.Percent})" : words.Value, 22, FontWeights.Bold));
+        if (kind is not (ChartKind.Stock or ChartKind.Box))
+        {
+            lines.Add(Line(kind == ChartKind.Funnel && words.Percent.Length > 0 ? words.Value : words.Percent.Length > 0 ? $"{words.Value} ({words.Percent})" : words.Value, 22, FontWeights.Bold));
+            if (kind == ChartKind.Funnel && words.Percent.Length > 0)
+            {
+                lines.Add(Line(Loc.F("Chart_OfFirstOnly", words.Percent), 16, FontWeights.Normal));
+            }
+        }
+        foreach (var d in words.Details)
+        {
+            lines.Add(Line(d.Key.Length > 0 ? Loc.F("ChartDetail_" + d.Key, d.Value) : $"{d.Name}: {d.Value}", 18, kind == ChartKind.Stock || d.Key == "Middle" ? FontWeights.SemiBold : FontWeights.Normal));
+        }
         if (words.Size.Length > 0)
         {
             lines.Add(Line(Loc.F("Chart_BubbleSize", words.Size), 16, FontWeights.Normal));

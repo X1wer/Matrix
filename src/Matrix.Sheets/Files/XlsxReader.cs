@@ -164,17 +164,28 @@ public sealed class XlsxReader
         }
         Look(main);
 
+        _book.Calculator.IsBeingRead = true;
         var full = Sheet.Flag(xml.Element(n + "calcPr"), "fullCalcOnLoad", false);
         if (full && !IsOwn())
         {
+            if (!_book.Others.IsEmpty || _hasGroupings)
+            {
+                // Before anything is worked out: the results that stand in the file show whether it has kept enough of the other workbooks, and how its Excel groups.
+                _book.Calculator.Load(_withoutResult, IsOwn());
+                _book.Calculator.LearnOthers();
+                _book.Calculator.LearnGroupings();
+            }
             // Written by a program that asks for working everything out.
             _book.Calculator.RecalculateAll();
         }
         else
         {
-            _book.Calculator.Load(_withoutResult);
+            _book.Calculator.Load(_withoutResult, IsOwn());
+            _book.Calculator.LearnOthers();
+            _book.Calculator.LearnGroupings();
             _book.Calculator.Recalculate();
         }
+        _book.Calculator.IsBeingRead = false;
         _book.Notices = [.. _notices];
         return _book;
     }
@@ -899,6 +910,7 @@ public sealed class XlsxReader
     private const long MostOfArrays = 5_000_000;
 
     private long _ofArrays;
+    private bool _hasGroupings;
 
     private Formula MakeFormula(int row, int col, in FormulaHead head, string text, bool dynamic, Dictionary<string, SharedFormula> shared, List<(int, int, Formula)> arrays)
     {
@@ -908,6 +920,8 @@ public sealed class XlsxReader
             // Only the text is compared.
             return new Formula(null, text, head.Type == "array" ? dynamic ? FormulaKind.Dynamic : FormulaKind.Array : FormulaKind.Normal);
         }
+        // Rare enough to look for them by their names; what they do is held against the file.
+        _hasGroupings |= text.Contains("BY(", StringComparison.Ordinal) && (text.Contains("GROUPBY(", StringComparison.Ordinal) || text.Contains("PIVOTBY(", StringComparison.Ordinal));
         Formula formula;
         switch (head.Type)
         {
@@ -920,6 +934,9 @@ public sealed class XlsxReader
                     return common.Tree is null ? new Formula(null, text, FormulaKind.Normal, null, all) : new Formula(common.Tree, text, FormulaKind.Normal, null, rest);
                 }
                 return common.Tree is null ? new Formula(null, "", FormulaKind.Normal, null, all) : new Formula(common.Tree, null, FormulaKind.Normal, null, rest);
+            case "dataTable" when (_ofArrays += Math.Min(area?.Count ?? 1, ArrayVal.MaxCells + 1)) <= MostOfArrays && text.Length == 0 && DataTables.Read(row, col, area, all) is { } table:
+                arrays.Add((row, col, table));
+                return table;
             case "dataTable":
                 return new Formula(null, text, FormulaKind.DataTable, area, all);
             case "array" when (_ofArrays += Math.Min(area?.Count ?? 1, ArrayVal.MaxCells + 1)) > MostOfArrays:
@@ -1001,10 +1018,6 @@ public sealed class XlsxReader
             if (s.Checks.All.Any(c => !c.IsKnown))
             {
                 _notices.Add("validations");
-            }
-            if (s.Element("scenarios") is not null)
-            {
-                _notices.Add("scenarios");
             }
         }
     }

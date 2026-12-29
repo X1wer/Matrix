@@ -34,6 +34,8 @@ public sealed record ShapeSize(double Value, string Text)
 /// </summary>
 public sealed class ShapePanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private static readonly ShapeDress OneHead = new() { End = "triangle" }, TwoHeads = new() { Begin = "triangle", End = "triangle" }, NoHead = new();
 
     /// <summary>What people need most often comes first; the rest is there in files of others and is drawn, but would make the list hard to look through.</summary>
@@ -47,6 +49,8 @@ public sealed class ShapePanel : PanelViewModel
         }.Select(k => new ShapeChoice(k, k, NoHead)),
         new("bentLine", "bentConnector3", OneHead), new("curvedLine", "curvedConnector3", OneHead),
     ];
+
+    internal static ShapeChoice Choice(string id) => All.First(k => k.Id == id);
 
     /// <summary>The kind chosen last.</summary>
     private static string _last = "textBox";
@@ -75,6 +79,7 @@ public sealed class ShapePanel : PanelViewModel
             _others = !_others;
             RaiseAll();
         });
+        ShortestCommand = new RelayCommand(() => Tie(_begin is { } a ? LineEnd.On(a.Id) : null, _end is { } b ? LineEnd.On(b.Id) : null), () => IsLine && (_begin is not null || _end is not null));
         _changed = Read;
         _typing.Tick += (_, _) =>
         {
@@ -118,6 +123,22 @@ public sealed class ShapePanel : PanelViewModel
 
     public ICommand OpenLinkCommand => Book.OpenShapeLinkCommand;
 
+    public ICommand ConnectCommand => Book.ConnectCommand;
+
+    public ICommand JoinShapesCommand => Book.JoinShapesCommand;
+
+    public ICommand TakeApartCommand => Book.TakeApartCommand;
+
+    public ICommand IconCommand => Book.IconCommand;
+
+    public ICommand DiagramCommand => Book.NewDiagramCommand;
+
+    /// <summary>To the list a diagram is made of.</summary>
+    public ICommand ListCommand => Book.DiagramCommand;
+
+    /// <summary>Ties the line to the places of the two shapes that are closest to each other.</summary>
+    public ICommand ShortestCommand { get; }
+
     public override ICommand? DefaultCommand => IsEditing ? null : MakeCommand;
 
     public override string Title => Loc.Get(IsEditing ? _info!.Shape?.Part.IsLine == true ? "Shape_LineTitle" : "Shape_Title" : "Shape_NewTitle");
@@ -150,14 +171,134 @@ public sealed class ShapePanel : PanelViewModel
         {
             return;
         }
-        _info = _of is { } o && Book.Book.Sheets.Contains(o.Sheet) ? Book.PicturesOf(o.Sheet).FirstOrDefault(p => p.IsShape && p.Drawing.Index == o.Index && p.Name == o.Name) : null;
+        _info = _of is { } o && Book.Book.Sheets.Contains(o.Sheet) ? Book.PicturesOf(o.Sheet).FirstOrDefault(p => p.IsShape && p.Drawing.Index == o.Index && Editor.IsSameName(p.Name, o.Name)) : null;
         var text = First is { } s ? _info!.Shape!.CellText(s) ?? s.Text?.Plain ?? "" : "";
         if (_text == _kept)
         {
             _text = text;
         }
         _kept = text;
+        ReadTies();
         RaiseAll();
+    }
+
+    // ---- What a line is tied to ----
+
+    private IReadOnlyList<(TieTarget Target, string Text)> _targets = [];
+    private TieTarget? _begin, _end;
+    private int _beginSite = -1, _endSite = -1;
+
+    private void ReadTies()
+    {
+        (_targets, _begin, _end, _beginSite, _endSite) = ([], null, null, -1, -1);
+        if (_info is not { Shape.Part.IsLine: true } line || _of is not { } o || Book.Sheet != o.Sheet)
+        {
+            return;
+        }
+        _targets = Book.TieTargets();
+        (_begin, _beginSite, _end, _endSite) = Book.FindOut(() => Editor.TiesOf(o.Sheet, line.Drawing));
+    }
+
+    public bool CanTie => IsEditing && IsLine && !IsGroup;
+
+    public IReadOnlyList<TieChoice> TieShapes => CanTie ? [new TieChoice(0, Loc.Get("Tie_None")), .. _targets.Select(t => new TieChoice(t.Target.Id, t.Text))] : [];
+
+    public TieChoice? BeginShape
+    {
+        get => TieShapes.FirstOrDefault(s => s.Id == (_begin?.Id ?? 0));
+        set
+        {
+            if (value is not null && value.Id != (_begin?.Id ?? 0))
+            {
+                Tie(value.Id == 0 ? LineEnd.Loose(0, 0) : LineEnd.On(value.Id), null);
+            }
+        }
+    }
+
+    public TieChoice? EndShape
+    {
+        get => TieShapes.FirstOrDefault(s => s.Id == (_end?.Id ?? 0));
+        set
+        {
+            if (value is not null && value.Id != (_end?.Id ?? 0))
+            {
+                Tie(null, value.Id == 0 ? LineEnd.Loose(0, 0) : LineEnd.On(value.Id));
+            }
+        }
+    }
+
+    public bool HasBegin => _begin is not null;
+
+    public bool HasEnd => _end is not null;
+
+    public IReadOnlyList<Option<int>> BeginSites => SitesOf(_begin);
+
+    public IReadOnlyList<Option<int>> EndSites => SitesOf(_end);
+
+    public Option<int>? BeginSite
+    {
+        get => BeginSites.FirstOrDefault(s => s.Value == _beginSite);
+        set
+        {
+            if (value is not null && value.Value != _beginSite && _begin is { } shape)
+            {
+                Tie(LineEnd.On(shape.Id, value.Value), null);
+            }
+        }
+    }
+
+    public Option<int>? EndSite
+    {
+        get => EndSites.FirstOrDefault(s => s.Value == _endSite);
+        set
+        {
+            if (value is not null && value.Value != _endSite && _end is { } shape)
+            {
+                Tie(null, LineEnd.On(shape.Id, value.Value));
+            }
+        }
+    }
+
+    /// <summary>The places of a shape in words: above, on the left… Several in the same direction are counted.</summary>
+    private static IReadOnlyList<Option<int>> SitesOf(TieTarget? shape)
+    {
+        if (shape is null)
+        {
+            return [];
+        }
+        var box = shape.Shape.Seen;
+        string Of(Spot s)
+        {
+            double x = box.Width > 0 ? (s.X - box.Middle.X) / box.Width * 2 : 0, y = box.Height > 0 ? (s.Y - box.Middle.Y) / box.Height * 2 : 0;
+            var way = (y < -0.3 ? "Top" : y > 0.3 ? "Bottom" : "") + (x < -0.3 ? "Left" : x > 0.3 ? "Right" : "");
+            return Loc.Get("Tie_" + (way.Length == 0 ? "Middle" : way));
+        }
+        var names = shape.Sites.Select(s => Of(s.At)).ToList();
+        var count = names.GroupBy(n => n).ToDictionary(g => g.Key, g => g.Count());
+        return [.. names.Select((n, i) => new Option<int>(i, count[n] > 1 ? $"{n} ({names.Take(i + 1).Count(m => m == n)})" : n))];
+    }
+
+    /// <summary>Ties one end or both; an end that is not spoken of stays as it is, and a loose one where it is.</summary>
+    private void Tie(LineEnd? begin, LineEnd? end)
+    {
+        if (_busy || _info is not { } line || _of is not { } o || Book.Sheet != o.Sheet)
+        {
+            return;
+        }
+        Commit();
+        var (from, to) = Book.EndsOf(line);
+        var (loose1, loose2) = Book.SpotsOf(line);
+        LineEnd Of(LineEnd? asked, LineEnd now, LineEnd spot) => asked is not { } a ? now : a.IsLoose ? spot : a;
+        _busy = true;
+        try
+        {
+            Book.TieLine(line, Of(begin, from, loose1), Of(end, to, loose2));
+        }
+        finally
+        {
+            _busy = false;
+            Read();
+        }
     }
 
     /// <summary>The shape, or the first one of a group: what it looks like is what is shown here.</summary>
@@ -175,7 +316,12 @@ public sealed class ShapePanel : PanelViewModel
     /// <summary>The words come from a cell, and change with it.</summary>
     public string? CellNote => First?.Cell is { } cell && !IsGroup ? Loc.F("Shape_FromCell", cell.TrimStart('=').Replace("$", "", StringComparison.Ordinal)) : null;
 
-    public string? GroupNote => IsGroup ? Loc.Get("Shape_GroupHint") : null;
+    public string? GroupNote => IsGroup ? Loc.Get(IsDiagram ? "Shape_DiagramHint" : "Shape_GroupHint") : null;
+
+    public bool IsDiagram => _info is { IsDiagram: true };
+
+    /// <summary>It can be tied to another one, or be in a group with others.</summary>
+    public bool CanConnect => IsEditing && !IsLine;
 
     public string? LinkNote => _info?.Drawing.Link is { } link ? Loc.F("Shape_Link", LinkTarget.Readable(link.TrimStart('#'), 200)) : null;
 

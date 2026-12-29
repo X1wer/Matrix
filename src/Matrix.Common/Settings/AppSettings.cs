@@ -61,8 +61,9 @@ public sealed class SettingsStore
     public SettingsStore(string dataDir)
     {
         _path = Path.Combine(dataDir, "settings.json");
-        Current = Read(_path) ?? new AppSettings();
-        Current.RecentFiles ??= [];
+        Current = Read() ?? new AppSettings();
+        Current.RecentFiles = [.. (Current.RecentFiles ?? []).OfType<string>()];
+        Current.TextScale = double.IsFinite(Current.TextScale) ? Current.TextScale : 1;
         Current.Modules ??= [];
         Current.Language ??= "system";
     }
@@ -77,11 +78,17 @@ public sealed class SettingsStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            if (_isOdd)
+            {
+                // What could not be read of it is not gone for good.
+                File.Copy(_path, _path + ".old", overwrite: true);
+                _isOdd = false;
+            }
             var temp = _path + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(Current, Options));
             File.Move(temp, _path, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             // The setting still applies while the program runs.
         }
@@ -112,15 +119,76 @@ public sealed class SettingsStore
         }
     });
 
-    private static AppSettings? Read(string path)
+    /// <summary>There is a file, but not everything in it was understood.</summary>
+    private bool _isOdd;
+
+    private AppSettings? Read()
+    {
+        if (!File.Exists(_path))
+        {
+            return null;
+        }
+        _isOdd = true;
+        if (Text() is not { } text)
+        {
+            return null;
+        }
+        if (Of(text) is { } all)
+        {
+            _isOdd = false;
+            return all;
+        }
+        try
+        {
+            if (JsonNode.Parse(text) is not JsonObject one)
+            {
+                return null;
+            }
+            // A word from another version, or changed by hand: only that setting is as at the beginning, not all the user has taught the program.
+            foreach (var name in one.Select(p => p.Key).ToList())
+            {
+                if (Of(new JsonObject { [name] = one[name]?.DeepClone() }.ToJsonString()) is null)
+                {
+                    one.Remove(name);
+                }
+            }
+            return Of(one.ToJsonString());
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static AppSettings? Of(string text)
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) : null;
+            return JsonSerializer.Deserialize<AppSettings>(text, Options);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Another program may hold the file for a moment, one that copies or checks it.</summary>
+    private string? Text()
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                return File.ReadAllText(_path);
+            }
+            catch (IOException) when (i < 5)
+            {
+                Thread.Sleep(100);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
     }
 }

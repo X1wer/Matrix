@@ -11,9 +11,9 @@ namespace Matrix.Sheets.UI.Grid;
 /// <summary>Mouse and keyboard on the sheet.</summary>
 public sealed partial class SheetGrid
 {
-    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Outline, Fold, Frame, Box }
+    private enum Zone { None, Cell, ColHead, RowHead, Corner, ColEdge, RowEdge, Filter, Handle, Arrow, Why, Outline, Fold, Frame, Box, Break }
 
-    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button, Slice, Move }
+    private enum Drag { Cells, Cols, Rows, ColWidth, RowHeight, Fill, Point, Picture, PictureSize, Button, Slice, Move, Break }
 
     private sealed class DragState(Drag kind)
     {
@@ -25,6 +25,9 @@ public sealed partial class SheetGrid
         /// <summary>For moved cells: where the mouse took them, and which keys were held then.</summary>
         public CellPos From;
         public ModifierKeys Keys;
+
+        /// <summary>For a break between pages: it is one of rows.</summary>
+        public bool IsRows;
     }
 
     private DragState? _drag;
@@ -59,29 +62,43 @@ public sealed partial class SheetGrid
         {
             for (var i = _cols.Count - 1; i >= 0; i--)
             {
-                if (Math.Abs(p.X - _cols[i].End) <= Near)
+                if (Math.Abs(p.X - _cols[i].End) <= Near && IsSeen(_over, i))
                 {
                     return (Zone.ColEdge, 0, _cols[i].Index);
                 }
             }
-            return (Zone.ColHead, 0, At(_cols, p.X));
+            return (Zone.ColHead, 0, _cols[_over.Nearest(p.X)].Index);
         }
         if (p.X < _rowHead)
         {
             for (var i = _rows.Count - 1; i >= 0; i--)
             {
-                if (Math.Abs(p.Y - _rows[i].End) <= Math.Min(Near, _rows[i].Size / 3))
+                if (Math.Abs(p.Y - _rows[i].End) <= Math.Min(Near, _rows[i].Size / 3) && IsSeen(_down, i))
                 {
                     return (Zone.RowEdge, _rows[i].Index, 0);
                 }
             }
-            return (Zone.RowHead, At(_rows, p.Y), 0);
+            return (Zone.RowHead, _rows[_down.Nearest(p.Y)].Index, 0);
+        }
+        if (!IsAmongCells(p) && (_plan is not null || _down.IsCut || _over.IsCut))
+        {
+            // The margin of a page, the desk below it, a bar between two parts: no cell is meant.
+            return (Zone.None, 0, 0);
         }
         if (ChoiceArrow is { } arrow && arrow.Contains(p))
         {
             return (Zone.Arrow, Place.Active.Row, Place.Active.Col);
         }
-        var (row, col) = (At(_rows, p.Y), At(_cols, p.X));
+        if (WhyButton is { } why && why.Contains(p))
+        {
+            return (Zone.Why, Place.Active.Row, Place.Active.Col);
+        }
+        var (r, c) = (_rows[_down.Nearest(p.Y)], _cols[_over.Nearest(p.X)]);
+        var (row, col) = (r.Index, c.Index);
+        if (BreakAt(p) is var (rows, line))
+        {
+            return (Zone.Break, rows ? line : -1, rows ? -1 : line);
+        }
         if (_editor.Session is null && FillHandle is { } h)
         {
             h.Inflate(4, 4);
@@ -92,14 +109,12 @@ public sealed partial class SheetGrid
         }
         if (Matrix.Sheets.Editing.Editor.FilterAt(Sheet, row, col) is not null)
         {
-            var r = _rows.Find(x => x.Index == row);
-            var c = _cols.Find(x => x.Index == col);
             if (FilterButton(r, c).Contains(p))
             {
                 return (Zone.Filter, row, col);
             }
         }
-        if (_vm!.PivotFoldAt(row, col) is not null && FilterButton(_rows.Find(x => x.Index == row), _cols.Find(x => x.Index == col)).Contains(p))
+        if (_vm!.PivotFoldAt(row, col) is not null && FilterButton(r, c).Contains(p))
         {
             return (Zone.Fold, row, col);
         }
@@ -121,7 +136,7 @@ public sealed partial class SheetGrid
         {
             return false;
         }
-        var box = CellPainter.BoxAt(Sheet.LookAt(row, col), cell, Metrics.Pixel, Place.Zoom);
+        var box = CellPainter.BoxAt(Sheet.LookAt(row, col), cell, Metrics.Pixel, CellZoom);
         box.Inflate(4, 4);
         return box.Contains(p);
     }
@@ -150,17 +165,8 @@ public sealed partial class SheetGrid
         return false;
     }
 
-    private static int At(List<Strip> list, double p)
-    {
-        foreach (var s in list)
-        {
-            if (p < s.End)
-            {
-                return s.Index;
-            }
-        }
-        return list[^1].Index;
-    }
+    /// <summary>The end of a row or column is in sight: that of the last one before a cut may be behind the bar.</summary>
+    private static bool IsSeen(Way way, int strip) => way.Runs.Exists(r => strip >= r.First && strip < r.First + r.Count && way.Strips[strip].End <= r.To + 1);
 
     // ---- Mouse ----
 
@@ -200,10 +206,48 @@ public sealed partial class SheetGrid
             // Only a plain press takes hold of the cells.
             zone = Zone.Cell;
         }
+        if (zone == Zone.None)
+        {
+            if (clicks == 2 && _plan is not null && p.X >= _rowHead && p.Y >= _colHead)
+            {
+                // The header, the footer, the margins: all of that is set on the page for printing.
+                _vm!.ShowPrintPage();
+                return;
+            }
+            if (_editor.Session is null || _editor.Finish())
+            {
+                Focus();
+            }
+            return;
+        }
+        if (zone == Zone.Break)
+        {
+            if (right)
+            {
+                Focus();
+                _vm!.ShowBreakMenu(this, col < 0, col < 0 ? row : col);
+                return;
+            }
+            Focus();
+            _drag = new DragState(Drag.Break) { IsRows = col < 0, Index = col < 0 ? row : col, Start = col < 0 ? p.Y : p.X };
+            return;
+        }
         if (zone == Zone.Arrow && !right)
         {
             Focus();
             _editor.OpenChoices();
+            return;
+        }
+        if (zone == Zone.Why)
+        {
+            Focus();
+            _vm!.SuspectsCommand.Execute(null);
+            return;
+        }
+        if (zone == Zone.ColEdge && !right && _vm!.ShowsFormulas)
+        {
+            // What is seen now is not how wide the column is.
+            _vm.Shell.ShowToast(Loc.Get("Formulas_NoWidth"));
             return;
         }
         if (_editor.Session is not null && zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold && !right && _editor.CanPoint)
@@ -218,6 +262,7 @@ public sealed partial class SheetGrid
             return;
         }
         Focus();
+        EnterPart(_down.PartAt(p.Y) == 1, _over.PartAt(p.X) == 1);
         _tabStart = null;
         Hover(null);
         if (zone is Zone.Cell or Zone.Handle or Zone.Filter or Zone.Fold or Zone.Frame or Zone.Box)
@@ -247,7 +292,7 @@ public sealed partial class SheetGrid
             }
             if (zone != Zone.Outline)
             {
-                _vm!.ShowCellMenu(this);
+                _vm!.ShowCellMenu(this, word: zone is Zone.Cell or Zone.Handle ? WordAt(p) : null);
             }
             return;
         }
@@ -363,8 +408,9 @@ public sealed partial class SheetGrid
             {
                 _ when handle >= 0 && _vm.ChosenPicture is { IsShape: true, Turn: 0, Shape.Part.IsLine: true } => Cursors.Cross,
                 _ when handle >= 0 => handle % 2 == 0 ? Cursors.SizeNWSE : Cursors.SizeNESW,
+                Zone.Break when !picture => col < 0 ? Cursors.SizeNS : Cursors.SizeWE,
                 _ when _pointed is { OnButton: true } => Cursors.Hand,
-                _ when picture && SliceAt(p) is not null => Cursors.Hand,
+                _ when picture && (SliceAt(p) is not null || LeverAt(p) is not null) => Cursors.Hand,
                 _ when picture && PictureAt(p) is { Picture: { IsButton: true } button } && !IsChosen(button) => Cursors.Hand,
                 _ when picture => Cursors.SizeAll,
                 Zone.Cell when Keyboard.Modifiers == ModifierKeys.Control && _vm.Editor.LinkAt(Sheet, new CellPos(row, col)) is not null => Cursors.Hand,
@@ -372,7 +418,7 @@ public sealed partial class SheetGrid
                 Zone.RowEdge => Cursors.SizeNS,
                 Zone.ColHead => Cursors.Arrow,
                 Zone.RowHead => Cursors.Arrow,
-                Zone.Filter or Zone.Arrow or Zone.Box => Cursors.Hand,
+                Zone.Filter or Zone.Arrow or Zone.Why or Zone.Box => Cursors.Hand,
                 Zone.Outline => OutlineAt(p) is null ? Cursors.Arrow : Cursors.Hand,
                 Zone.Corner => Cursors.Arrow,
                 Zone.Handle => Cursors.SizeNWSE,
@@ -389,7 +435,7 @@ public sealed partial class SheetGrid
             _scrollTimerReady = true;
             _scrollTimer.Tick += (_, _) => ScrollWhileDragging();
         }
-        _scrollTimer.IsEnabled = outside && _drag.Kind is Drag.Cells or Drag.Cols or Drag.Rows or Drag.Fill or Drag.Point or Drag.Move;
+        _scrollTimer.IsEnabled = outside && _drag.Kind is Drag.Cells or Drag.Cols or Drag.Rows or Drag.Fill or Drag.Point or Drag.Move or Drag.Break;
     }
 
     private void ScrollWhileDragging()
@@ -418,7 +464,11 @@ public sealed partial class SheetGrid
             return;
         }
         var inside = new Point(Math.Clamp(p.X, _rowHead, Math.Max(_rowHead, RenderSize.Width - 1)), Math.Clamp(p.Y, _colHead, Math.Max(_colHead, RenderSize.Height - 1)));
-        int row = At(_rows, inside.Y), col = At(_cols, inside.X);
+        if (_rows.Count == 0 || _cols.Count == 0)
+        {
+            return;
+        }
+        int row = _rows[_down.Nearest(inside.Y)].Index, col = _cols[_over.Nearest(inside.X)].Index;
         switch (d.Kind)
         {
             case Drag.Cells when Place.Lead != new CellPos(row, col):
@@ -448,6 +498,9 @@ public sealed partial class SheetGrid
             case Drag.Move:
                 _moveTarget = MoveTarget(d, row, col, (Keyboard.Modifiers | d.Keys).HasFlag(ModifierKeys.Control));
                 RedrawOverlay();
+                break;
+            case Drag.Break when Math.Abs((d.IsRows ? p.Y : p.X) - d.Start) > 3 || _movedBreak is not null:
+                DragBreak(d, inside);
                 break;
             case Drag.Button:
                 DragButton(p);
@@ -486,7 +539,7 @@ public sealed partial class SheetGrid
     }
 
     /// <summary>Something is being pulled about with the mouse: cells, a line between columns, a picture. (Selecting cells is no such thing.)</summary>
-    private bool IsPulling => _drag is not null and not { Kind: Drag.Cells or Drag.Rows or Drag.Cols };
+    private bool IsPulling => _cutDrag is not null || _drag is not null and not { Kind: Drag.Cells or Drag.Rows or Drag.Cols };
 
     /// <summary>Escape puts back what is being dragged.</summary>
     internal bool LetGo()
@@ -495,6 +548,9 @@ public sealed partial class SheetGrid
         {
             return false;
         }
+        EndCutDrag(false);
+        _cutDown?.ReleaseMouseCapture();
+        _cutOver?.ReleaseMouseCapture();
         ReleaseMouseCapture();
         // Without the mouse (or when it was lost already) nobody else tells.
         Forget();
@@ -513,7 +569,9 @@ public sealed partial class SheetGrid
         _moveTarget = null;
         _pictureTarget = null;
         _lineTarget = null;
+        ForgetTie();
         _resizeLine = null;
+        _movedBreak = null;
         _scrollTimer.Stop();
         LoseButton();
         LoseSlice();
@@ -544,6 +602,8 @@ public sealed partial class SheetGrid
         _fillTarget = null;
         var moved = _moveTarget;
         _moveTarget = null;
+        var broken = _movedBreak;
+        _movedBreak = null;
         switch (d.Kind)
         {
             case Drag.ColWidth when Math.Abs(p.X - d.Start) > 1:
@@ -565,6 +625,9 @@ public sealed partial class SheetGrid
             case Drag.Cells or Drag.Rows or Drag.Cols:
                 _vm!.SelectionMade();
                 break;
+            case Drag.Break when broken is var (rows, from, to) && to != from:
+                _vm!.MoveBreak(rows, from, to);
+                break;
             case Drag.Button:
                 DragButton(p);
                 DropButton();
@@ -578,6 +641,7 @@ public sealed partial class SheetGrid
         }
         _pictureTarget = null;
         _lineTarget = null;
+        ForgetTie();
         RedrawOverlay();
     }
 
@@ -601,33 +665,29 @@ public sealed partial class SheetGrid
         }
         else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
         {
-            ScrollTo(Place.Top, Math.Max(_frozenCols, Place.Left - (steps * 2)));
+            var part = _over.PartAt(e.GetPosition(this).X);
+            ScrollPart(false, part, Math.Max(0, Place.First(false, part) - (steps * 2)));
         }
         else if (!TurnSlicer(e.GetPosition(this), -steps))
         {
-            ScrollRows(-steps * 3);
+            // The part under the mouse, whichever has the keyboard.
+            ScrollRows(-steps * 3, _down.PartAt(e.GetPosition(this).Y));
         }
         e.Handled = true;
     }
 
     /// <summary>Scrolls over visible rows, so hidden ones do not make the sheet stand still.</summary>
-    public void ScrollRows(int by)
+    /// <param name="by">How many; upwards below zero.</param>
+    /// <param name="part">The part of a cut window; null for the one that has the keyboard.</param>
+    public void ScrollRows(int by, int? part = null)
     {
-        var top = Place.Top;
-        for (var left = Math.Abs(by); left > 0;)
+        var which = part ?? ActivePart(true);
+        var top = Place.First(true, which);
+        for (var left = Math.Abs(by); left > 0 && Beside(true, top, Math.Sign(by)) is { } next && next >= _down.Least; left--)
         {
-            var next = top + Math.Sign(by);
-            if (next < _frozenRows || next >= A1.MaxRows)
-            {
-                break;
-            }
             top = next;
-            if (Metrics.RowHeight(top) > 0)
-            {
-                left--;
-            }
         }
-        ScrollTo(top, Place.Left);
+        ScrollPart(true, which, top);
     }
 
     // ---- Keyboard ----
@@ -635,6 +695,10 @@ public sealed partial class SheetGrid
     protected override void OnTextInput(TextCompositionEventArgs e)
     {
         base.OnTextInput(e);
+        if (IsOnCutBar(e.OriginalSource))
+        {
+            return;
+        }
         if (_vm is { Shell.IsBusy: false } && _editor.Session is null && e.Text.Length > 0 && !char.IsControl(e.Text[0]))
         {
             if (!_vm.TypeOnShape(e.Text))
@@ -648,6 +712,11 @@ public sealed partial class SheetGrid
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (IsOnCutBar(e.OriginalSource))
+        {
+            // The keys go about among the buttons there.
+            return;
+        }
         if (_vm is { Shell.IsBusy: false } && !e.Handled)
         {
             if (e.IsRepeat && e.Key is (Key.Enter or Key.Space) && _vm.ChosenPicture is { IsButton: true })
@@ -659,6 +728,8 @@ public sealed partial class SheetGrid
             e.Handled = Press(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         }
     }
+
+    private bool IsOnCutBar(object source) => source is Visual v && (_cutDown?.IsAncestorOf(v) == true || _cutOver?.IsAncestorOf(v) == true);
 
     /// <summary>A key on the sheet, nothing being typed (tests call it as well).</summary>
     internal bool Press(Key key, ModifierKeys keys)
@@ -712,12 +783,14 @@ public sealed partial class SheetGrid
             case Key.Down: Step(1, 0, shift, ctrl); return true;
             case Key.Left: Step(0, -1, shift, ctrl); return true;
             case Key.Right: Step(0, 1, shift, ctrl); return true;
+            case Key.PageDown when ctrl && shift: vm.JoinNext(1); return true;
+            case Key.PageUp when ctrl && shift: vm.JoinNext(-1); return true;
             case Key.PageDown when ctrl: vm.NextSheet(1); return true;
             case Key.PageUp when ctrl: vm.NextSheet(-1); return true;
             case Key.PageDown: ScrollPage(1, 0, shift); return true;
             case Key.PageUp: ScrollPage(-1, 0, shift); return true;
-            case Key.Home when ctrl: MoveTo(_frozenRows, _frozenCols, shift); return true;
-            case Key.Home: MoveTo(shift ? Place.Lead.Row : Place.Active.Row, 0, shift); return true;
+            case Key.Home when ctrl: MoveTo(_down.Least, _over.Least, shift); return true;
+            case Key.Home: MoveTo(shift ? Place.Lead.Row : Place.Active.Row, 0, shift, right: -1); return true;
             case Key.End when ctrl:
                 var used = Sheet.UsedArea;
                 MoveTo(used.Row2, used.Col2, shift);
@@ -738,9 +811,12 @@ public sealed partial class SheetGrid
             case Key.Delete: vm.ClearCommand.Execute(null); return true;
             case Key.Space when !ctrl && !shift && vm.TickBoxes(): return true;
             case Key.Escape when _editor.CloseNote(): return true;
+            case Key.Escape when vm.IsTogether && vm.CopiedArea is null: vm.Leave(); return true;
+            case Key.Escape when vm.CopiedArea is null && vm.Shell.IsFullScreen: vm.Shell.IsFullScreen = false; return true;
             case Key.Escape: vm.ForgetCopy(); return true;
             case Key.F7: vm.SpellingCommand.Execute(null); return true;
             case Key.F9: vm.RecalculateCommand.Execute(null); return true;
+            case Key.F8 when vm.SuspectsCommand.CanExecute(null): vm.SuspectsCommand.Execute(null); return true;
             case Key.F10 when shift: vm.ShowCellMenu(this, atCell: true); return true;
             case Key.Apps: vm.ShowCellMenu(this, atCell: true); return true;
             case Key.Space when ctrl && shift: Place.Select(Area.Whole, Place.Active); return true;
@@ -757,6 +833,7 @@ public sealed partial class SheetGrid
                 var region = vm.Editor.Region(Sheet, Area.Of(Place.Active.Row, Place.Active.Col));
                 Place.Select(Place.Area == region || region.IsSingle ? Area.Whole : region, Place.Active);
                 return true;
+            case Key.K when shift: vm.ShowFormulasCommand.Execute(null); return true;
             case Key.C or Key.Insert: vm.CopyCommand.Execute(null); return true;
             case Key.X: vm.CutCommand.Execute(null); return true;
             case Key.V when shift: vm.PasteValuesCommand.Execute(null); return true;
@@ -781,9 +858,26 @@ public sealed partial class SheetGrid
         return false;
     }
 
-    private void MoveTo(int row, int col, bool extend)
+    /// <param name="row">Where to.</param>
+    /// <param name="col">Where to.</param>
+    /// <param name="extend">The selection grows up to there.</param>
+    /// <param name="down">The way that leads there, for finding a cell that can be seen: upwards below zero.</param>
+    /// <param name="right">The same sideways.</param>
+    /// <param name="leaps">Where the sheets of paper end, it goes on to those further on in that direction.</param>
+    private void MoveTo(int row, int col, bool extend, int down = 0, int right = 0, bool leaps = false)
     {
         _tabStart = null;
+        if (!extend)
+        {
+            // Nobody is to type where he sees nothing.
+            Settle();
+            var to = Reach(new CellPos(row, col), down, right);
+            if (leaps && (Sheet.MergeAt(to.Row, to.Col)?.TopLeft ?? to) == Place.Active)
+            {
+                to = NextPaper(to, down, right) ?? to;
+            }
+            (row, col) = (to.Row, to.Col);
+        }
         if (extend)
         {
             Place.ExtendTo(row, col);
@@ -797,10 +891,14 @@ public sealed partial class SheetGrid
         Announce();
     }
 
-    private bool IsHidden(int row, int col) => Metrics.RowHeight(row) <= 0 || Metrics.ColWidth(col) <= 0;
-
-    internal void Step(int down, int right, bool extend, bool jump)
+    /// <param name="down">Downwards 1, upwards -1.</param>
+    /// <param name="right">To the right 1, to the left -1.</param>
+    /// <param name="extend">The selection grows.</param>
+    /// <param name="jump">To the edge of the filled cells.</param>
+    /// <param name="isEntry">Something has been typed, and what comes next is typed beside it: nobody wants to be taken to the next sheet of paper with it.</param>
+    internal void Step(int down, int right, bool extend, bool jump, bool isEntry = false)
     {
+        Settle();
         var from = extend ? Place.Lead : Place.Active;
         var (row, col) = (from.Row, from.Col);
         if (!extend && Sheet.MergeAt(row, col) is { } m)
@@ -815,25 +913,45 @@ public sealed partial class SheetGrid
         }
         else
         {
-            for (var i = 0; i < 200_000; i++)
+            if (NextStep(row, col, down, right) is not { } next)
             {
-                int r = row + down, c = col + right;
-                if (r < 0 || c < 0 || r >= A1.MaxRows || c >= A1.MaxCols)
+                // There is nothing more to be seen straight on. Whoever stands where nothing can be seen at all gets out of there.
+                if (!extend)
                 {
-                    if (IsHidden(row, col))
+                    var before = Place.Active;
+                    MoveTo(row, col, false, down, right, leaps: !isEntry);
+                    if (isEntry && Place.Active == before && _plan is { GoesOn: false })
                     {
-                        return;
+                        // What is typed next would take the place of what has just been typed.
+                        _vm!.Shell.ShowToast(Loc.Get("View_PaperEnds"));
                     }
-                    break;
                 }
-                (row, col) = (r, c);
-                if (!IsHidden(row, col))
-                {
-                    break;
-                }
+                return;
+            }
+            (row, col) = (next.Row, next.Col);
+        }
+        MoveTo(row, col, extend, down, right, leaps: true);
+    }
+
+    /// <summary>The next cell in a direction that can be seen; null when there is none.</summary>
+    private CellPos? NextStep(int row, int col, int down, int right)
+    {
+        var (rows, line, by) = (down != 0, down != 0 ? row : col, down + right);
+        CellPos At(int i) => rows ? new CellPos(i, col) : new CellPos(row, i);
+        if (by > 0)
+        {
+            // On paper there is nothing after the last page.
+            var last = _plan is { GoesOn: false } plan ? LastOf(rows ? plan.Rows : plan.Cols) : Most(rows) - 1;
+            return Lines(rows, line + 1).TakeWhile(i => i <= last).Where(i => SizeOf(rows, i) > 0 && !IsNowhere(At(i))).Select(i => (CellPos?)At(i)).FirstOrDefault();
+        }
+        for (var i = line - 1; i >= 0; i--)
+        {
+            if (SizeOf(rows, i) > 0 && !IsNowhere(At(i)))
+            {
+                return At(i);
             }
         }
-        MoveTo(row, col, extend);
+        return null;
     }
 
     /// <summary>Ctrl + arrow: to the edge of the filled cells, or over the empty ones to the next filled one.</summary>
@@ -872,8 +990,8 @@ public sealed partial class SheetGrid
         var from = extend ? Place.Lead : Place.Active;
         var row = Math.Clamp(from.Row + (down * rows), 0, A1.MaxRows - 1);
         var col = Math.Clamp(from.Col + (right * cols), 0, A1.MaxCols - 1);
-        ScrollTo(Math.Max(_frozenRows, Place.Top + (down * rows)), Math.Max(_frozenCols, Place.Left + (right * cols)));
-        MoveTo(row, col, extend);
+        ScrollTo(Math.Max(_down.Least, Place.Top + (down * rows)), Math.Max(_over.Least, Place.Left + (right * cols)));
+        MoveTo(row, col, extend, down, right, leaps: true);
     }
 
     /// <summary>Enter and Tab: to the next cell, or on inside the selection. After Tabs, Enter goes back to where they began.</summary>
@@ -892,7 +1010,7 @@ public sealed partial class SheetGrid
             {
                 Place.Go(Place.Active.Row, col);
             }
-            Step(back ? -1 : 1, 0, false, false);
+            Step(back ? -1 : 1, 0, false, false, isEntry: true);
             return;
         }
         if (TabInTable(back))
@@ -900,7 +1018,7 @@ public sealed partial class SheetGrid
             return;
         }
         var start = _tabStart ?? Place.Active.Col;
-        Step(0, back ? -1 : 1, false, false);
+        Step(0, back ? -1 : 1, false, false, isEntry: true);
         _tabStart = start;
     }
 
@@ -914,7 +1032,7 @@ public sealed partial class SheetGrid
         }
         var data = t.DataArea;
         var next = row + (back ? -1 : 1);
-        while (next >= data.Row1 && next <= data.Row2 && IsHidden(next, col))
+        while (next >= data.Row1 && next <= data.Row2 && (SizeOf(true, next) <= 0 || IsNowhere(new CellPos(next, col))))
         {
             next += back ? -1 : 1;
         }

@@ -16,7 +16,7 @@ public enum FormulaKind : byte
     /// <summary>A formula whose result spreads over as many cells as it needs.</summary>
     Dynamic,
 
-    /// <summary>A "what if" data table: this program keeps it and its results, but does not calculate it.</summary>
+    /// <summary>A "what if" table (see <see cref="DataTables"/>): one formula for all its results. Without a tree it is one this program does not understand, and keeps.</summary>
     DataTable,
 }
 
@@ -33,6 +33,7 @@ public sealed class Formula
         public IReadOnlyList<XAttribute>? Attributes;
         public ArrayVal? Results;
         public Area? Filled;
+        public ArrayVal? Aside;
     }
 
     private readonly string? _source;
@@ -76,6 +77,19 @@ public sealed class Formula
         }
     }
 
+    /// <summary>Results that cannot be worked out again here, while there is no room for them: they come back as soon as there is.</summary>
+    internal ArrayVal? Aside
+    {
+        get => _more?.Aside;
+        set
+        {
+            if (value is not null || _more is not null)
+            {
+                (_more ??= new More()).Aside = value;
+            }
+        }
+    }
+
     /// <summary>The cells the results fill at the moment (array and dynamic formulas).</summary>
     public Area? Filled
     {
@@ -95,6 +109,18 @@ public sealed class Formula
     /// <summary>The result was read from the file (so it is Excel's own).</summary>
     public bool HasStoredResult { get; internal set; }
 
+    /// <summary>What the file has kept of another workbook does not give the result that stands in it: that one stays until the other workbook is read again.</summary>
+    internal bool KeepsLast { get; set; }
+
+    /// <summary>Something it reads in this workbook has changed since its result was worked out. Where it cannot be worked out here, Excel has to do it.</summary>
+    internal bool IsBehind { get; set; }
+
+    /// <summary>Working it out took too long and was broken off: its results are those from before, until somebody asks for it (<see cref="Calculator.CatchUp"/>).</summary>
+    internal bool IsGivenUp { get; set; }
+
+    /// <summary>Excel does not work everything out by itself where there are other workbooks, or functions not every Excel has: it has to be told of results that have fallen behind here.</summary>
+    internal bool IsLeftToExcel => IsGivenUp || IsBehind && !CanCalculate && (KeepsLast || Sheet is { Book.Others.IsEmpty: false }) || (Volatile || IsBehind && !CanCalculate) && Sheet is { Book.Calculator.HasNewestFunctions: true };
+
     // ---- State in the calculation (see Calculator) ----
 
     internal Sheet? Sheet;
@@ -106,10 +132,10 @@ public sealed class Formula
     internal RangeNode[] Inputs = [];
 
     /// <summary>The formula as files hold it, without the "=" sign.</summary>
-    public string FileText(int row, int col) => _source ?? (Tree is null ? "" : Printer.Print(Tree, FormulaSyntax.InFile, row, col));
+    public string FileText(int row, int col) => _source ?? (Tree is null ? "" : Printer.Print(Kind == FormulaKind.DataTable ? DataTables.Said(this) : Tree, FormulaSyntax.InFile, row, col));
 
     /// <summary>The formula as the user sees it, with the "=" sign.</summary>
-    public string Display(int row, int col, FormulaSyntax syntax) => "=" + (Tree is null ? _source : Printer.Print(Tree, syntax, row, col));
+    public string Display(int row, int col, FormulaSyntax syntax) => Kind == FormulaKind.DataTable && Tree is not null ? "{=" + Printer.Print(DataTables.Said(this), syntax, row, col) + "}" : "=" + (Tree is null ? _source : Printer.Print(Tree, syntax, row, col));
 
     /// <summary>The same formula for another cell. The text is kept only when the tree is the same and so is the place.</summary>
     public Formula With(Node? tree, Area? area, bool samePlace)
@@ -120,7 +146,16 @@ public sealed class Formula
             Results = Results,
             CanCalculate = CanCalculate,
             HasStoredResult = HasStoredResult,
+            KeepsLast = KeepsLast,
+            IsBehind = IsBehind,
+            IsGivenUp = IsGivenUp,
+            Aside = Aside,
         };
         return f;
     }
+
+    /// <summary>
+    /// A formula like this one for another cell. It has no result yet: where it cannot be worked out, the last one of this cell would be a wrong number there.
+    /// </summary>
+    public Formula Copy(Node tree, Area? area) => new(tree, null, Kind, area, Attributes);
 }

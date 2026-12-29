@@ -393,8 +393,8 @@ internal sealed partial class UiTest
         Asking.AllCommand.Execute(false);
         Asking.Conditions[0].Value = "101";
         Asking.MakeCommand.Execute(null);
-        await Settle();
-        Check(Book.Book.Sheets.Count == 2 && Shell.Toast == Loc.Get("refused.queryColumns"), "nor without columns: " + Shell.Toast);
+        await Until(() => Shell.Toast == Loc.Get("refused.queryColumns"), "nor without columns");
+        Same(2, Book.Book.Sheets.Count, "there is no new sheet then either");
         Asking.RemoveCommand.Execute(Asking.Conditions[0]);
         Asking.AllCommand.Execute(true);
         await Settle(400);

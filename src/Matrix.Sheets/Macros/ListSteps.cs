@@ -253,9 +253,34 @@ public sealed record ResizeTableStep : MacroStep
 
 // ---- Pivot tables ----
 
-public readonly record struct PivotColumn(ColumnRef Column, PivotUnit? Unit = null, double Step = 0);
+public readonly record struct PivotColumn(ColumnRef Column, PivotUnit? Unit = null, double Step = 0)
+{
+    /// <summary>The name of the field with groups put together by hand.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hand { get; init; }
 
-public readonly record struct PivotResult(ColumnRef Column, PivotFunction Function, PivotShow Show = PivotShow.Plain);
+    /// <summary>Months or quarters without their years.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Alone { get; init; }
+
+    internal bool IsSound() => Editor.IsPivotColumn(Column) && double.IsFinite(Step) && Enum.IsDefined(Unit ?? 0) && Hand is not { Length: 0 or > 255 };
+}
+
+public readonly record struct PivotResult(ColumnRef Column, PivotFunction Function, PivotShow Show = PivotShow.Plain)
+{
+    /// <summary>The name of a calculated field; the column says nothing then.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Own { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PivotAgainst? Base { get; init; }
+}
+
+/// <summary>What a result is held against, where it is not the usual.</summary>
+public sealed record PivotAgainst(PivotColumn Along, string? Item, bool Next);
+
+/// <summary>The totals under the groups of a column.</summary>
+public sealed record PivotKinds(PivotColumn By, IReadOnlyList<PivotFunction> Kinds);
 
 /// <summary>What a pivot table leaves out of one of its columns.</summary>
 public sealed record PivotHidden(PivotColumn By, IReadOnlyList<string> Names);
@@ -263,12 +288,31 @@ public sealed record PivotHidden(PivotColumn By, IReadOnlyList<string> Names);
 /// <summary>What a pivot table shows, with the names of the columns.</summary>
 public sealed record PivotSpec(IReadOnlyList<PivotColumn> Rows, IReadOnlyList<PivotColumn> Columns, IReadOnlyList<PivotColumn> Filters, IReadOnlyList<PivotResult> Values, IReadOnlyList<PivotHidden> Hidden, bool LargestFirst, PivotTop? Top = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PivotKinds>? Totals { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ValuesDown { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ValuesAt { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepsOrder { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepsFilters { get; init; }
+
     internal static PivotSpec Of(PivotPlan plan, IReadOnlyList<string> names)
     {
         ColumnRef Ref(int c) => new(c, names.ElementAtOrDefault(c) is { Length: > 0 } n ? n : null);
-        PivotColumn By(PivotBy b) => new(Ref(b.Column), b.Unit, b.Step);
-        return new PivotSpec([.. plan.Rows.Select(By)], [.. plan.Columns.Select(By)], [.. plan.Filters.Select(By)], [.. plan.Values.Select(v => new PivotResult(Ref(v.Column), v.Function, v.Show))],
-            [.. plan.Hidden.Select(h => new PivotHidden(By(h.Key), [.. h.Value.Order(StringComparer.Ordinal)]))], plan.LargestFirst, plan.Top);
+        PivotColumn By(PivotBy b) => new(Ref(b.Column), b.Unit, b.Step) { Hand = b.Hand, Alone = b.Alone };
+        return new PivotSpec([.. plan.Rows.Select(By)], [.. plan.Columns.Select(By)], [.. plan.Filters.Select(By)],
+            [.. plan.Values.Select(v => new PivotResult(v.Own is null ? Ref(v.Column) : new ColumnRef(0), v.Function, v.Show) { Own = v.Own, Base = v.Base is { } b ? new PivotAgainst(By(b.Along), b.Item, b.Next) : null })],
+            [.. plan.Hidden.Select(h => new PivotHidden(By(h.Key), [.. h.Value.Order(StringComparer.Ordinal)]))], plan.LargestFirst, plan.Top)
+        {
+            Totals = plan.Totals is { } totals ? [.. totals.Select(t => new PivotKinds(By(t.Key), t.Value))] : null, ValuesDown = plan.ValuesDown, ValuesAt = plan.ValuesAt, KeepsOrder = plan.KeepsOrder, KeepsFilters = plan.KeepsFilters,
+        };
     }
 
     internal PivotPlan Plan(IReadOnlyList<string> names)
@@ -282,20 +326,25 @@ public sealed record PivotSpec(IReadOnlyList<PivotColumn> Rows, IReadOnlyList<Pi
             bool Is(string n) => string.Equals(n.Trim(), name.Trim(), StringComparison.CurrentCultureIgnoreCase);
             return c.At < names.Count && Is(names[c.At]) ? c.At : names.ToList().FindIndex(Is) is >= 0 and var i ? i : throw new EditRefusedException("refused.macroColumn", name);
         }
-        PivotBy By(PivotColumn b) => new(At(b.Column), b.Unit, b.Step);
+        PivotBy By(PivotColumn b) => new(At(b.Column), b.Unit, b.Step) { Hand = b.Hand, Alone = b.Alone };
         var hidden = new Dictionary<PivotBy, IReadOnlySet<string>>();
         foreach (var h in Hidden)
         {
             hidden[By(h.By)] = h.Names.ToHashSet();
         }
-        return new PivotPlan { Rows = [.. Rows.Select(By)], Columns = [.. Columns.Select(By)], Filters = [.. Filters.Select(By)], Values = [.. Values.Select(v => new PivotAsk(At(v.Column), v.Function, v.Show))], Hidden = hidden, LargestFirst = LargestFirst, Top = Top };
+        return new PivotPlan
+        {
+            Rows = [.. Rows.Select(By)], Columns = [.. Columns.Select(By)], Filters = [.. Filters.Select(By)], Hidden = hidden, LargestFirst = LargestFirst, Top = Top, ValuesDown = ValuesDown, ValuesAt = ValuesAt, KeepsOrder = KeepsOrder, KeepsFilters = KeepsFilters,
+            Values = [.. Values.Select(v => new PivotAsk(v.Own is null ? At(v.Column) : -1, v.Function, v.Show) { Own = v.Own, Base = v.Base is { } b ? new PivotBase(By(b.Along), b.Item, b.Next) : null })],
+            Totals = Totals?.DistinctBy(t => t.By).ToDictionary(t => By(t.By), t => t.Kinds),
+        };
     }
 
     internal bool IsSound()
     {
-        static bool Column(ColumnRef c) => c.At is >= 0 and < A1.MaxCols && c.Name is not { Length: 0 or > 32_767 };
-        return Rows.Count + Columns.Count + Filters.Count + Values.Count <= 500 && Rows.Concat(Columns).Concat(Filters).All(b => Column(b.Column) && double.IsFinite(b.Step) && Enum.IsDefined(b.Unit ?? 0)) && Values.All(v => Column(v.Column) && Enum.IsDefined(v.Function) && Enum.IsDefined(v.Show)) && Top is null or { Count: >= 1 }
-            && Hidden.Count <= 500 && Hidden.All(h => h is { Names.Count: <= 100_000 } && Column(h.By.Column) && h.Names.All(n => n is { Length: <= 32_767 }));
+        return Rows.Count + Columns.Count + Filters.Count + Values.Count <= 500 && Rows.Concat(Columns).Concat(Filters).All(b => b.IsSound()) && (Top is null or { Count: >= 1 }) && ValuesAt is null or (>= 0 and <= 500)
+            && Values.All(v => Editor.IsPivotColumn(v.Column) && Enum.IsDefined(v.Function) && Enum.IsDefined(v.Show) && v.Own is not { Length: 0 or > 255 } && (v.Base is null || v.Base.Along.IsSound() && v.Base.Item is not { Length: > 32_767 }))
+            && Hidden.Count <= 500 && Hidden.All(h => h is { Names.Count: <= 100_000 } && h.By.IsSound() && h.Names.All(n => n is { Length: <= 32_767 })) && (Totals is null || Totals.Count <= 500 && Totals.All(t => t is { Kinds.Count: <= 20 } && t.By.IsSound() && t.Kinds.All(Enum.IsDefined)));
     }
 }
 
@@ -363,6 +412,92 @@ public sealed record RefreshPivotsStep : MacroStep
             }
         }
     }
+}
+
+/// <summary>Entries of a column of a pivot table put together under a name.</summary>
+public sealed record GroupPivotStep(string Column, IReadOnlyList<string> Items, string Name) : MacroStep
+{
+    /// <summary>The group that is changed; null for a new one, or for entries that go into one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Old { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hand { get; init; }
+
+    internal override void Play(Player p) => p.Editor.GroupPivot(p.Pivot(this), Column, Items, Name, Hand, Old);
+
+    internal override bool IsSound() => base.IsSound() && Editor.AreNames(Column, Name) && Editor.AreItems(Items) && Hand is not { Length: 0 or > 255 } && Old is not { Length: 0 or > 32_767 };
+}
+
+/// <summary>Entries taken out of their groups; without anything named all groups of the column.</summary>
+public sealed record UngroupPivotStep(string Column) : MacroStep
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Group { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Items { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hand { get; init; }
+
+    internal override void Play(Player p) => p.Editor.UngroupPivot(p.Pivot(this), Column, Group, Items, Hand);
+
+    internal override bool IsSound() => base.IsSound() && Editor.AreNames(Column) && Group is not { Length: 0 or > 32_767 } && (Items is null || Editor.AreItems(Items)) && Hand is not { Length: 0 or > 255 };
+}
+
+public sealed record RenamePivotGroupStep(string Column, string Group, string Name) : MacroStep
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Hand { get; init; }
+
+    internal override void Play(Player p) => p.Editor.RenamePivotGroup(p.Pivot(this), Column, Group, Name, Hand);
+
+    internal override bool IsSound() => base.IsSound() && Editor.AreNames(Column, Group, Name) && Hand is not { Length: 0 or > 255 };
+}
+
+/// <summary>A calculated field of a pivot table: a new one, or another formula or name for one that is there.</summary>
+/// <param name="Formula">In the way of a file.</param>
+public sealed record PivotFieldStep(string? Old, string Name, string Formula) : MacroStep
+{
+    internal override void Play(Player p) => p.Editor.SetPivotField(p.Pivot(this), Old, Name, Formula);
+
+    internal override bool IsSound() => base.IsSound() && Editor.AreNames(Name) && Old is not { Length: 0 or > 255 } && Formula is { Length: > 0 and <= 8192 };
+}
+
+public sealed record RemovePivotFieldStep(string Name) : MacroStep
+{
+    internal override void Play(Player p) => p.Editor.RemovePivotField(p.Pivot(this), Name);
+
+    internal override bool IsSound() => base.IsSound() && Editor.AreNames(Name);
+}
+
+/// <summary>What a field of a pivot table leaves out; null: nothing.</summary>
+public sealed record ChoosePivotStep(string Field, IReadOnlyList<string>? Hidden) : MacroStep
+{
+    internal override void Play(Player p)
+    {
+        // What is not there any more cannot be left out.
+        var table = p.Pivot(this);
+        p.Editor.ChoosePivot(table, Field, Hidden is null ? null : [.. Hidden.Intersect(Editor.ItemsOf(table, Field).Select(i => i.Name))]);
+    }
+
+    internal override bool IsSound() => base.IsSound() && Field.Length is > 0 and <= 32_767 && (Hidden is null || Hidden.Count <= 1_000_000 && Hidden.All(n => n is { Length: <= 32_767 }));
+}
+
+/// <summary>A chart that shows a pivot table and follows it.</summary>
+/// <param name="Title">Its heading; empty for none, null for the name of the only value.</param>
+public sealed record PivotChartStep(Charts.ChartForm Form, string? Title, DrawingPlace Place, string Made) : MacroStep
+{
+    internal override void Play(Player p)
+    {
+        var table = p.Pivot(this);
+        var sheet = table.Sheet;
+        var index = p.Editor.AddPivotChart(table, Form, Title, p.PlaceNow(this, Place, true));
+        p.MadeObject(sheet, Made, Files.Drawing.Of(sheet).FirstOrDefault(d => d.Index == index)?.Name);
+    }
+
+    internal override bool IsSound() => base.IsSound() && ObjectStep.IsSound(Place) && Made.Length <= 255 && Title is not { Length: > MaxText } && Enum.IsDefined(Form.Kind) && Enum.IsDefined(Form.Stacking);
 }
 
 public sealed record DeletePivotStep : MacroStep

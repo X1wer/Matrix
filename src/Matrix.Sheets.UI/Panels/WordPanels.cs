@@ -328,10 +328,7 @@ public sealed class OwnListsPanel : PanelViewModel
 /// <summary>Goes through the words of the sheet that Windows takes for wrong, one after the other, as a teacher would.</summary>
 public sealed class SpellingPanel : PanelViewModel
 {
-    private static readonly string[] Offered = ["hu-HU", "en-US", "en-GB", "de-DE"];
-
-    /// <summary>The language chosen last.</summary>
-    private static string? _last;
+    internal static readonly string[] Offered = ["hu-HU", "en-US", "en-GB", "de-DE"];
 
     private Option<string> _language;
     private SpellWalk? _walk;
@@ -343,8 +340,7 @@ public sealed class SpellingPanel : PanelViewModel
     public SpellingPanel(WorkbookViewModel book)
         : base(book, "Spell_Title")
     {
-        var own = book.Book.Culture.TwoLetterISOLanguageName == "hu" ? "hu-HU" : "en-US";
-        _language = Languages.FirstOrDefault(l => l.Value == (_last ?? own)) ?? Languages[0];
+        _language = Languages.FirstOrDefault(l => l.Value == book.SpellLanguage) ?? Languages[0];
         FixCommand = new RelayCommand(w => Fix(w as string ?? _with, false), _ => HasWord);
         FixAllCommand = new RelayCommand(() => Fix(_with, true), () => HasWord);
         SkipCommand = new RelayCommand(() => Go(w => w.Skip()), () => HasWord);
@@ -380,6 +376,8 @@ public sealed class SpellingPanel : PanelViewModel
 
     public ICommand SettingsCommand { get; }
 
+    public ICommand OptionsCommand => Book.SpellingOptionsCommand;
+
     public override ICommand? DefaultCommand => HasWord ? FixCommand : IsMissing ? null : AgainCommand;
 
     private ISpelling Spelling => Book.Shell.Host.Spelling;
@@ -394,7 +392,8 @@ public sealed class SpellingPanel : PanelViewModel
             if (value is not null && value.Value != _language.Value)
             {
                 _language = value;
-                _last = value.Value;
+                // The lines under wrong words follow, in this language, from now on.
+                Book.ChangeWords(s => s.SpellLanguage = value.Value == Book.OwnSpellLanguage ? "" : value.Value);
                 Begin();
             }
         }
@@ -420,7 +419,7 @@ public sealed class SpellingPanel : PanelViewModel
             }
             int from = Math.Max(0, hit.Start - 40), to = Math.Min(hit.Text.Length, hit.Start + hit.Word.Length + 40);
             var around = (from > 0 ? "…" : "") + hit.Text[from..to].ReplaceLineEndings(" ") + (to < hit.Text.Length ? "…" : "");
-            return hit.Cell is { } at ? Loc.F("Spell_InCell", at, around) : Loc.F("Spell_OnShape", around);
+            return hit.Cell is { } at ? Loc.F(hit.InNote ? "Spell_InNote" : "Spell_InCell", at, around) : Loc.F("Spell_OnShape", around);
         }
     }
 
@@ -539,12 +538,7 @@ public sealed class SpellingPanel : PanelViewModel
     {
         if (_walk?.Current is { } hit)
         {
-            Book.SheetsModule.ChangeSettings(s =>
-            {
-                s.KnownWords.Remove(hit.Word);
-                s.KnownWords.Add(hit.Word);
-                s.KnownWords.RemoveRange(0, Math.Max(0, s.KnownWords.Count - 5000));
-            });
+            Book.KeepWord(hit.Word);
             Go(w => w.SkipAll());
         }
     }
@@ -555,5 +549,234 @@ public sealed class SpellingPanel : PanelViewModel
         {
             Begin();
         }
+    }
+}
+
+/// <summary>A word the user wants to have replaced, and with what.</summary>
+public sealed record WordPair(string From, string To)
+{
+    /// <summary>It was taken back once, and waits to be wanted again.</summary>
+    public bool IsLeft { get; init; }
+
+    public override string ToString() => $"{From} → {To}" + (IsLeft ? " " + Loc.Get("Words_PairLeft") : "");
+}
+
+/// <summary>What the program does about words while somebody types: lines under those that look wrong, and slips that are put right by themselves. All of it can be turned off.</summary>
+public sealed class SpellingOptionsPanel : PanelViewModel
+{
+    private const int MostPairs = 500;
+
+    private string _from = "";
+    private string _to = "";
+    private string? _problem;
+    private bool _isLearning;
+
+    public SpellingOptionsPanel(WorkbookViewModel book)
+        : base(book, "Words_Title")
+    {
+        AddCommand = new RelayCommand(Add, () => _from.Trim().Length > 0 && _to.Trim().Length > 0);
+        DropPairCommand = new RelayCommand(() => Drop(s => s.WordPairs, Pair!.From + "\t" + Pair.To), () => Pair is not null);
+        DropLeftCommand = new RelayCommand(() => Drop(s => s.LeftWords, Left!), () => Left is not null);
+        DropKnownCommand = new RelayCommand(() => Drop(s => s.KnownWords, Known!), () => Known is not null);
+        PanelCommand = book.SpellingCommand;
+        book.Shell.Host.Words.Learned += Learned;
+        // Whether there is a dictionary may not have been asked yet.
+        book.AskAbout(this, ["?"]);
+        Read();
+    }
+
+    /// <summary>The two switches at the top are what most people come for, and not the fields further down.</summary>
+    public override bool StartsAtTop => true;
+
+    /// <summary>Everything counts at once; only a word that is half written would be lost, and that is no loss.</summary>
+    public override bool IsEntered => true;
+
+    public ICommand AddCommand { get; }
+
+    public ICommand DropPairCommand { get; }
+
+    public ICommand DropLeftCommand { get; }
+
+    public ICommand DropKnownCommand { get; }
+
+    /// <summary>The panel that goes from word to word.</summary>
+    public ICommand PanelCommand { get; }
+
+    public override ICommand? DefaultCommand => AddCommand;
+
+    private SheetsSettings Settings => Book.SheetsModule.Settings;
+
+    // ---- Lines under wrong words ----
+
+    public bool Marks
+    {
+        get => Settings.MarksWords;
+        set
+        {
+            Book.ChangeWords(s => s.MarksWords = value);
+            Ask();
+        }
+    }
+
+    public IReadOnlyList<Option<string>> Languages => [new("", Loc.F("Words_OwnLanguage", Loc.Get("Spell_" + Book.OwnSpellLanguage))), .. SpellingPanel.Offered.Select(l => new Option<string>(l, Loc.Get("Spell_" + l)))];
+
+    public Option<string> Language
+    {
+        get => Languages.FirstOrDefault(l => l.Value == Settings.SpellLanguage) ?? Languages[0];
+        set
+        {
+            if (value is not null && value.Value != Settings.SpellLanguage)
+            {
+                Book.ChangeWords(s => s.SpellLanguage = value.Value);
+                Ask();
+            }
+        }
+    }
+
+    /// <summary>Why no word gets a line although it is turned on; null when all is well.</summary>
+    public string? State => !Marks ? null
+        : Book.Shell.Host.Words.Has(Book.SpellLanguage) == false ? Loc.F("Words_StateMissing", Loc.Get("Spell_" + Book.SpellLanguage))
+        : Book.LooksForeign ? Loc.F("Words_StateForeign", Loc.Get("Spell_" + Book.SpellLanguage)) : null;
+
+    private void Ask()
+    {
+        Book.AskAbout(this, ["?"]);
+        RaiseAll();
+    }
+
+    private void Learned() => Raise(nameof(State));
+
+    // ---- What is put right ----
+
+    public bool Corrects
+    {
+        get => Settings.CorrectsWords;
+        set
+        {
+            Book.ChangeWords(s => s.CorrectsWords = value);
+            Raise();
+        }
+    }
+
+    public bool Capitals
+    {
+        get => Settings.CorrectsCapitals;
+        set
+        {
+            Book.ChangeWords(s => s.CorrectsCapitals = value);
+            Raise();
+        }
+    }
+
+    public string From { get => _from; set => Type(ref _from, value); }
+
+    public string To { get => _to; set => Type(ref _to, value); }
+
+    private void Type(ref string field, string value)
+    {
+        if (Set(ref field, value))
+        {
+            Problem = null;
+        }
+    }
+
+    public string? Problem { get => _problem; private set => Set(ref _problem, value); }
+
+    public ObservableCollection<WordPair> Pairs { get; } = [];
+
+    public WordPair? Pair { get; set => Set(ref field, value); }
+
+    public bool HasPairs => Pairs.Count > 0;
+
+    /// <summary>What the user has taken back: it is not put right any more.</summary>
+    public ObservableCollection<string> LeftWords { get; } = [];
+
+    public string? Left { get; set => Set(ref field, value); }
+
+    public bool HasLeft => LeftWords.Count > 0;
+
+    /// <summary>What the user has said is right.</summary>
+    public ObservableCollection<string> KnownWords { get; } = [];
+
+    public string? Known { get; set => Set(ref field, value); }
+
+    public bool HasKnown => KnownWords.Count > 0;
+
+    private void Read()
+    {
+        // Choosing in a list that is being filled anew would tell of choices nobody has made.
+        _isLearning = true;
+        Fill(Pairs, Settings.WordPairs.Select(p => p.Split('\t')).Where(p => p.Length == 2).Select(p => new WordPair(p[0], p[1]) { IsLeft = Book.SheetsModule.IsLeftWord(p[0]) }));
+        Fill(LeftWords, Settings.LeftWords);
+        Fill(KnownWords, Settings.KnownWords);
+        (Pair, Left, Known) = (null, null, null);
+        _isLearning = false;
+        RaiseAll();
+
+        // The latest ones first.
+        static void Fill<T>(ObservableCollection<T> list, IEnumerable<T> all)
+        {
+            list.Clear();
+            foreach (var one in all.Reverse())
+            {
+                list.Add(one);
+            }
+        }
+    }
+
+    private void Add()
+    {
+        var (from, to) = (_from.Trim(), _to.Trim());
+        if (!AutoCorrect.IsPair(from, to))
+        {
+            Problem = Loc.F("Words_NoPair", AutoCorrect.LongestFrom, AutoCorrect.LongestTo);
+            return;
+        }
+        if (Settings.WordPairs.Count >= MostPairs)
+        {
+            Problem = Loc.F("Words_TooMany", MostPairs);
+            return;
+        }
+        Book.ChangeWords(s =>
+        {
+            s.WordPairs.RemoveAll(p => string.Equals(p.Split('\t')[0], from, StringComparison.OrdinalIgnoreCase));
+            s.WordPairs.Add(from + "\t" + to);
+            // Whoever asks for it now wants it, also when it was taken back before.
+            s.LeftWords.RemoveAll(w => string.Equals(w, from, StringComparison.OrdinalIgnoreCase));
+        });
+        (_from, _to, Problem) = ("", "", null);
+        Read();
+        Book.Shell.ShowToast(Loc.F("Words_Added", from, to));
+    }
+
+    private void Drop(Func<SheetsSettings, List<string>> list, string what)
+    {
+        Book.ChangeWords(s => list(s).Remove(what));
+        Read();
+    }
+
+    /// <summary>Something was put right or taken back meanwhile.</summary>
+    public override void ContentChanged()
+    {
+        if (!_isLearning && (LeftWords.Count != Settings.LeftWords.Count || KnownWords.Count != Settings.KnownWords.Count))
+        {
+            Read();
+        }
+        else
+        {
+            Raise(nameof(State));
+        }
+    }
+
+    public override void SheetChanged() => Raise(nameof(State));
+
+    public override void PlaceChanged()
+    {
+    }
+
+    public override void Closed()
+    {
+        Book.Shell.Host.Words.Learned -= Learned;
+        Book.AskAbout(this, []);
     }
 }

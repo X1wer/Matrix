@@ -17,9 +17,9 @@ public sealed partial class VbaRunner
 
     private readonly List<StructureEdit> _edits = [];
     private readonly Dictionary<Sheet, (VbaRange Cells, VbaRange Active)> _selections = [];
-    private readonly Sheet _first;
-    private Sheet _active;
     private Clip? _clip;
+    // Copied cells are put in between only once; after they were pasted, no more. Measured with Excel.
+    private bool _canBePutIn;
     private bool _hasDeleted;
     private FindOptions? _sought;
     // What Excel begins with: it looks at what was typed, and not at the results.
@@ -54,7 +54,7 @@ public sealed partial class VbaRunner
     }
 
     /// <summary>It is an error to use the cells of a sheet that was deleted.</summary>
-    internal Sheet Alive(Sheet sheet) => !_hasDeleted || Book.Sheets.Contains(sheet) ? sheet : throw new VbaError(424);
+    internal Sheet Alive(Sheet sheet) => !_hasDeleted || sheet.Book.Sheets.Contains(sheet) ? sheet : throw new VbaError(424);
 
     internal void DeleteSheet(Sheet sheet)
     {
@@ -66,29 +66,34 @@ public sealed partial class VbaRunner
         Editor.DeleteSheet(sheet);
         _hasDeleted = true;
         _clip = null;
-        if (_active == sheet)
+        if (_hand.Active == sheet)
         {
-            _active = Book.Sheets.Skip(at).Concat(Book.Sheets.Take(at).Reverse()).First(s => s.IsWorksheet && s.State == SheetState.Visible);
+            _hand.Active = Book.Sheets.Skip(at).Concat(Book.Sheets.Take(at).Reverse()).First(s => s.IsWorksheet && s.State == SheetState.Visible);
         }
-        _stale = true;
+        _hand.IsStale = true;
     }
 
-    /// <summary>The sheet in front.</summary>
+    /// <summary>The sheet in front of the workbook that is worked with.</summary>
     internal Sheet Active
     {
-        get => _active;
+        get => _hand.Active;
         set
         {
             if (value.State != SheetState.Visible)
             {
                 throw new VbaError(1004);
             }
-            _active = value;
+            _hand.Active = value;
         }
     }
 
     /// <summary>The sheet that is in front when it is over, and what is selected there.</summary>
-    public Sheet LastSheet => Book.Sheets.Contains(_active) ? _active : Book.Sheets.Contains(_first) ? _first : Book.Sheets.First(s => s.IsWorksheet);
+    public Sheet LastSheet => LastSheetOf(_home);
+
+    private static Sheet LastSheetOf(VbaBook b) => b.Book.Sheets is var all && all.Contains(b.Active) ? b.Active : all.Contains(b.First) ? b.First : all.First(s => s.IsWorksheet);
+
+    /// <summary>The sheet that is in front of another workbook it has changed; null when it does not know it.</summary>
+    public Sheet? LastSheetIn(Workbook other) => _books.Find(b => b.Book == other) is { } b ? LastSheetOf(b) : null;
 
     /// <summary>What is selected on that sheet; null when the macro has not selected anything there.</summary>
     public IReadOnlyList<Area>? LastSelection
@@ -144,10 +149,12 @@ public sealed partial class VbaRunner
 
     internal void Select(VbaRange range, bool activate = false)
     {
-        if (range.Sheet != Active)
+        // Only in the workbook in front something can be selected.
+        if (range.Sheet != _front.Active)
         {
             throw new VbaError(1004);
         }
+        _picked.Remove(range.Sheet);
         var active = range.With(Area.Of(range.Area.Row1, range.Area.Col1));
         _selections[range.Sheet] = activate && SelectionOn(range.Sheet).Cells is var now && now.Areas.Any(a => a.Contains(range.Area.Row1, range.Area.Col1)) ? (now, active) : (range.With([.. range.Areas]), active);
     }
@@ -155,7 +162,7 @@ public sealed partial class VbaRunner
     internal VbaRange Cells(Sheet sheet, Area area, VbaBy by = VbaBy.Cells) => new(this, sheet, [area], by);
 
     /// <summary>The sheet of a module, by the name it has in the project of macros.</summary>
-    private VbaSheet SheetOf(string module) => new(SheetNamed(Book, module) ?? throw new VbaError(424));
+    private VbaSheet SheetOf(string module) => new(SheetNamed(_home.Book, module) ?? throw new VbaError(424));
 
     internal static Sheet? SheetNamed(Workbook book, string module) => book.Sheets.FirstOrDefault(s => s.IsWorksheet && string.Equals((string?)s.Element("sheetPr")?.Attribute("codeName"), module, StringComparison.OrdinalIgnoreCase));
 
@@ -258,7 +265,7 @@ public sealed partial class VbaRunner
     internal VbaRange EndOf(VbaRange r, int direction)
     {
         var (s, row, col) = (r.Sheet, r.Area.Row1, r.Area.Col1);
-        if (_unsettled)
+        if (_hand.IsUnsettled)
         {
             Refresh();
         }
@@ -386,13 +393,11 @@ public sealed partial class VbaRunner
 
     // ---- Reading ----
 
-    private bool _unsettled;
-
     /// <summary>What is in a cell now. A plain value is there at once; for the result of a formula everything is brought up to date first.</summary>
     internal CellValue ValueAt(Sheet s, int row, int col)
     {
         WorkGuard.Tick();
-        if (!_unsettled && !s.HasSpills && s.Cells.Get(row, col) is var cell && cell?.Formula is null)
+        if (!_hand.IsUnsettled && !s.HasSpills && s.Cells.Get(row, col) is var cell && cell?.Formula is null)
         {
             return cell?.Constant ?? CellValue.Empty;
         }
@@ -483,7 +488,7 @@ public sealed partial class VbaRunner
 
     internal Area UsedArea(Sheet s)
     {
-        if (_stale)
+        if (_hand.IsStale)
         {
             Refresh();
         }
@@ -566,6 +571,12 @@ public sealed partial class VbaRunner
 
     /// <summary>Puts a value, or a table of values, into cells.</summary>
     internal void Write(VbaRange range, object? value, VbaWay way = VbaWay.English)
+    {
+        Put(range, value, way);
+        Changed(range.Sheet, range.Areas);
+    }
+
+    private void Put(VbaRange range, object? value, VbaWay way)
     {
         var s = range.Sheet;
         Allow(range, 2_000_000);
@@ -664,7 +675,7 @@ public sealed partial class VbaRunner
         {
             Touch(s, a);
         }
-        _unsettled = true;
+        _hand.IsUnsettled = true;
     }
 
     // ---- Looks ----
@@ -737,8 +748,24 @@ public sealed partial class VbaRunner
         return all;
     }
 
+    internal void CalculateNow()
+    {
+        ForgetClip();
+        Refresh();
+    }
+
+    /// <summary>Another look; when more than the colours changes, copying is over.</summary>
+    internal void ForgetClip(StyleChange change)
+    {
+        if (change with { Color = null, Fill = null } != new StyleChange())
+        {
+            ForgetClip();
+        }
+    }
+
     internal void Dress(VbaRange r, StyleChange change)
     {
+        ForgetClip(change);
         Editor.SetStyle(r.Sheet, r.Areas, change);
         Touch(r.Sheet, r.Area);
     }
@@ -781,16 +808,13 @@ public sealed partial class VbaRunner
         }
     }
 
-    internal void FitWidth(Sheet sheet, int first, int last) => Editor.FitWidth(sheet, first, last, c => _layout?.BestWidth(sheet, c));
+    internal void FitWidth(Sheet sheet, int first, int last) => Editor.FitWidth(sheet, first, last, c => (_hand == _home ? _layout : Editor.Layout)?.BestWidth(sheet, c));
 
     /// <summary>What a macro sets of Excel itself.</summary>
     internal Dictionary<string, object?> Settings { get; } = [];
 
     /// <summary>What it says to the user in passing, at the bottom of the window.</summary>
     public string Status => Settings.GetValueOrDefault("StatusBar") is string { Length: > 0 } s ? s.Length > 200 ? s[..200] + "…" : s : "";
-
-    /// <summary>Rows and columns that are going to stay in sight.</summary>
-    internal (int Rows, int Cols)? Splits { get; set; }
 
     private readonly Dictionary<Sheet, VbaSorting> _sortings = [];
 
@@ -802,7 +826,9 @@ public sealed partial class VbaRunner
     internal string? NameOf(VbaRange r) => Book.Names.FirstOrDefault(n => !n.IsBuiltIn && n.Tree is AreaNode { Sheet: { Book: null } on } a && Book.FindSheet(on.Name) == r.Sheet && a.At(0, 0) == r.Area)?.Name;
 
     /// <summary>The names of the workbook as Excel lists them: by the alphabet.</summary>
-    internal List<DefinedName> SeenNames => [.. Book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).OrderBy(n => n.Name, StringComparer.Create(Book.Culture, ignoreCase: true))];
+    internal static List<DefinedName> NamesOf(Workbook book) => [.. book.Names.Where(n => !n.IsBuiltIn && !n.IsHidden).OrderBy(n => n.Name, StringComparer.Create(book.Culture, ignoreCase: true))];
+
+    internal List<DefinedName> SeenNames => NamesOf(Book);
 
     internal bool CanBeCalled(DefinedName old, string name) => !Editor.IsOfSlicer(old) && Editor.IsValidName(name) && Book.FindTable(name) is null && !Book.Names.Any(n => !ReferenceEquals(n, old) && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -821,6 +847,11 @@ public sealed partial class VbaRunner
     {
         old ??= Book.Names.FirstOrDefault(n => n.Scope is null && !n.IsBuiltIn && n.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
         string? text = null;
+        if (meant is string odd && Matrix.Common.Ooxml.OoxmlPackage.Proper(odd) != odd)
+        {
+            // No file can hold it.
+            throw new VbaError(1004);
+        }
         if (meant is not null)
         {
             Node tree;
@@ -937,9 +968,13 @@ public sealed partial class VbaRunner
     }
 
     /// <summary>Changes the lines on one side of the cells, or (0) all of them.</summary>
-    internal void Border(VbaRange r, int side, Func<Edge, Edge> change)
+    internal void Border(VbaRange r, int side, Func<Edge, Edge> change, bool onlyColor = false)
     {
         var s = r.Sheet;
+        if (!onlyColor)
+        {
+            ForgetClip();
+        }
         void Put(Area? part, Func<Edge, StyleChange> make, Edge edge)
         {
             if (part is { } a)
@@ -1014,6 +1049,31 @@ public sealed partial class VbaRunner
             throw Unsupported("Areas.Insert");
         }
         var (s, a) = (r.Sheet, r.Area);
+        if (_clip is { IsCut: false } && !_canBePutIn)
+        {
+            ForgetClip();
+        }
+        if (_clip is { IsCut: false, Hidden.Count: > 0 } filtered)
+        {
+            // Of a filtered list only what is seen was copied: in one piece it can be put in between, in several it cannot, and Excel puts in empty cells instead.
+            var (first, last) = (filtered.Area.Row1, filtered.Area.Row2);
+            while (filtered.Hidden.Contains(first))
+            {
+                first++;
+            }
+            while (filtered.Hidden.Contains(last))
+            {
+                last--;
+            }
+            if (filtered.Hidden.Any(h => h > first && h < last))
+            {
+                ForgetClip();
+            }
+            else
+            {
+                _clip = Editor.Copy(filtered.Sheet, filtered.Area with { Row1 = first, Row2 = last });
+            }
+        }
         var clip = _clip;
         if (clip is { IsCut: true })
         {
@@ -1021,12 +1081,26 @@ public sealed partial class VbaRunner
         }
         if (clip is not null)
         {
-            // Copied cells are put in between: as many as were copied.
-            a = Checked(a.Row1, a.Col1, a.Row1 + Math.Max(a.Rows, clip.Area.Rows) - 1L, a.Col1 + Math.Max(a.Cols, clip.Area.Cols) - 1L);
+            if (clip.Sheet.Book != s.Book)
+            {
+                // The same rules as for pasting, and before anything is moved.
+                CheckAcross(clip, new PasteHow());
+            }
+            // Copied cells are put in between: as many as were copied, or as many times as they fit exactly. Measured with Excel.
+            var (rows, cols) = (clip.Area.Rows, clip.Area.Cols);
+            var fits = (a.Rows == 1 || a.Rows % rows == 0) && (a.Cols == 1 || a.Cols % cols == 0);
+            a = Checked(a.Row1, a.Col1, a.Row1 + (fits ? Math.Max(a.Rows, rows) : rows) - 1L, a.Col1 + (fits ? Math.Max(a.Cols, cols) : cols) - 1L);
         }
-        var down = shift is VbaMissing ? a.Rows <= a.Cols : Int(shift) switch { VbaConstants.Down => true, VbaConstants.ToRight => false, _ => throw new VbaError(1004) };
+        // Without a word about it Excel moves cells to the right beside what was copied, and down below it; on another sheet, and for everything else, the shape decides.
+        var near = clip?.Sheet == s ? clip : null;
+        var down = shift is VbaMissing ? a.Row1 != near?.Area.Row1 && (a.Col1 == near?.Area.Col1 || a.Rows <= a.Cols) : Int(shift) switch { VbaConstants.Down => true, VbaConstants.ToRight => false, _ => throw new VbaError(1004) };
         var edit = a.IsWholeRows ? new StructureEdit(s, true, a.Row1, a.Rows) : a.IsWholeCols ? new StructureEdit(s, false, a.Col1, a.Cols)
             : down ? new StructureEdit(s, true, a.Row1, a.Rows) { Within = (a.Col1, a.Col2) } : new StructureEdit(s, false, a.Col1, a.Cols) { Within = (a.Row1, a.Row2) };
+        if (clip is not null && clip.Sheet == s && (edit.Tears(clip.Area) || edit.Map(clip.Area) is not { } moved || moved.Rows != clip.Area.Rows || moved.Cols != clip.Area.Cols))
+        {
+            // Into the middle of what was copied: Excel does not do that either.
+            throw new VbaError(1004);
+        }
         Restructure(edit, () =>
         {
             if (a.IsWholeRows)
@@ -1044,13 +1118,22 @@ public sealed partial class VbaRunner
         });
         if (clip is not null)
         {
-            var from = clip.Sheet == s ? edit.Map(clip.Area) ?? throw new VbaError(1004) : clip.Area;
             Refresh();
-            Editor.Paste(Editor.Copy(clip.Sheet, from), s, a);
+            if (clip.Sheet.Book != s.Book)
+            {
+                Editor.Paste(clip.For(Book), s, a);
+            }
+            else
+            {
+                var from = clip.Sheet == s ? edit.Map(clip.Area) ?? throw new VbaError(1004) : clip.Area;
+                Editor.Paste(Editor.Copy(clip.Sheet, from), s, a);
+                _clip = Editor.Copy(clip.Sheet, from);
+            }
+            _canBePutIn = false;
             Touch(s, a);
-            _unsettled = true;
-            _clip = Editor.Copy(clip.Sheet, from);
+            _hand.IsUnsettled = true;
         }
+        Changed(s, a);
     }
 
     internal void Delete(VbaRange r, object? shift)
@@ -1060,13 +1143,16 @@ public sealed partial class VbaRunner
         if (r.Areas.Count > 1 && r.Areas.All(a => a.IsWholeRows))
         {
             var rows = r.Areas.SelectMany(a => Enumerable.Range(a.Row1, a.Rows)).Distinct().Order().ToList();
+            var were = r.Areas.ToList();
             Restructure(new StructureEdit(s, true, rows[0], -rows.Count) { Each = rows }, () => Editor.EditRows(s, rows, false));
+            Changed(s, were);
             return;
         }
         if (r.Areas.Count > 1 && r.Areas.Any(a => r.Areas.Any(b => b != a && b.Overlaps(a))))
         {
             throw new VbaError(1004);
         }
+        var all = r.Areas.ToList();
         // From the last one on, so that the others stay where they are.
         foreach (var a in r.Areas.OrderByDescending(a => a.Row1).ThenByDescending(a => a.Col1).ToList())
         {
@@ -1084,7 +1170,8 @@ public sealed partial class VbaRunner
                 Restructure(up ? new StructureEdit(s, true, a.Row1, -a.Rows) { Within = (a.Col1, a.Col2) } : new StructureEdit(s, false, a.Col1, -a.Cols) { Within = (a.Row1, a.Row2) }, () => Editor.DeleteCells(s, a, up));
             }
         }
-        _unsettled = true;
+        _hand.IsUnsettled = true;
+        Changed(s, all);
     }
 
     // ---- Copying ----
@@ -1101,14 +1188,26 @@ public sealed partial class VbaRunner
         if (to is VbaMissing)
         {
             _clip = clip;
+            _canBePutIn = true;
             return;
         }
         Paste(clip, to as VbaRange ?? throw new VbaError(1004));
+        ForgetClip();
     }
 
     private void Paste(Clip clip, VbaRange to, PasteHow? how = null)
     {
+        if (to.On != _hand.Book)
+        {
+            InBook(to.Sheet, () => Paste(clip, to, how));
+            return;
+        }
         Refresh();
+        if (clip.Sheet.Book != Book)
+        {
+            CheckAcross(clip, how ?? new PasteHow());
+            clip = clip.For(Book);
+        }
         var areas = to.Areas;
         if (areas.Count > 1 && (clip.IsCut || clip.Area.Count * (double)areas.Count > 3_000_000))
         {
@@ -1118,29 +1217,70 @@ public sealed partial class VbaRunner
         {
             Allow(to, 3_000_000);
         }
+        var into = new List<Area>();
         foreach (var a in areas)
         {
             // It goes into each of them, as in Excel.
-            Touch(to.Sheet, Editor.Paste(clip, to.Sheet, a, how ?? new PasteHow()));
+            var got = Editor.Paste(clip, to.Sheet, a, how ?? new PasteHow());
+            into.Add(got);
+            Touch(to.Sheet, got);
         }
-        _unsettled = true;
+        _hand.IsUnsettled = true;
         if (clip.IsCut)
         {
             Touch(clip.Sheet, clip.Area);
             _clip = null;
+            Changed(clip.Sheet, clip.Area);
         }
+        Changed(to.Sheet, into);
+    }
+
+    /// <summary>
+    /// Into another workbook only what means the same there: a formula that names a sheet, a name or a table would point back to the first workbook in Excel, and no macro may
+    /// write such a formula.
+    /// </summary>
+    private void CheckAcross(Clip clip, PasteHow how)
+    {
+        // The workbook it comes from has to be open to the macro as well, and for cutting not only for reading.
+        var from = Of(clip.Sheet.Book);
+        if (clip.IsCut && from.IsReadOnly)
+        {
+            throw new MacroRefusedException("macro.vba.onlyRead");
+        }
+        if (clip.IsCut)
+        {
+            // The program itself does not move cells from one workbook to another; it would only copy them.
+            throw Unsupported("Cut … Workbooks");
+        }
+        if (how.HasContents && how.What is not (PasteWhat.Values or PasteWhat.ValuesAndNumbers) && clip.Cells.Values.Any(c => c.Formula is { } f && (f.Tree is null || Rewriter.Any(f.Tree, n => n is NameNode or TableNode or AreaNode { Sheet: not null }))))
+        {
+            throw new MacroRefusedException("macro.vba.across");
+        }
+    }
+
+    /// <summary>What is to be pasted. Excel remembers the place and not what stood there: what was written into it since the copying comes along (measured).</summary>
+    private Clip Copied()
+    {
+        var clip = _clip ?? throw new VbaError(1004);
+        if (clip.IsCut)
+        {
+            return clip;
+        }
+        RefreshAll();
+        return _clip = Editor.Copy(clip.Sheet, clip.Area);
     }
 
     internal void PasteOn(Sheet sheet, object? to, bool link)
     {
-        var clip = _clip ?? throw new VbaError(1004);
+        var clip = Copied();
         var place = to is VbaMissing ? SelectionOn(sheet).Cells : to as VbaRange ?? throw new VbaError(1004);
         if (link && clip.IsCut)
         {
             throw new VbaError(1004);
         }
         Paste(clip, place, link ? new PasteHow(PasteWhat.Formulas) { Linked = true } : null);
-        if (to is VbaMissing && sheet == Active)
+        _canBePutIn = false;
+        if (to is VbaMissing && sheet == _front.Active)
         {
             var a = place.Area;
             Select(place.With(Checked(a.Row1, a.Col1, a.Row1 + Math.Max(a.Rows, clip.Area.Rows) - 1L, a.Col1 + Math.Max(a.Cols, clip.Area.Cols) - 1L)));
@@ -1149,7 +1289,7 @@ public sealed partial class VbaRunner
 
     internal void PasteSpecial(VbaRange to, int what, int operation, bool skipBlanks, bool transpose)
     {
-        var clip = _clip ?? throw new VbaError(1004);
+        var clip = Copied();
         if (clip.IsCut)
         {
             throw new VbaError(1004);
@@ -1164,10 +1304,15 @@ public sealed partial class VbaRunner
             Sum = operation switch { VbaConstants.None => PasteSum.None, 2 => PasteSum.Add, 3 => PasteSum.Subtract, 4 => PasteSum.Multiply, 5 => PasteSum.Divide, _ => throw new VbaError(1004) },
             SkipBlanks = skipBlanks, Turned = transpose, OverHidden = true, NumberOf = InEnglish,
         });
+        _canBePutIn = false;
     }
 
     internal bool HasClip => _clip is not null;
 
+    /// <summary>
+    /// What was copied can be pasted until cells are cleared, sorted, merged, filled or grouped, get another look (their colours do not count), the sheet is calculated or its
+    /// pages are set; writing into cells does not end it. Measured with Excel.
+    /// </summary>
     internal void ForgetClip() => _clip = null;
 
     /// <summary>Fills the rest of a column after its examples. Where Excel finds nothing in common it is error 1004, and so it is here.</summary>
@@ -1176,7 +1321,9 @@ public sealed partial class VbaRunner
         try
         {
             var plan = Editor.FillByExample(r.Sheet, r.Area.TopLeft);
-            Touch(r.Sheet, new Area(plan.Rows[0].Row, plan.Column, plan.Rows[^1].Row, plan.Column));
+            var filled = new Area(plan.Rows[0].Row, plan.Column, plan.Rows[^1].Row, plan.Column);
+            Touch(r.Sheet, filled);
+            Changed(r.Sheet, filled);
         }
         catch (EditRefusedException e) when (e.Key.Contains("flash", StringComparison.Ordinal))
         {
@@ -1196,6 +1343,7 @@ public sealed partial class VbaRunner
         {
             throw Unsupported("AutoFill Type");
         }
+        ForgetClip();
         // It grows in one direction only.
         if (target.Sheet != r.Sheet || r.Areas.Count > 1 || target.Areas.Count > 1 || !target.Area.Contains(r.Area) || target.Area == r.Area || target.Area.Rows != r.Area.Rows && target.Area.Cols != r.Area.Cols)
         {
@@ -1206,19 +1354,24 @@ public sealed partial class VbaRunner
             0 => FillHow.Usual, 1 => FillHow.Copy, 2 => FillHow.Series, 3 => FillHow.Formats, 4 => FillHow.Values, 5 => FillHow.Days, 6 => FillHow.Weekdays, 7 => FillHow.Months, 8 => FillHow.Years, 9 => FillHow.Line, _ => FillHow.Growth,
         }, overHidden: true);
         Touch(r.Sheet, target.Area);
-        _unsettled = true;
+        _hand.IsUnsettled = true;
+        // Told is only what is new, not the examples it was made of.
+        var (a, b) = (r.Area, target.Area);
+        Changed(r.Sheet, a.Rows != b.Rows ? new[] { b with { Row2 = a.Row1 - 1 }, b with { Row1 = a.Row2 + 1 } }.Where(x => x.Row2 >= x.Row1).ToList() : [.. new[] { b with { Col2 = a.Col1 - 1 }, b with { Col1 = a.Col2 + 1 } }.Where(x => x.Col2 >= x.Col1)]);
     }
 
     /// <summary>The first row or column goes into all the others.</summary>
     internal void FillFrom(VbaRange r, Func<Area, Area> source)
     {
+        ForgetClip();
         Allow(r, 3_000_000);
         foreach (var a in r.Areas)
         {
             Editor.Fill(r.Sheet, source(a), a, true);
             Touch(r.Sheet, a);
         }
-        _unsettled = true;
+        _hand.IsUnsettled = true;
+        Changed(r.Sheet, r.Areas);
     }
 
     // ---- Lists ----
@@ -1283,15 +1436,17 @@ public sealed partial class VbaRunner
                 On = k.SortOn switch { 1 => SortOn.Fill, 2 => SortOn.Text, _ => SortOn.Values }, Color = k.Color, Order = order, MatchCase = matchCase, TextAsNumbers = k.TextAsNumbers,
             });
         }
+        ForgetClip();
         // There is no heading for columns: what is said about one does not count then.
         Editor.Sort(sheet, area, by, !across && (header == 1 || header == 0 && Editor.LooksLikeHeader(sheet, area)), across);
         Touch(sheet, area);
-        _unsettled = true;
+        _hand.IsUnsettled = true;
     }
 
     internal void Filter(VbaRange r, object? field, object? first, int operation, object? second)
     {
         OnePiece(r);
+        ForgetClip();
         var s = r.Sheet;
         Refresh();
         var there = s.Filters.FirstOrDefault(f => f.Area.Overlaps(r.Area));
@@ -1491,9 +1646,11 @@ public sealed partial class VbaRunner
         var repeats = new Repeats(place, by, [.. found.Values.Where(g => g.Count > 1)]);
         if (repeats.Extra.Count > 0)
         {
+            ForgetClip();
             Editor.RemoveRepeats(repeats);
             Touch(s, a);
-            _unsettled = true;
+            _hand.IsUnsettled = true;
+            Changed(s, a);
         }
     }
 
@@ -1719,6 +1876,8 @@ public sealed partial class VbaRunner
     /// <summary>Works out one of the functions of the cells with the values of a macro.</summary>
     internal object? Calculate(FunctionInfo f, object?[] args, bool raises)
     {
+        // Cells of any of the workbooks may be among them.
+        RefreshAll();
         Refresh();
         if (raises && s_overCells.Contains(f.Name) && args.Length > 0 && args[0] is not VbaRange)
         {

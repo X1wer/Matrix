@@ -95,7 +95,7 @@ public sealed class SheetChecks
     private readonly Dictionary<CellCheck, Choices?> _own = [];
     private readonly Dictionary<(Sheet, Area), Choices> _ranges = [];
     private readonly Dictionary<long, bool> _wrong = [];
-    private (int Version, DateTime Day) _state;
+    private (int Version, int Times, DateTime Day) _state;
 
     internal SheetChecks(Sheet sheet)
     {
@@ -148,7 +148,7 @@ public sealed class SheetChecks
 
     private void Refresh()
     {
-        var state = (_sheet.Book.Calculator.Version, _sheet.Book.Now().Date);
+        var state = (_sheet.Book.Calculator.Version, _sheet.Book.RuleTimes.Version, _sheet.Book.Now().Date);
         if (state != _state)
         {
             _state = state;
@@ -170,7 +170,7 @@ public sealed class SheetChecks
             }
             return known;
         }
-        if (check.Tree(0) is not { } tree || Run(tree, row, col) is not { } v || v.Lambda is not null)
+        if (check.Tree(0) is not { } tree || Run(check.Formulas[0], tree, row, col) is not { } v || v.Lambda is not null)
         {
             return null;
         }
@@ -214,14 +214,20 @@ public sealed class SheetChecks
         }
     }
 
-    /// <summary>The result of a formula; null when this program cannot work it out.</summary>
-    private Val? Run(Node tree, int row, int col)
+    /// <summary>Its formulas take too long, so it stops nobody (<see cref="RuleTimes"/>).</summary>
+    public bool IsSlow(CellCheck check) => _sheet.Book.RuleTimes.IsSlow(check.Formulas);
+
+    /// <summary>The result of a formula; null when this program cannot work it out, or not in time.</summary>
+    private Val? Run(string formula, Node tree, int row, int col)
     {
         try
         {
-            var eval = new Eval(_sheet.Book, _sheet, row, col);
-            var v = eval.Run(tree, true);
-            return eval.Unsupported ? (Val?)null : v;
+            return _sheet.Book.RuleTimes.TryRun(formula, () =>
+            {
+                var eval = new Eval(_sheet.Book, _sheet, row, col);
+                var v = eval.Run(tree, true);
+                return eval.Unsupported ? (Val?)null : v;
+            }, out var found) ? found : null;
         }
         catch (Exception e) when (e is InsufficientExecutionStackException or FormulaLimitException)
         {
@@ -244,7 +250,7 @@ public sealed class SheetChecks
         {
             (row, col) = (m.Row1, m.Col1);
         }
-        if (Run(source, row, col) is not { Ref: { IsSimple: true } r } || _ranges.ContainsKey((r.Sheet, r.Area)))
+        if (Run(check.Formulas[0], source, row, col) is not { Ref: { IsSimple: true } r } || _ranges.ContainsKey((r.Sheet, r.Area)))
         {
             return false;
         }
@@ -281,7 +287,7 @@ public sealed class SheetChecks
                 {
                     return true;
                 }
-                return Run(tree, row, col) is not { } v || First(v, row, col) is var one && Eval.ToBool(one) is { IsBool: true, Bool: true };
+                return Run(check.Formulas[0], tree, row, col) is not { } v || First(v, row, col) is var one && Eval.ToBool(one) is { IsBool: true, Bool: true };
             }
         }
         double number;
@@ -329,7 +335,7 @@ public sealed class SheetChecks
     /// <summary>A limit of a check worked out for one of its cells; null when there is nothing to compare with.</summary>
     public double? LimitAt(CellCheck check, int index, int row, int col)
     {
-        if (check.Tree(index) is not { } tree || Run(tree, row, col) is not { } v || First(v, row, col) is not { IsError: false } one || one.IsEmpty && check.AllowsBlank)
+        if (check.Tree(index) is not { } tree || Run(check.Formulas[index], tree, row, col) is not { } v || First(v, row, col) is not { IsError: false } one || one.IsEmpty && check.AllowsBlank)
         {
             return null;
         }

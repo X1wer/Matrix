@@ -11,10 +11,10 @@ A Mátrix nem gyűjt adatot, és semmit nem küld sehová. Nincs benne internetk
 
 A `%LOCALAPPDATA%\Matrix` mappában, csak a te Windows-fiókodban:
 
-- **a beállításaid:** betűméret, színek, nyelv, a legutóbbi fájlok neve és helye, a rendezéshez megadott saját sorrendjeid, a kitöltési listáid, és azok a szavak, amelyekre a helyesírás-ellenőrzésnél azt mondtad, hogy mindig jók;
+- **a beállításaid:** betűméret, színek, nyelv, a legutóbbi fájlok neve és helye, a rendezéshez megadott saját sorrendjeid, a kitöltési listáid, és a helyesírás szavai: amelyekre azt mondtad, hogy mindig jók, a saját cseréid, és amelyeknek a javítását visszavontad;
 - **félretett példányok:** mielőtt a program először felülír egy fájlt, elteszi az eredetit. A 40 legutóbbit őrzi meg. A Beállításokban kikapcsolható;
 - **a nem mentett munkád másolata,** arra az esetre, ha a gép leállna. Mentés vagy bezárás után törlődik;
-- **az engedélyeid:** mely makrók és felvételek futtatását engedted meg, és melyek készültek ezen a gépen. A szövegük helyett csak egy ujjlenyomat (egy hosszú szám) van itt;
+- **az engedélyeid:** mely makrók és felvételek futtatását engedted meg, és melyek készültek ezen a gépen. A szövegük helyett csak egy ujjlenyomat (egy hosszú szám) van itt. A maguktól induló makrókra és a másik munkafüzetre adott engedély nem kerül ide: a fájl bezárásakor megszűnik;
 - **hibanapló,** ha a programban váratlan hiba történt. Fájlnév szerepelhet benne; a program nem küldi el senkinek.
 
 Ezek a másolatok a táblázataid tartalmát is tartalmazzák, titkosítás nélkül. Ha a számítógépet más is használja a te fiókoddal, ő is meg tudja nyitni őket.
@@ -28,6 +28,8 @@ Ezek a másolatok a táblázataid tartalmát is tartalmazzák, titkosítás nél
 Az, amit beleírtál. A megnyitott Excel-fájlban lévő egyéb adatokat (például a készítő nevét) a program változatlanul benne hagyja. Ha elküldöd a fájlt valakinek, ő ezeket is láthatja, a rejtett sorokat és munkalapokat is.
 
 **A PDF-ben** csak az van, ami a papírra is kerülne, a hivatkozások címe, a fájl és a munkalapok neve és a készítés ideje. A neved, a gép neve, a rejtett sorok és a fényképek felvételi adatai (például a helyük) nem kerülnek bele.
+
+**Ha egy munkafüzet más fájlból is vesz számokat,** a program azt a fájlt csak akkor olvassa el, ha megnyomod a gombját; előtte megmutatja a teljes helyét. Hálózaton vagy interneten lévő fájlhoz nem nyúl, azt sem nézi meg, ott van-e. A kiolvasott számok a munkafüzetbe kerülnek, így a mentett fájlban is benne vannak.
 
 ### Mikor kerül ki valami a gépből?
 

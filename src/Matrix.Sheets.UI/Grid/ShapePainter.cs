@@ -36,6 +36,12 @@ public sealed class ShapeInfo(ShapePart part, Sheet home)
     /// <summary>All words on it, for those who cannot see them.</summary>
     public string Words => string.Join(" ", part.In(new ShapeBox(0, 0, 1, 1)).Select(p => CellText(p.Part) ?? p.Part.Text?.Plain.Replace('\n', ' ') ?? "").Where(t => t.Length > 0)).Trim();
 
+    /// <summary>The words of one shape in a group, by the number the file has for it; empty when it has none.</summary>
+    public string WordsOf(int id) => part.In(new ShapeBox(0, 0, 1, 1)).FirstOrDefault(p => p.Part.Id == id) is { } p ? (CellText(p.Part) ?? p.Part.Text?.Plain.Replace('\n', ' ') ?? "").Trim() : "";
+
+    /// <summary>The numbers of all shapes in it, by which lines are tied to them.</summary>
+    public IEnumerable<int> Ids => part.In(new ShapeBox(0, 0, 1, 1)).Select(p => p.Part.Id).Where(id => id > 0);
+
     private (Size Size, Rect Reach)? _reach;
 
     /// <summary>What can be seen of it, on the sheet: it may look out of its box, turned, with a thick line, or as a speech bubble whose tip lies far away.</summary>
@@ -253,7 +259,7 @@ public sealed class ShapePainter(TextMaker texts, Color paper, bool adapt)
         dc.Pop();
     }
 
-    private static StreamGeometry Geometry(IReadOnlyList<PenStroke> strokes, Func<Spot, Point> to, bool filled)
+    internal static StreamGeometry Geometry(IReadOnlyList<PenStroke> strokes, Func<Spot, Point> to, bool filled)
     {
         var g = new StreamGeometry { FillRule = FillRule.EvenOdd };
         using (var c = g.Open())
@@ -460,13 +466,27 @@ public sealed class ShapePainter(TextMaker texts, Color paper, bool adapt)
             var last = points.Count - 1;
             if (line.End is { } end && points[last].Move != PenMove.To)
             {
-                var from = points[last].Move == PenMove.Curve ? points[last].Second : points[last - 1].End;
-                points[last] = points[last] with { End = Head(dc, end, from, points[last].End, size, width, brush) };
+                if (points[last].Move == PenMove.Curve)
+                {
+                    var bent = new Bend(points[last - 1].End, points[last].First, points[last].Second, points[last].End);
+                    points[last] = Tipped(dc, end, bent, size, width, brush) is var b ? new PenStroke(PenMove.Curve, b.To, b.First, b.Second) : default;
+                }
+                else
+                {
+                    points[last] = points[last] with { End = Head(dc, end, points[last - 1].End, points[last].End, size, width, brush) };
+                }
             }
             if (line.Begin is { } begin && points[0].Move == PenMove.To && points[1].Move != PenMove.To)
             {
-                var from = points[1].Move == PenMove.Curve ? points[1].First : points[1].End;
-                points[0] = points[0] with { End = Head(dc, begin, from, points[0].End, size, width, brush) };
+                if (points[1].Move == PenMove.Curve)
+                {
+                    var b = Tipped(dc, begin, new Bend(points[1].End, points[1].Second, points[1].First, points[0].End), size, width, brush);
+                    (points[0], points[1]) = (points[0] with { End = b.To }, new PenStroke(PenMove.Curve, b.From, b.Second, b.First));
+                }
+                else
+                {
+                    points[0] = points[0] with { End = Head(dc, begin, points[1].End, points[0].End, size, width, brush) };
+                }
             }
             (strokes, to, ready) = (points, s => new Point(s.X, s.Y), null);
         }
@@ -491,6 +511,54 @@ public sealed class ShapePainter(TextMaker texts, Color paper, bool adapt)
             return;
         }
         dc.DrawGeometry(null, pen, shape);
+    }
+
+    /// <summary>A curve with the two points that pull at it.</summary>
+    private readonly record struct Bend(Spot From, Spot First, Spot Second, Spot To)
+    {
+        public Spot At(double t)
+        {
+            var u = 1 - t;
+            double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+            return new Spot((a * From.X) + (b * First.X) + (c * Second.X) + (d * To.X), (a * From.Y) + (b * First.Y) + (c * Second.Y) + (d * To.Y));
+        }
+
+        /// <summary>The same curve, only up to a part of its way.</summary>
+        public Bend Until(double t)
+        {
+            Spot Mix(Spot a, Spot b) => new(a.X + ((b.X - a.X) * t), a.Y + ((b.Y - a.Y) * t));
+            Spot a = Mix(From, First), b = Mix(First, Second), c = Mix(Second, To), d = Mix(a, b), e = Mix(b, c);
+            return new Bend(From, a, d, Mix(d, e));
+        }
+    }
+
+    /// <summary>Draws the head at the end of a curve, and says what is left of the curve. The head points the way from where its base lies on the curve to the tip (seen in Excel), which is not where the curve itself goes at its very end.</summary>
+    private static Bend Tipped(DrawingContext dc, LineHead head, Bend bend, double size, double width, Brush brush)
+    {
+        static double Far(Spot a, Spot b) => Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
+        // The last place on the curve that is as far from the tip as something.
+        double Back(double far)
+        {
+            double near = 1, off = 1;
+            while (off > 0 && Far(bend.At(off), bend.To) < far)
+            {
+                (near, off) = (off, off - 0.02);
+            }
+            off = Math.Max(0, off);
+            for (var i = 0; i < 24; i++)
+            {
+                var middle = (near + off) / 2;
+                (near, off) = Far(bend.At(middle), bend.To) < far ? (middle, off) : (near, middle);
+            }
+            return off;
+        }
+        var from = bend.At(Back(new double[] { 2, 3, 5 }[head.Length] * size));
+        if (Far(from, bend.To) < 1e-6)
+        {
+            return bend;
+        }
+        var end = Head(dc, head, from, bend.To, size, width, brush);
+        return Far(end, bend.To) is > 1e-6 and var cut ? bend.Until(Back(cut)) with { To = end } : bend;
     }
 
     /// <summary>Draws the head of an arrow, and says where the line has to end so that it does not look out of it (all measured).</summary>

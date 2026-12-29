@@ -7,7 +7,7 @@
 
 Mátrix is free software under the GNU General Public License, version 3 or later, **without any warranty**.
 
-- **Check the results** when something important depends on them: money, taxes, health, a contract. In a formula both you and the program can be wrong. The results of Mátrix and Excel may differ in rare cases; the “Check against Excel's results” button on the Formulas tab shows where.
+- **Check the results** when something important depends on them: money, taxes, health, a contract. In a formula both you and the program can be wrong. The results of Mátrix and Excel may differ in rare cases; the “Compare” button on the Formulas tab shows where.
 - **Keep a copy of your important files** in another place, too. The program does a lot so that nothing gets lost, but that is no substitute for a backup.
 - **A file with a password** cannot be opened without it: those who make the program cannot give back a forgotten one either, and there is no back door. The protection is worth as much as the password.
 - **The ready-made spreadsheets** (budget, bills) are aids, not financial, tax or legal advice.

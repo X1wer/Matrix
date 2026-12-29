@@ -250,7 +250,7 @@ internal sealed partial class OpenStyles
             return "General";
         }
         var code = Sections(e);
-        return _codes[name] = code.Length is > 0 and <= 255 && NumberFormat.IsWellFormed(code) ? code : "General";
+        return _codes[name] = FormatRules.Mended(code) ?? "General";
     }
 
     [GeneratedRegex(@"^\s*value\(\)\s*(<=|>=|!=|<|>|=)\s*(-?[\d.]+(?:[eE][+-]?\d+)?)\s*$")]

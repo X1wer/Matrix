@@ -103,9 +103,9 @@ public static partial class FunctionTable
         Add("LOG", "LOG", 1, 2, "nn", M, (_, a) => N(a, 1, 10) is var b && (N(a, 0) <= 0 || b <= 0) ? ErrorCode.Num : b == 1 ? ErrorCode.Div0 : b == 10 ? Math.Log10(N(a, 0)) : Clean(Math.Log(N(a, 0)) / Math.Log(b)));
         Add("PI", "PI", 0, 0, "", M, (_, _) => Math.PI);
 
-        Add("SIN", "SIN", 1, 1, "n", M, Fn(Math.Sin));
-        Add("COS", "COS", 1, 1, "n", M, Fn(Math.Cos));
-        Add("TAN", "TAN", 1, 1, "n", M, Fn(Math.Tan));
+        Add("SIN", "SIN", 1, 1, "n", M, Fn(OldTrig.Sin));
+        Add("COS", "COS", 1, 1, "n", M, Fn(OldTrig.Cos));
+        Add("TAN", "TAN", 1, 1, "n", M, Fn(OldTrig.Tan));
         Add("ASIN", "ARCSIN", 1, 1, "n", M, Fn(Math.Asin));
         Add("ACOS", "ARCCOS", 1, 1, "n", M, Fn(Math.Acos));
         Add("ATAN", "ARCTAN", 1, 1, "n", M, Fn(Math.Atan));
@@ -116,9 +116,9 @@ public static partial class FunctionTable
         Add("ASINH", "ASINH", 1, 1, "n", M, Fn(Math.Asinh));
         Add("ACOSH", "ACOSH", 1, 1, "n", M, Fn(Math.Acosh));
         Add("ATANH", "ATANH", 1, 1, "n", M, Fn(Math.Atanh));
-        Add("COT", "COT", 1, 1, "n", M, Inverse(Math.Tan));
-        Add("SEC", "SEC", 1, 1, "n", M, Inverse(Math.Cos));
-        Add("CSC", "CSC", 1, 1, "n", M, Inverse(Math.Sin));
+        Add("COT", "COT", 1, 1, "n", M, Inverse(OldTrig.Tan));
+        Add("SEC", "SEC", 1, 1, "n", M, Inverse(OldTrig.Cos));
+        Add("CSC", "CSC", 1, 1, "n", M, Inverse(OldTrig.Sin));
         Add("COTH", "COTH", 1, 1, "n", M, Inverse(Math.Tanh));
         Add("SECH", "SECH", 1, 1, "n", M, Inverse(Math.Cosh));
         Add("CSCH", "CSCH", 1, 1, "n", M, Inverse(Math.Sinh));
@@ -146,7 +146,24 @@ public static partial class FunctionTable
         Add("COMBINA", "KOMBINÁCIÓK.ISM", 2, 2, "nn", M, Fn((n, k) => (n, k) is (0, 0) ? 1.0 : Combinations(Math.Truncate(n) + Math.Truncate(k) - 1, Math.Truncate(k))));
         Add("MULTINOMIAL", "SZORHÁNYFAKT", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0) ? ErrorCode.Num : Math.Round(Factorial(l.Sum(Math.Truncate)) / l.Aggregate(1.0, (p, x) => p * Factorial(Math.Truncate(x))))));
         Add("GCD", "LKO", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Aggregate(0.0, (g, x) => Gcd(g, Math.Truncate(x)))));
-        Add("LCM", "LKT", 1, Many, "r", M, StrictStat(l => l.Exists(x => x < 0 || x > 9e15) ? ErrorCode.Num : l.Exists(x => x < 1) ? 0 : l.Aggregate(1.0, (m, x) => m / Gcd(m, Math.Truncate(x)) * Math.Truncate(x)) is var m && m < 1L << 53 ? m : ErrorCode.Num));
+        Add("LCM", "LKT", 1, Many, "r", M, (e, a) =>
+        {
+            var l = new List<double>();
+            if (OnlyNumbers(e, a, l) is { } error)
+            {
+                return error;
+            }
+            if (l.Exists(x => x < 0 || x > 9e15))
+            {
+                return ErrorCode.Num;
+            }
+            // An empty cell among several counts as 0, and then so does all of it.
+            if (l.Exists(x => x < 1) || a.Any(x => x.Ref is { IsSingle: false } r ? e.Cells(r).Count(v => !v.IsEmpty) < r.Areas.Sum(i => i.Area.Count) : x.Ref is null && e.Values(x).Any(v => v.IsEmpty)))
+            {
+                return 0.0;
+            }
+            return l.Aggregate(1.0, (m, x) => m / Gcd(m, Math.Truncate(x)) * Math.Truncate(x)) is var m && m < 1L << 53 ? m : ErrorCode.Num;
+        });
         Add("SERIESSUM", "SORÖSSZEG", 4, 4, "nnnr", M, (e, a) =>
         {
             var c = new List<double>();
@@ -611,6 +628,11 @@ public static partial class FunctionTable
                     }
                 }
                 continue;
+            }
+            if (e.IsElsewhere(reference) && !reference.Areas.All(x => e.IsEven(x.Sheet, x.Area)))
+            {
+                // Some of its rows are hidden, or some cells are such sums themselves; or nobody knows.
+                return e.Keep();
             }
             foreach (var (sheet, area) in reference.Areas)
             {

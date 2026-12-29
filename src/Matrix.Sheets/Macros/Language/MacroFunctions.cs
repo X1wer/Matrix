@@ -99,6 +99,8 @@ internal static class MacroFence
                 {
                     NameNode n when n.Sheet is not null || !next.Variables(n.Name) => Later(n.Name, Defined(n.Name, n.Sheet)) is { } key ? (key, n.Name) : null,
                     CallNode c when Out.Contains(c.Name) || Out.Contains(c.Function?.Name ?? "") || c.Name.StartsWith("CUBE", StringComparison.OrdinalIgnoreCase) => ("macro.outside", c.Function?.Hungarian ?? c.Name),
+                    // Given on by its name alone it does the same.
+                    FunctionNode f when Out.Contains(f.Function.Name) => ("macro.outside", f.Function.Hungarian),
                     CallNode { Function: null } c when !next.Variables(c.Name) => Defined(c.Name, null) is { Count: > 0 } all ? Later(c.Name, all) is { } key ? (key, c.Name) : null : bound.Contains(c) ? null : ("macro.functionUnknown", c.Name),
                     _ => null,
                 };

@@ -124,6 +124,11 @@ public static partial class InputParser
             }
         }
         var digits = match.Groups["w"].Value;
+        if (digits.Length == 0 && match.Groups["f"].Length == 0)
+        {
+            // "E12" and "e5" are codes; a number has a digit before its exponent.
+            return null;
+        }
         var grouped = digits.Any(c => !char.IsAsciiDigit(c));
         digits = string.Concat(digits.Where(char.IsAsciiDigit));
         var fraction = match.Groups["f"].Value;

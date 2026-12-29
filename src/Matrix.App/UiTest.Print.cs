@@ -585,7 +585,11 @@ internal sealed partial class UiTest
             try
             {
                 var pages = WholeBook(book);
-                if (pages.PageCount is > 0 and < 400)
+                if (pages.PageCount is <= 0 or >= 400)
+                {
+                    Note($"{pages.PageCount} pages: {Path.GetFileName(file)}");
+                }
+                else
                 {
                     WritePdf(pages, pdf, Path.GetFileName(file));
                     if (looks)

@@ -7,6 +7,7 @@ using Matrix.Sheets.Charts;
 using Matrix.Sheets.Files;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
+using Matrix.Sheets.Shapes;
 
 namespace Matrix.Sheets.Editing;
 
@@ -48,6 +49,29 @@ public sealed partial class Editor
         });
     }
 
+    /// <summary>A number nothing on the sheet has yet, nor any after it that something new may need; also the number of a shape that is gone and to which a line is still tied counts.</summary>
+    private static int FreeNumber(XElement root)
+    {
+        const int Room = 1_000_000;
+        var used = root.Descendants().Where(e => e.Name.LocalName is "cNvPr" or "stCxn" or "endCxn").Select(e => int.TryParse((string?)e.Attribute("id"), out var n) ? n : 0).Where(n => n > 0).Append(1).ToHashSet().Order().ToList();
+        if (used[^1] < int.MaxValue - Room)
+        {
+            return used[^1] + 1;
+        }
+        // Somebody has given out the last numbers there are: there is room between the others.
+        var at = used.Zip(used.Skip(1)).FirstOrDefault(x => x.Second - x.First > Room).First;
+        return at + 1;
+    }
+
+    /// <summary>More than the first ones are not shown: what is made then would be there, and nobody would see it.</summary>
+    internal void CheckDrawings(Sheet sheet)
+    {
+        if (Book.Package is { } package && DrawingPart(sheet, package) is { } part && package.Xml(part) is { } root && Drawing.Anchors(root).Skip(Drawing.Most - 1).Any())
+        {
+            throw new EditRefusedException("refused.drawingsMany", Drawing.Most);
+        }
+    }
+
     /// <summary>Lays something new on a sheet, over everything else, as one step.</summary>
     /// <param name="name">The name of the step.</param>
     /// <param name="sheet">The sheet.</param>
@@ -57,6 +81,7 @@ public sealed partial class Editor
     /// <returns>Which one it is among the drawings of the sheet.</returns>
     private int AddDrawing(string name, Sheet sheet, DrawingPlace place, Func<OoxmlPackage, string, int, XElement> make, bool prints = true)
     {
+        CheckDrawings(sheet);
         var index = 0;
         Do(name, sheet, Area.Of(place.From.Row, place.From.Col), () =>
         {
@@ -76,7 +101,8 @@ public sealed partial class Editor
             {
                 root = package.Xml(part)!;
             }
-            var number = root.Descendants().Where(e => e.Name.LocalName == "cNvPr").Select(e => int.TryParse((string?)e.Attribute("id"), out var n) ? n : 0).DefaultIfEmpty(1).Max() + 1;
+            // Also a number that only a line without its shape remembers is taken: the line would be tied to what comes now.
+            var number = FreeNumber(root);
             var anchor = new XElement(Xdr + "twoCellAnchor", new XAttribute("editAs", "oneCell"), CornerXml("from", place.From, place.FromOffset), CornerXml("to", place.To, place.ToOffset), make(package, part, number), new XElement(Xdr + "clientData", prints ? null : new XAttribute("fPrintsWithSheet", 0)));
             // Files of the strict kind name the same things in other words.
             Rename(anchor, root.Name.Namespace);
@@ -139,6 +165,7 @@ public sealed partial class Editor
             if (package.Xml(copy) is { } space)
             {
                 Resettle(space, (from, to));
+                SettleTie(space, package, copy, (from, to));
                 ChartCache.Refresh(space, to);
                 package.Set(copy, space);
             }
@@ -172,7 +199,7 @@ public sealed partial class Editor
     private static string Emu(double v) => Math.Clamp((long)Math.Round(v), 0, 27_273_042_316_900).ToString(CultureInfo.InvariantCulture);
 
     private static XElement CornerXml(string name, CellPos at, (double X, double Y) offset) =>
-        new(Xdr + name, new XElement(Xdr + "col", at.Col), new XElement(Xdr + "colOff", Emu(offset.X)), new XElement(Xdr + "row", at.Row), new XElement(Xdr + "rowOff", Emu(offset.Y)));
+        new(Xdr + name, new XElement(Xdr + "col", at.Col), new XElement(Xdr + "colOff", Whole(offset.X)), new XElement(Xdr + "row", at.Row), new XElement(Xdr + "rowOff", Whole(offset.Y)));
 
     private static string? DrawingPart(Sheet sheet, OoxmlPackage package) => sheet.Part is { } home && package.RelOfKind(home, "drawing") is { } rel && package.Has(rel.Target) ? rel.Target : null;
 
@@ -197,15 +224,25 @@ public sealed partial class Editor
     }
 
     /// <summary>Moves or sizes something that lies on a sheet.</summary>
-    public void PlaceDrawing(Sheet sheet, Drawing drawing, DrawingPlace place, bool resized)
+    /// <param name="byItself">The program does it, not the user: it happens by itself again when the edit it belongs to is played back.</param>
+    public void PlaceDrawing(Sheet sheet, Drawing drawing, DrawingPlace place, bool resized, bool byItself = false)
     {
-        using var note = Note(sheet, drawing, name => new PlaceObjectStep(name, place, resized));
+        using var note = byItself ? Note(sheet, [], () => null) : Note(sheet, drawing, name => new PlaceObjectStep(name, place, resized));
         ChangeDrawing(resized ? "undo.sizePicture" : "undo.movePicture", sheet, drawing, Area.Of(place.From.Row, place.From.Col), (anchor, root, package, part) =>
         {
             SetAnchor(anchor, place, resized);
             if (drawing.Slicer is null && Drawing.Content(anchor) is { } content)
             {
+                if (!byItself)
+                {
+                    LetGo(sheet, drawing, content, place);
+                }
                 SetFrame(content, place, resized);
+                if (resized && !byItself && Diagram.Read(content) is var (form, items))
+                {
+                    // Its letters go along with the room.
+                    Remake(sheet, anchor, root, form, items, new ShapeBox(place.Corner.X, place.Corner.Y, place.Size.X, place.Size.Y));
+                }
             }
             package.Set(part, root);
         });

@@ -634,6 +634,7 @@ public sealed class Parser
         if (close >= 0)
         {
             book = text[..(close + 1)];
+            book = _syntax.BookMeant?.Invoke(book) ?? book;
             text = text[(close + 1)..];
         }
         var colon = text.IndexOf(':');
@@ -774,6 +775,10 @@ public sealed class Parser
         {
             return new BoolNode(false);
         }
+        if (word.StartsWith(FunctionTable.GivenOn, StringComparison.OrdinalIgnoreCase) && FunctionTable.Find(word[FunctionTable.GivenOn.Length..], false) is { } given)
+        {
+            return new FunctionNode(given);
+        }
         return new NameNode(null, Named(word.StartsWith("_xlpm.", StringComparison.OrdinalIgnoreCase) && word.Length > 6 ? word[6..] : word));
     }
 
@@ -788,6 +793,10 @@ public sealed class Parser
                 return new SpillNode(args[0]);
             case "SINGLE" when args.Count == 1:
                 return new SingleNode(args[0]);
+            // A1.:.C9, A1.:C9 and A1:.C9, which are short for this.
+            case "_TRO_ALL" or "_TRO_LEADING" or "_TRO_TRAILING" when args.Count == 1 && FunctionTable.Find("TRIMRANGE", false) is { } trim:
+                var sides = new NumberNode(name.EndsWith("ALL", StringComparison.OrdinalIgnoreCase) ? 3 : name.EndsWith("LEADING", StringComparison.OrdinalIgnoreCase) ? 1 : 2);
+                return new CallNode(trim.Name, [args[0], sides, sides]) { Function = trim };
         }
         var plain = FunctionTable.WithoutPrefix(name);
         return new CallNode(fn?.Name ?? Named(plain).ToUpperInvariant(), args) { Function = fn, Mark = fn is null ? name[..^plain.Length] : "" };

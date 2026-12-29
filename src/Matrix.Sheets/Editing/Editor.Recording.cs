@@ -63,12 +63,17 @@ public sealed partial class Editor
     /// <summary>Carries out an edit; <paramref name="where"/> is what undo and redo select again.</summary>
     private bool Do(string name, Sheet sheet, Area where, Action action, Drawing? drawing = null)
     {
+        var places = _places ?? [where];
+        _places = null;
+        CheckMayWrite(sheet);
         var first = _doing == 0;
         var before = Recorder?.Last;
         if (first)
         {
             _noted?.Set(false);
+            CheckTogether(name);
         }
+        var ties = first ? new TieKeeper(this) : null;
         _doing++;
         bool changed;
         try
@@ -77,7 +82,7 @@ public sealed partial class Editor
             {
                 var (forms, tables) = (FormsNow(), Book.Tables);
                 var slicers = first ? SlicersNow() : null;
-                using var sizes = first ? new SizeKeeper(this) : null;
+                using var sizes = first ? new SizeKeeper(this, sheet, places) : null;
                 // An edit made of others is judged by what has become of it in the end.
                 using var relations = first ? Book.Relations.Begin() : null;
                 action();
@@ -87,6 +92,7 @@ public sealed partial class Editor
                 KeepForms(forms, tables);
                 KeepSlicers(slicers);
                 sizes?.Keep();
+                ties?.Keep();
                 KeepRelations(relations);
             }, new Place(sheet, where) { Drawing = drawing is null ? null : (drawing.Index, drawing.Name) });
         }
@@ -98,6 +104,10 @@ public sealed partial class Editor
         finally
         {
             _doing--;
+        }
+        if (first)
+        {
+            _lies = (Book.Package, Book.History.Position, ties!.Now);
         }
         if (first && _toSay is { } say)
         {
@@ -114,6 +124,19 @@ public sealed partial class Editor
             recorder.Add(recorder.Complete(new SkippedStep(name), sheet, []), before);
         }
         return changed;
+    }
+
+    /// <summary>Every edit comes by here: none may get into a workbook that is not its own, or that was only given for reading.</summary>
+    private void CheckMayWrite(Sheet sheet)
+    {
+        if (IsOnlyRead)
+        {
+            throw new MacroRefusedException("macro.vba.onlyRead");
+        }
+        if (sheet.Book != Book)
+        {
+            throw new InvalidOperationException("The sheet belongs to another workbook.");
+        }
     }
 
     /// <summary>A column as a recording names it.</summary>

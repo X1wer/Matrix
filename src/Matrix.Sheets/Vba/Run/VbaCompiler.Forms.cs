@@ -13,8 +13,6 @@ internal sealed partial class VbaCompiler
     /// <summary>Something every window has, or a control on it: named alone in the module of the window, it is that of "Me".</summary>
     private sealed record OnWindow(VbaMember Member) : Meaning;
 
-    /// <summary>There are windows in the project: what is on them counts when nobody knows what a variable holds.</summary>
-    private bool _anyWindow;
 
     /// <summary>Whether its author has written this member, and it is not one all windows have.</summary>
     private bool IsWritten(VbaUserClass c, string name) => c.Window is null || OfModule(_classes[c], name, own: false) is not (null or OnWindow);

@@ -22,6 +22,9 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     /// <summary>More series than this no chart can have.</summary>
     public const int MaxSeries = 255;
 
+    /// <summary>All columns of names there are, the outermost first, where only one of them is among the labels: a treemap has use for all of them.</summary>
+    public IReadOnlyList<int> Levels { get; init; } = [];
+
     /// <summary>A text standing alone above the list: what it is about.</summary>
     public string Caption { get; init; } = "";
 
@@ -53,6 +56,19 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     /// <summary>What a kind of chart makes of it: points in both directions need numbers for the one across, too.</summary>
     public ChartSource For(ChartForm form)
     {
+        if (form.IsTree && !InRows && Levels.Count > Left)
+        {
+            return this with { Cols = [.. Levels, .. Lines], Left = Levels.Count };
+        }
+        if (form.Kind == ChartKind.Stock)
+        {
+            return Lines.Count < 3 ? this : Only(Prices.Select(p => p.Line));
+        }
+        if (form.IsSurface && Labels.Count == 0 && Lines.Count > form.Least && IsRising(Lines[0]))
+        {
+            // Hours, years or sizes in the first column are the names of the places, not heights.
+            return InRows ? this with { Top = 1 } : this with { Left = 1 };
+        }
         // Of bubbles there have to be a height and a size left when the first line goes across.
         if (!form.IsPoints || Lines.Count < (form.Kind == ChartKind.Bubble ? 3 : 2) || Labels.Count > 0 && LabelsAreNumbers)
         {
@@ -64,8 +80,81 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     /// <summary>The series a kind of chart makes of the lines: of bubbles two lines are one series, the second one says how large they are.</summary>
     public IReadOnlyList<(int Line, int? Size)> SeriesFor(ChartKind kind) => kind == ChartKind.Bubble ? [.. Lines.Chunk(2).Select(p => (p[0], p.Length > 1 ? p[1] : (int?)null))] : [.. Lines.Select(l => (l, (int?)null))];
 
+    /// <summary>
+    /// Which line is which price of a stock, in the order Excel wants them. The headings tell it; without telling headings the usual order counts:
+    /// opening, highest, lowest, closing price, before them how many were sold. Empty when there are fewer than three lines.
+    /// </summary>
+    public IReadOnlyList<(PriceRole Role, int Line)> Prices
+    {
+        get
+        {
+            if (Lines.Count < 3)
+            {
+                return [];
+            }
+            var (found, told) = (NamedPrices, ToldPrices);
+            if (found.Count == 0)
+            {
+                double Size(int line) => Points.Take(1000).Select(p => At(line, p)).Where(v => v.IsNumber).Select(v => Math.Abs(v.Number)).DefaultIfEmpty(0).Average();
+                List<int> all = [.. Lines];
+                // How many were sold are quite other numbers than what they cost.
+                var hasVolume = all.Count > 4 || all.Count == 4 && (Size(all[0]) > 5 * Size(all[1]) || Size(all[0]) < Size(all[1]) / 5);
+                PriceRole[] order = all.Count switch { 3 => [PriceRole.High, PriceRole.Low, PriceRole.Close], 4 when hasVolume => [PriceRole.Volume, PriceRole.High, PriceRole.Low, PriceRole.Close], 4 => [PriceRole.Open, PriceRole.High, PriceRole.Low, PriceRole.Close], _ => [PriceRole.Volume, PriceRole.Open, PriceRole.High, PriceRole.Low, PriceRole.Close] };
+                found = order.Zip(all).ToDictionary(p => p.First, p => p.Second);
+                if (Size(found[PriceRole.High]) < Size(found[PriceRole.Low]))
+                {
+                    (found[PriceRole.High], found[PriceRole.Low]) = (found[PriceRole.Low], found[PriceRole.High]);
+                }
+                if (found.Any(p => told.Any(t => t.Value == p.Value && t.Key != p.Key)))
+                {
+                    // The opening price or how many were sold is not the highest price, however few columns there are.
+                    return [];
+                }
+            }
+            return [.. found.OrderBy(p => p.Key).Select(p => (p.Key, p.Value))];
+        }
+    }
+
+    /// <summary>The prices the headings tell; empty when they do not tell the highest, the lowest and the closing one.</summary>
+    private Dictionary<PriceRole, int> NamedPrices => ToldPrices is var found && found.ContainsKey(PriceRole.High) && found.ContainsKey(PriceRole.Low) && found.ContainsKey(PriceRole.Close) ? found : [];
+
+    /// <summary>What the headings tell, be it enough or not.</summary>
+    private Dictionary<PriceRole, int> ToldPrices
+    {
+        get
+        {
+            var free = Lines.Take(MaxSeries).Select(l => (Line: l, Name: (TitleOf(l) ?? "").ToLowerInvariant())).ToList();
+            var found = new Dictionary<PriceRole, int>();
+            foreach (var (role, words) in PriceWords)
+            {
+                if (free.FindIndex(l => words.Any(w => l.Name.Contains(w, StringComparison.Ordinal))) is >= 0 and var i)
+                {
+                    found[role] = free[i].Line;
+                    free.RemoveAt(i);
+                }
+            }
+            return found;
+        }
+    }
+
+    /// <summary>The headings tell that these are the prices of a stock.</summary>
+    public bool IsOfPrices => Lines.Count >= 3 && NamedPrices.Count > 0;
+
+    /// <summary>How headings name the prices, in Hungarian and English; the ones that could be mistaken for another come first.</summary>
+    private static readonly (PriceRole Role, string[] Words)[] PriceWords =
+    [
+        (PriceRole.Volume, ["forgalom", "volume", "darab", "kötés"]), (PriceRole.Close, ["záró", "zár", "close", "utolsó", "last"]), (PriceRole.Open, ["nyitó", "nyit", "open"]),
+        (PriceRole.High, ["legmagas", "maximum", "max", "high", "csúcs", "legnagyobb", "legdrág"]), (PriceRole.Low, ["legalacsony", "minimum", "min", "low", "mély", "legkisebb", "legolcs"]),
+    ];
+
     /// <summary>The points are named by numbers or dates.</summary>
     public bool LabelsAreNumbers => Labels.Count == 1 && !Points.Take(1000).Any(p => At(Labels[0], p).IsText) && Points.Take(1000).Any(p => At(Labels[0], p).IsNumber);
+
+    private bool IsRising(int line)
+    {
+        List<CellValue> all = [.. Points.Take(1000).Select(p => At(line, p))];
+        return all.Count > 1 && all.TrueForAll(v => v.IsNumber) && all.Zip(all.Skip(1)).All(p => p.Second.Number > p.First.Number);
+    }
 
     private CellValue At(int line, int point) => InRows ? Sheet.ValueAt(line, point) : Sheet.ValueAt(point, line);
 
@@ -76,6 +165,9 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     internal string? NameOf(int line) => Names.Count > 0 ? Write(Areas([line], Names)) : null;
 
     internal string? Categories => Labels.Count > 0 ? Write(Areas(Labels, Points)) : null;
+
+    /// <summary>The cells of a line as one rectangle; null when they are apart.</summary>
+    public Area? AreaOf(int line) => Areas([line], Points) is [var only] ? only : null;
 
     /// <summary>The rectangles in which some lines and some points meet.</summary>
     private IReadOnlyList<Area> Areas(IReadOnlyList<int> lines, IReadOnlyList<int> points) => InRows ? Rectangles(lines, points) : Rectangles(points, lines);
@@ -120,12 +212,12 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
 
     /// <summary>
     /// Where a chart has its data from; null when it is not a plain block of cells: names, other files, series from
-    /// different places.
+    /// different places, a pivot table.
     /// </summary>
     public static ChartSource? Of(Chart chart, Sheet home)
     {
         var series = chart.Groups.SelectMany(g => g.Series).ToList();
-        if (series.Count == 0)
+        if (series.Count == 0 || chart.IsTied)
         {
             return null;
         }
@@ -137,6 +229,12 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
         var sheet = values[0]!.Value.Sheet;
         var names = series.Select(s => AreasOf(s.NameXml, home)).ToList();
         var labels = series.Select(s => AreasOf(s.CategoryXml, home)).ToList();
+        if (chart.Groups.Count > 1)
+        {
+            // Points over the names of columns have none of their own.
+            var named = labels.Find(l => l is not null);
+            labels = [.. labels.Zip(chart.Groups.SelectMany(g => g.Series.Select(_ => g.Kind)), (l, kind) => l is null && kind == ChartKind.Scatter ? named : l)];
+        }
         // A series needs no name or categories, but what it has must be a place in the same sheet.
         if (series.Where((s, i) => s.NameXml is not null && names[i]?.Sheet != sheet || s.CategoryXml is not null && labels[i]?.Sheet != sheet).Any())
         {
@@ -230,6 +328,9 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
             : new ChartSource(sheet, [.. heads!, .. points!], [.. sides!, .. lines], heads!.Count, sides!.Count, false);
     }
 
+    /// <summary>The one rectangle of cells an element of a chart points to; null when it is anything else.</summary>
+    public static (Sheet Sheet, Area Area)? CellsOf(XElement holder, Sheet home) => AreasOf(holder, home) is var (sheet, areas) && areas is [var only] ? (sheet, only) : null;
+
     /// <summary>The cells an element of a chart points to; null when it is anything but plain addresses.</summary>
     internal static (Sheet Sheet, IReadOnlyList<Area> Areas)? AreasOf(XElement? holder, Sheet home) =>
         ChartData.Source(holder) is { } source && Chart.Child(source, "f")?.Value is { } f && Parser.TryParse(f.Trim(), FormulaSyntax.InFile, 0, 0, out var tree) ? AreasOf(tree!, home) : null;
@@ -261,3 +362,6 @@ public sealed record ChartSource(Sheet Sheet, IReadOnlyList<int> Rows, IReadOnly
     /// <summary>The letter of the column or the number of the row.</summary>
     public string PlaceOf(int line) => InRows ? (line + 1).ToString(CultureInfo.InvariantCulture) : A1.Col(line);
 }
+
+/// <summary>What a column of a stock chart is, in the order in which Excel wants them.</summary>
+public enum PriceRole { Volume, Open, High, Low, Close }

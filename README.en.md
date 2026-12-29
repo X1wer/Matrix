@@ -9,7 +9,7 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
 > (`Matrix-<version>-Windows-x64-portable.zip`, with its checksum in the `SHA256SUMS` file). After unpacking, `Matrix.exe`
 > starts without installation.
 >
-> **State: 0.3.** Tried with Excel 2024: its files opened and saved here, those made here opened there. Older versions of Excel have not
+> **State: 0.4.** Tried with Excel 2024: its files opened and saved here, those made here opened there. Older versions of Excel have not
 > been tried, so keep a copy of files that matter (the program puts one aside by itself before it overwrites a file for the first
 > time).
 
@@ -30,7 +30,13 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
   formulas, references to other sheets; loans, bonds, treasury bills and depreciation, too, measured with Excel.
 - **Where does this number come from?** Arrows and a list show what a cell is worked out from and what builds on it; for errors also where
   they arise and what they mean. A formula can be followed step by step.
+- **Cells to check:** a small mark warns when there may be a slip somewhere: a sum leaves out the end of its list, one row has another formula, a number is typed as text. One button tells why and,
+  if you want, puts it right; another one silences it. **Formula view:** the cells show their formulas in place of the results.
+- **Numbers out of other files:** when a workbook takes numbers from another one, one button reads them again. Before that you see which file is read; nothing is ever read by itself, and places on a
+  network or the internet are not touched.
 - **Goal:** you say what the result should be, and the program finds what another number has to be for that.
+- **What if?** Numbers kept under a name (“careful plan”, “bold plan”): one sees before what they would change, and they can be put side by side. A table of what the result would be with many
+  different numbers. **Forecast** with a chart: how a list would go on, and how certain that is.
 - **Names** for cells, numbers and formulas; when one is renamed, every formula follows.
 - **Ready-made ones:** a monthly budget, income and expenses, bills and due dates, an inventory and an address list wait on the
   start page. Their formulas are there; just fill them in.
@@ -38,18 +44,29 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
   size (the largest 10), dates by years and months as well; sort by colour, in an order of your own, and columns, too.
 - **Flash fill:** beside "John Smith" you type "Smith", press Ctrl+E, and the other rows get the last name as well. It shows how it has
   understood the example, and learns from a row you correct. The names of the family or the shops can become a fill list of your own.
-- **Spelling (F7):** goes through the words of the sheet and of its shapes, with large buttons. It uses the dictionary of Windows; if there is none
-  for a language, it says where one can be added. It downloads nothing itself.
+- **Spelling while you type:** words that look wrong get a line in cells and in notes, the right button gives suggestions, and common slips are
+  corrected. It always says what it has corrected, and one step back brings back what you typed. It can be turned off. F7 goes through the words of
+  the sheet, its notes and its shapes one by one. It uses the dictionary of Windows; if there is none for a language, it says where one can be added.
+  It downloads nothing itself.
 - **Copying, moving:** cells can be pulled to another place with the mouse; when pasting, a number can be added to those that are there,
   multiply them, or follow the original as a link.
 - **Totals with one click:** click into your list and press "Totals" on the Data tab: you see the sum, the average and the
   count, and how much there is in each category, month or year. It can be put on a new sheet as well, made of formulas.
+- **Several sheets together:** tick the sheets, and what you write, format, put in or delete on one of them happens on all of them. A bar in large letters
+  shows all the time which sheets change and what the others hold there now; before something else is lost on one of them, the program asks. One button or Esc ends it.
+- **Adding up sheets with one button:** twelve months on one sheet, for example, as sums or averages. What stands in the same cell belongs together, or what has the
+  same labels. With formulas it follows the sheets, or it gives finished numbers; the sheets themselves are left alone.
 - **Pivot tables:** click into your list and press "Pivot table" on the Insert tab. Choose what to group by (dates by week, month, quarter
   or year as well, numbers in ranges) and what to work out: sum, count, average, smallest or largest. Results can be shown as a percentage
   of everything, added up from line to line, against the one before or as a rank, and you can ask for the largest ones only. You see at
   once what it will look like, and it can be rearranged and filtered at any time; its groups fold with − and + buttons. It goes on a new
   sheet or beside the list. It is saved as a real pivot table. When the data has changed, a note at the top of the sheet says so, and one
   button refreshes it, with the new rows of the list.
+- **Groups and calculations of your own in a pivot table:** Garden and Market together can be "outside"; a new result can be Amount / Pieces or
+  Amount * 1.27, put together with buttons if you like; under the groups there can be averages, counts or the largest instead of sums, or nothing. None of
+  this touches the list.
+- **Charts of pivot tables:** with one press of a button, or together with the pivot table. Such a chart always shows what the table shows, however it is rearranged or filtered. With
+  large buttons along its bottom you choose what is seen, without a mouse as well. Those made in Excel work here, and those made here work in Excel.
 - **Pivot tables that are there already:** those in files are shown with their colours. One whose every setting is understood can be
   refreshed and rearranged, those with calculated fields, groups by hand or by ranges, special filters, totals of other kinds or colours by
   value among them; for the others the program says why not, and keeps them unchanged.
@@ -100,20 +117,29 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
   whatever the workbook says.
 - **Pictures:** from a file or the clipboard; drag them with the mouse and size them by their corners, or use the buttons of
   the panel "Pictures, shapes". They can have a description for screen readers.
+- **Diagrams made of words:** write what should stand on it, one below the other, and there is the list, the steps, the tree (who is under
+  whom), the circle or the pyramid. Its list can be changed and added to at any time, and the diagram follows; nothing is left out. Excel
+  shows it the same way.
+- **Icons, connected shapes, groups:** 68 small pictures of our own (house, money, car, telephone…) that can be searched, in any colour. A
+  line between two shapes follows them when they are moved or sized. Several shapes in a group move as one, and when the group is taken
+  apart everything stays where it is.
 - **Shapes, arrows, text boxes:** 40 kinds, with words on them; colour, letters, line and arrow heads can be set, they can be turned and
   mirrored, and laid in front of or behind each other. The end of an arrow is simply pulled to where it should point. Shapes made in Excel are
   shown as well, with passages of colour, shadows and groups; on paper and in a PDF as on the screen.
 - **Making a chart:** click into a list and press "Chart" on the Insert tab (or Alt+F1). Three steps: what it shows, what it
   looks like, what it is called. Small pictures show every kind with your own numbers. Everything can be changed later: the
   kind, the title, the data, the colours, the legend, the titles and the limits of the axes.
-- **Seventeen kinds of charts:** besides the usual ones waterfalls (what made a total larger and what made it smaller), histograms
-  (how many there are of which size), bubbles, radars, and columns with a line, with numbers of its own on the right if needed.
+- **Twenty-six kinds of charts:** besides the usual ones waterfalls (what made a total larger and what made it smaller), histograms
+  (how many there are of which size), treemaps and sunbursts (what a whole consists of, in groups), funnels, boxes (how far values
+  lie apart), stock charts, surfaces, contour lines, bubbles, radars, columns with a line or points, and bars with a line. For the
+  rarer ones the panel also tells how to read them.
+- **Error bars and a table below the chart:** how far values may be off (a number, a percent, a deviation, the standard error, or a
+  column of the table), and the numbers themselves below the chart, where they are wanted.
 - **Trend lines:** six kinds, which can go on into the future and tell their equation and how exact they are. They come out as in Excel.
 - **Copying a chart:** Ctrl+C, Ctrl+X and Ctrl+V take it along as a chart in a workbook, and as a picture into a letter or a document; it
   can be saved as a PNG picture, too. When a sheet is copied, its charts come along and show the numbers of the copy.
-- **Charts in files:** column, bar, line, area, pie, ring, scatter, bubble and radar charts, waterfalls and histograms are shown on the
-  sheet and on paper, follow
-  the cells, and can be changed in the same way. The magnifier (or a double click) fills the whole window with a chart, in
+- **Charts in files:** column, bar, line, area, pie, ring, scatter, bubble, radar, stock and surface charts, waterfalls, histograms,
+  treemaps, sunbursts, funnels and boxes are shown on the sheet and on paper, follow the cells, and can be changed in the same way. The magnifier (or a double click) fills the whole window with a chart, in
   large letters; point at a column, a point or a slice to see its exact value. They can be read on dark colours, too.
 - **A small chart in a cell (sparkline):** a line, columns, or gains and losses, beside every row with one press of a button. Those in
   files are shown and can be changed, and they are on paper, too.
@@ -145,7 +171,7 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
 - **A look at the macros of Excel:** when a file has macros written for Excel (VBA), you can read them, search them and copy
   them. It also tells in plain words what they would do in Excel and what would start them; when it sees something suspicious, a
   red bar says so and shows the line. Windows made by the author of the macros (UserForm) are shown, too: a picture, a list of what
-  is on it, and the macros that belong to it. Looking is always safe: none of them starts by itself.
+  is on it, and the macros that belong to it. Looking is always safe: none of them starts unless you agree.
 - **Running the macros of Excel, each with your permission:** the common ones, which work within the workbook, run here too,
   from the list or with their button on the sheet. They read and write cells, put in formulas, format, sort, filter, add
   sheets, tell and ask things; they may have types and classes of their own. Before a macro runs for the first time you are
@@ -153,10 +179,17 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
   the author of the macro (UserForm) open, too, and can be used: boxes for text, buttons, boxes to tick, lists, frames,
   pages. They can be made larger, and work without a mouse and with a screen reader; what was done on them is undone step by
   step. If there is a single instruction in it that is not known here, or that would reach for files, programs or the
-  internet, the macro does not even start, and you are told which line is the reason.
+  internet, the macro does not even start, and you are told which line is the reason. They can also make charts, shapes, lines
+  between them, groups and pivot tables, and set how a sheet is printed; they cannot print.
+- **Macros of Excel that start by themselves:** those that would start when the file is opened or a cell is changed are switched off
+  until you switch them on, and that holds only as long as the file is open. Nothing starts when you save, close or print. When a
+  macro also wants another open workbook, the program asks you by its name.
 - **Printing** with preview: paper, orientation, margins, all columns on one page (or on as many as you like), headings on every
   page, page breaks, words of your own above and below, notes at the end; one sheet or the whole workbook. Pages end where
   they end in Excel.
+- **Page breaks and sheets of paper on the sheet itself:** one view shows where a new page begins, and the line can be moved with the mouse or with buttons; in another you work on sheets of paper
+  with margins and headers. The same pages get onto paper and into the PDF.
+- **Two parts at once:** in a split window the beginning and the end of a list are seen together, with a million rows as well. **Full screen** with F11; Esc or a large button leads out of it.
 - **PDF** with one button and without another program: the same as on paper, with text that can be searched.
 - **Comfort:** text size 70–250%, text weight, symbol size; light, dark and neon colours; every step can be undone. For large
   letters the buttons and panels are arranged anew, so that some of the sheet stays in sight.
@@ -176,29 +209,35 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
 - **What it does not know, it keeps.** Macros of Excel (to the byte), special pivot tables and charts: it cannot edit these yet, but they
   stay in the file, and it says so when such a file is opened.
 - **A recording or macro of somebody else starts only after a question.** You can look at what it does first. Neither reaches
-  anything but the open workbook: no files, no programs, no network. A macro that runs too long or asks for too much memory is
+  anything but the workbook it is in, and others that are open when you let it have them: no files, no programs, no network. A macro that runs too long or asks for too much memory is
   stopped, and everything is taken back.
 - **If something would be lost after all**, it says so before saving, and saves into a copy by default.
 - **It checks itself before saving:** it reads back what it is about to write, and replaces the file only if every cell
   is the same. If saving is interrupted, the old file remains.
-- **Recovery:** if the computer or the program stops, the next start offers the unsaved work.
+- **Recovery:** if the computer or the program stops, the next start offers the unsaved work. When only the part of Windows that draws gives up, the program puts the work by,
+  starts itself anew, and opens what was open.
 - **A sum under a list does not get mixed into it:** when the list is sorted, filtered, or made a table or a chart, it stays in its place.
 - No network connection, advertisements, tracking or account. Its settings: `%LOCALAPPDATA%\Matrix`. More about this:
   [privacy](docs/PRIVACY.md), [disclaimer](docs/DISCLAIMER.md).
 
 ## What it cannot do yet
 
-- The rarer kinds of charts (surface, stock, funnel, map, treemap, box plot) are neither made nor changed; a label marks their
-  place, on paper too. A chart in three dimensions is shown flat; error bars and the table below a chart are not shown, but stay in
-  the file. Into another workbook a chart goes as a picture. The axes of a bubble chart may end a little elsewhere than in Excel:
-  here every bubble is seen as a whole.
+- A label marks the place of map charts, "bar of pie" charts, and columns with a pie or a radar among them, on paper too; they stay in
+  the file. A chart in three dimensions is shown flat (but for surfaces). Shapes drawn on a chart, colours that fade, patterns and
+  labels taken from cells stay, but cannot be changed here; the panel of the chart tells which of them it has. Into another
+  workbook a chart goes as a picture. The axes of a bubble chart may end a little elsewhere than in Excel: here every bubble is seen
+  as a whole. A surface has seven colours at most, and the tiles of a treemap may lie elsewhere than in Excel; the numbers are the same.
 - In pivot tables it does not know merged labels, filters beside each other, nor those whose data does not come
-  from the file; such a pivot table is shown and kept, but not refreshed. It makes no new calculated fields, groups by hand or totals of
-  another kind: those made in Excel are refreshed.
-- It does not edit the macros of Excel, and runs only the common part of them: no charts, pivot tables, other workbooks,
-  saving or printing. Nor does it open a window with a control of another program (ActiveX) on it. Windows open empty with
-  every run; Excel may keep what is in them from one run to the next. What would start by itself in Excel (when the file
-  is opened, when a cell is changed) does not start here, so the result may differ. What it says about macros is concluded
+  from the file; such a pivot table is shown and kept, but not refreshed. It makes no new calculated items
+  (a third item out of two of a column): it refreshes those made in Excel, and arranges their tables anew. A pivot table
+  cannot be shown as a scatter, bubble or stock chart, a waterfall, a histogram, a treemap, a sunburst, a funnel or boxes (nor can
+  it be in Excel), nor as a surface.
+- Cases cannot be taken over from another workbook, and a case has 32 cells at most (as in Excel). A forecast does not always see the same length of what comes again as Excel; when you type it, the numbers are the same.
+- It does not edit the macros of Excel, and runs only the common part of them: no saving, no printing, no opening of files,
+  no charts with depth, no slicers. Nor does it open a window with a control of another program (ActiveX) on it. Windows open empty with
+  every run; Excel may keep what is in them from one run to the next. Of what would start by itself in Excel, only what
+  belongs to opening the file and to changing cells can be switched on here; the rest (saving, closing, printing, choosing a cell,
+  calculating) never starts, so the result may differ. What it says about macros is concluded
   from their text: it can be wrong, and does not replace a virus scanner. Excel, in turn, does not know the recordings and
   macros of this program: there a button is only a shape with a text.
 - A macro in this program's own language makes no charts, pivot tables or pictures, and asks nothing while it runs; its messages
@@ -210,12 +249,16 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
 - Among the versions of Excel only Microsoft 365 shows a check box in a cell, older ones the word TRUE or FALSE; it has not been tried with Microsoft 365
   yet. Backgrounds with patterns or two colours are shown in one colour and not made, and the colours of a workbook (its theme) cannot be exchanged.
 - It cannot add to conversations of Excel. Slicers stay behind when a sheet is copied.
-- In the place of ten rare shapes (arrows in a circle or a swoosh, two gears, a funnel, some corners) stands a box with a caption. A filling with a pattern is
-  shown in one colour; glow, reflection and depth are not shown. A line does not follow the shape it was fastened to in Excel; groups are neither made nor
-  taken apart, and words inside a group cannot be changed.
-- Spelling neither marks nor corrects words while you type, and does not look at notes. There is a dictionary only for languages Windows has one for.
+- Shapes filled with a pattern are shown in one colour; glow, reflection and depth are not shown. Words inside a group cannot be changed: take it apart
+  first. Charts, slicers, buttons and shapes that hide a link cannot be in a group.
+- The diagrams of Excel itself (SmartArt) are shown and kept, but not changed; a new diagram can be made of their words. A diagram made here is a group
+  of shapes in Excel, not SmartArt: its list can be changed only here.
+- Spelling knows one language at a time, and no grammar. There is a dictionary only for languages Windows has one for; it has not been tried with a real
+  Hungarian one yet. Words on shapes get no line on the sheet, only in the panel where you write them.
 - Flash fill looks for one rule for the whole column; where several rules would be needed, it fills only the rows that are alike.
-- On paper a frame with a caption stands in the place of the rarer charts. A picture in a header is printed, but no new one is put
+- Sheets of paper and a split window go together, but a frozen header goes with neither (nor with sheets of paper in Excel). On sheets longer than 60,000 rows the pages are only shown in the
+  preview for printing. The margins cannot be dragged on the sheets of paper, they are set among the settings for printing. Full screen is not kept in the file.
+- On paper a frame with a caption stands in the place of charts that are not known. A picture in a header is printed, but no new one is put
   there. A PDF has no password, and none of the marks for screen readers (headings, tables).
 - There can be no subtotals between the rows of a table; use the totals or the row of totals there, or make it a plain list. While
   a filter hides rows of a list, no subtotals can be made and no repeated rows removed.
@@ -244,11 +287,17 @@ xlsm) and does not need Microsoft Office. In Hungarian and English.
   of LibreOffice has not been tried yet.
 - From a web page (htm, mht, or the "xls" of a bank) only the table comes along, no pictures and links, and of formulas the results. When Excel has saved
   several sheets as a web page (into a folder of their own), it does not open that: it goes to no other file. It does not know SYLK and DIF files.
+- A new formula that reads another workbook can be typed, but its result only appears once Excel has opened and saved the workbook; from then on it can be read here as well. Other files with a password are not
+  read. A few functions (`OFFSET`, `INDIRECT`, `CELL`, `FORMULATEXT`) are only worked out by Excel for cells of another file, while that is open in it: the last result stays there, and the program says so.
+- Among the cells to check it does not mark formulas that point to empty cells or are not locked. What was silenced is understood by Excel, too, but may come back there when it works out everything on opening.
 - These functions are not recalculated; the result stored by Excel is shown:
-  - complex numbers: `COMPLEX` and all that begin with `IM`; Bessel: `BESSELI`, `BESSELJ`, `BESSELK`, `BESSELY`;
-  - forecasts: `FORECAST.ETS` with `.CONFINT`, `.SEASONALITY` and `.STAT`; summing up by formula: `GROUPBY`, `PIVOTBY`, `PERCENTOF`, `TRIMRANGE`;
-  - cubes and data from outside: all that begin with `CUBE`, `RTD`, `WEBSERVICE`, `FILTERXML`, `FIELDVALUE`, `STOCKHISTORY`, `IMAGE`, `TRANSLATE`, `DETECTLANGUAGE`, `COPILOT`;
-  - languages of the East and other rarities: `ASC`, `DBCS`, `PHONETIC`, `BAHTTEXT`, all that begin with `THAI` and `ROUNDBAHT`, `DATESTRING`, `NUMBERSTRING`, `USDOLLAR`, `INFO`.
+  - cubes and data from outside (in Excel, too, they only work over the internet or through another program; no formula of Mátrix ever goes to the network): all that begin with `CUBE`, `RTD`, `WEBSERVICE`,
+    `FIELDVALUE`, `STOCKHISTORY`, `IMAGE`, `TRANSLATE`, `DETECTLANGUAGE`, `COPILOT`;
+  - rarities that are described nowhere, or give an error in a European Excel as well: all that begin with `THAI` and `ROUNDBAHT`, `ISTHAIDIGIT`, `DATESTRING`, `NUMBERSTRING`, `INFO`.
+- `GROUPBY`, `PIVOTBY`, `PERCENTOF` and `TRIMRANGE` are only known to the Excel of Microsoft 365. Mátrix works them out as Microsoft describes them, but no Excel that knows them could be asked yet: small things about the
+  layout (what the row of totals is called, the headings) may differ. Where a file made in such an Excel holds something else than Mátrix would give, the result of Excel stays. An older Excel (2024 as well) shows the
+  stored result in their place, and an error once it works them out itself.
+- `ASC`, `DBCS` and `PHONETIC` give what Microsoft describes, which is what a Japanese Excel gives; a European one leaves the text as it is, or gives an error.
 - In Hungarian a full stop counts as a decimal sign, too, where a text becomes a number: `"1.5"+0` is 1.5 here and 5 January in a Hungarian Excel. With a
   few impossibly large numbers (`SIN(1E+10)`, `MOD(1E+17,7)`) Excel gives an error and Mátrix a result.
 - Looking for a rate or a yield (`RATE`, `IRR`, `XIRR`, `YIELD`), Mátrix also finds one in cases where Excel gives up with an error. `COUPDAYS` counted in actual

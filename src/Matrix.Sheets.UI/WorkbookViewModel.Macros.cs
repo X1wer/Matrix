@@ -83,7 +83,7 @@ public sealed partial class WorkbookViewModel
 
     private void StartRecording()
     {
-        if (IsRecording || !FinishTyping())
+        if (IsRecording || !FinishTyping() || !IsSettled(StartRecording))
         {
             return;
         }
@@ -103,6 +103,10 @@ public sealed partial class WorkbookViewModel
             }
         }, DispatcherPriority.Background));
         TellRecording();
+        if (AreStartsOn && SelfStarts?.HearsChanges == true)
+        {
+            Shell.ShowToast(Loc.Get("VbaSelf_Recording"));
+        }
     }
 
     private void TellRecording()
@@ -247,13 +251,23 @@ public sealed partial class WorkbookViewModel
     {
         public (double X, double Y) SizeOf(Sheet sheet, Drawing drawing) => new DrawingRoom(new Metrics(sheet, 1, 1, texts())).RectOf(drawing) is var r ? (r.Width * 9525, r.Height * 9525) : default;
 
+        public IReadOnlyList<Shapes.ShapeBox> BoxesOf(Sheet sheet, IReadOnlyList<Drawing> drawings) => new Metrics(sheet, 1, 1, texts()) is var m ? PlainLayout.BoxesOf(drawings, m.ColWidth, m.RowHeight) : [];
+
+        public IReadOnlyList<DrawingPlace> PlacesOf(Sheet sheet, IReadOnlyList<Shapes.ShapeBox> boxes) => new Metrics(sheet, 1, 1, texts()) is var m ? PlainLayout.PlacesOf(boxes, m.ColWidth, m.RowHeight) : [];
+
+        public IReadOnlyList<double> HeightsOf(Sheet sheet, IReadOnlyList<int> rows) => new Metrics(sheet, 1, 1, texts()) is var m ? [.. rows.Select(r => m.RowHeight(r) * 9525)] : [];
+
         public double? BestWidth(Sheet sheet, int col) => new Metrics(sheet, 1, 1, texts()).BestWidth(col, 0, sheet.UsedArea.Row2);
+
+        public (double X, double Y) CornerOf(Sheet sheet, int row, int col) => new DrawingRoom(new Metrics(sheet, 1, 1, texts())).At(row, col) is var p ? (p.X * 9525, p.Y * 9525) : default;
+
+        // What is turned may look out of the sheet at its beginning: it stays there.
+        public DrawingPlace PlaceOf(Sheet sheet, (double X, double Y) corner, (double X, double Y) size) => PlacesOf(sheet, [new Shapes.ShapeBox(corner.X, corner.Y, size.X, size.Y)])[0];
 
         public DrawingPlace Place(Sheet sheet, DrawingPlace place)
         {
-            const double Emu = 9525;
-            var room = new DrawingRoom(new Metrics(sheet, 1, 1, texts()));
-            return room.PlaceOf(new Rect(room.At(place.From.Row, place.From.Col) + new Vector(place.FromOffset.X / Emu, place.FromOffset.Y / Emu), new Size(place.Size.X / Emu, place.Size.Y / Emu)));
+            var (x, y) = CornerOf(sheet, place.From.Row, place.From.Col);
+            return PlaceOf(sheet, (x + place.FromOffset.X, y + place.FromOffset.Y), place.Size);
         }
     }
 
@@ -270,6 +284,10 @@ public sealed partial class WorkbookViewModel
         if (IsRecording)
         {
             Shell.ShowToast(Loc.Get("Play_WhileRecording"));
+            return;
+        }
+        if (IsOnlyForOne())
+        {
             return;
         }
         if (Book.Recordings.FirstOrDefault(r => r.Id == id) is not { } stored)
@@ -358,6 +376,7 @@ public sealed partial class WorkbookViewModel
         if (changed)
         {
             GrowColumns([.. player.Touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+            MakeWay(Editor.TakeStood());
         }
         var done = Loc.F(changed ? "Play_Done" : "Play_Nothing", recording.Name, recording.Steps.Count(s => s is not SkippedStep));
         Shell.ShowToast(changed && player.Overwritten > 0 ? done + " " + Loc.F("Play_Overwritten", player.Overwritten) + " " + Loc.Get("Play_Undo") : changed ? done + " " + Loc.Get("Play_Undo") : done);

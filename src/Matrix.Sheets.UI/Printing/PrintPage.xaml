@@ -34,6 +34,7 @@
           <StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xEA90;" /><TextBlock Text="{l:T Pdf_Go}" FontSize="20" Margin="14,0,0,0" VerticalAlignment="Center" /></StackPanel>
         </Button>
         <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding HasMissing, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Print_Missing}" TextWrapping="Wrap" FontSize="17" /></Border>
+        <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding HasSlowRules, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Print_SlowRules}" FontSize="17" TextWrapping="Wrap" /></Border>
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Print_What}" FontWeight="Bold" />
         <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="What" IsChecked="{Binding What, Converter={StaticResource EqualsConv}, ConverterParameter=Sheet}" Content="{Binding WholeText}" />

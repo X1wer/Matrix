@@ -130,10 +130,34 @@ public sealed partial class ShellViewModel : ObservableObject
     private DialogViewModel? _dialog;
     private string? _toast;
 
+    /// <summary>The window covers the whole screen, without the bars of Windows and the buttons above the document. A button that is always there leads back, and Esc does.</summary>
+    public bool IsFullScreen
+    {
+        get;
+        set
+        {
+            if (!Set(ref field, value))
+            {
+                return;
+            }
+            if (value)
+            {
+                ShowToast(Loc.Get("Full_Hint"));
+            }
+            else if (Toast == Loc.Get("Full_Hint"))
+            {
+                Toast = null;
+            }
+        }
+    }
+
+    public ICommand FullScreenCommand { get; }
+
     public ShellViewModel(ShellHost host)
     {
         Host = host;
         RelayCommand.MadeFor(this);
+        FullScreenCommand = new RelayCommand(() => IsFullScreen = !IsFullScreen, () => IsFullScreen || IsDocumentShown);
         BackCommand = new RelayCommand(Back, () => CanGoBack && !HasDialog && !IsBusy && !IsCovered);
         MenuCommand = new RelayCommand(() => Show(new MenuViewModel(this)), () => Document is not null && IsDocumentShown && !IsCovered && !IsBusy);
         SettingsCommand = new RelayCommand(() => Show(new SettingsViewModel(this)));
@@ -145,7 +169,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OpenPathCommand = new AsyncCommand(p => OpenAsync((string)p!));
         SaveCommand = new AsyncCommand(_ => SaveAsync(), _ => Document is not null && !IsCovered && !IsBusy);
         SaveAsCommand = new AsyncCommand(_ => SaveAsAsync(), _ => Document is not null && !IsCovered && !IsBusy);
-        PrintCommand = new RelayCommand(what => Print(what is "pdf"), _ => Document is not null && !IsCovered && !IsBusy);
+        PrintCommand = new AsyncCommand(what => PrintAsync(what is "pdf"), _ => Document is not null && !IsCovered && !IsBusy);
         PasswordCommand = new RelayCommand(() => Show(new PasswordViewModel(this)), () => Document is not null);
         UndoCommand = new RelayCommand(() => Step(false), () => !IsBusy && Document is { History.CanUndo: true } && IsDocumentShown && !IsCovered);
         RedoCommand = new RelayCommand(() => Step(true), () => !IsBusy && Document is { History.CanRedo: true } && IsDocumentShown && !IsCovered);
@@ -347,6 +371,16 @@ public sealed partial class ShellViewModel : ObservableObject
         _toastTimer.Start();
     }
 
+    /// <summary>What is said there is no longer true.</summary>
+    public void TakeBackToast(string text)
+    {
+        if (Toast == text)
+        {
+            _toastTimer.Stop();
+            Toast = null;
+        }
+    }
+
     // ---- Undo ----
 
     /// <summary>
@@ -392,9 +426,81 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public string RedoHint => Document?.History is { CanRedo: true, RedoName: { } n } ? Loc.F("Redo_Hint", Loc.Get(n)) : Loc.Get("Common_Redo");
 
-    private void Print(bool pdf)
+    /// <summary>Finishes typing, and whatever it has set off; false when that cannot be done, or the document is another one by then.</summary>
+    private async Task<bool> SettledAsync(IDocument d)
     {
-        if (!IsBusy && Document is { } d && Finished(d))
+        if (!Finished(d))
+        {
+            return false;
+        }
+        await d.SettleAsync();
+        return Document == d && !IsBusy && Finished(d);
+    }
+
+    // ---- What has to wait ----
+
+    private int _commands;
+    private (Task Until, Func<bool>? Is, Action? Not)? _putOff;
+
+    /// <summary>
+    /// Something has to come to its end before a command can do what it is about to do: it is broken off now, and begun anew by itself afterwards. False when no command of this window is
+    /// being carried out; then somebody else has to see to it.
+    /// </summary>
+    /// <param name="until">What comes first.</param>
+    /// <param name="isStillMeant">Whether the command would do the same as before; null when it always does.</param>
+    /// <param name="otherwise">Done in its place when it would not.</param>
+    public bool PutOff(Task until, Func<bool>? isStillMeant = null, Action? otherwise = null)
+    {
+        if (_commands == 0)
+        {
+            return false;
+        }
+        _putOff = (until, isStillMeant, otherwise);
+        return true;
+    }
+
+    internal void Carry(Action command)
+    {
+        _commands++;
+        try
+        {
+            command();
+        }
+        finally
+        {
+            _commands--;
+        }
+        if (_commands == 0 && _putOff is { } put)
+        {
+            _putOff = null;
+            ShellHost.Watch(AgainAsync(put.Until, command, put.Is, put.Not));
+        }
+    }
+
+    private async Task AgainAsync(Task until, Action command, Func<bool>? isStillMeant, Action? otherwise)
+    {
+        var d = Document;
+        // Whoever has begun it is told when it fails.
+        await Task.WhenAny(until);
+        for (var i = 0; i < 400 && Document == d && (IsBusy || IsAway); i++)
+        {
+            // Something else has come in between, a file that is being checked, say: it is over in a moment.
+            await Task.Delay(25);
+        }
+        if (Document == d && !IsBusy && !HasDialog && !IsCovered)
+        {
+            if (isStillMeant?.Invoke() == false)
+            {
+                otherwise?.Invoke();
+                return;
+            }
+            Carry(command);
+        }
+    }
+
+    private async Task PrintAsync(bool pdf)
+    {
+        if (!IsBusy && Document is { } d && await SettledAsync(d))
         {
             if (!IsDocumentShown)
             {
@@ -453,6 +559,9 @@ public sealed partial class ShellViewModel : ObservableObject
             Keep(aside: !force);
         }
     }
+
+    /// <summary>Nothing would be lost if the program ended now: all is saved, or there is a copy of how it is.</summary>
+    public bool IsKept => Document is not { History: { IsDirty: true } history } || history.Position == _recoveredPosition;
 
     /// <summary>A copy at once, while the window says so: a long list takes seconds. It is there when this is done.</summary>
     private async Task KeepNowAsync()

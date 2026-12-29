@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Matrix.Common.Files;
 
-/// <summary>Unsaved work found after a crash or power cut.</summary>
-public sealed record RecoveredWork(string Id, string File, string? OriginalPath, string Title, DateTime SavedAt);
+/// <summary>Unsaved work found after a crash or power cut, and the process it was left by.</summary>
+public sealed record RecoveredWork(string Id, string File, string? OriginalPath, string Title, DateTime SavedAt, int Process = 0);
 
 /// <summary>
 /// Copies of unsaved work. Each open document has one copy, renewed while it has unsaved changes and removed when it is
@@ -65,7 +65,7 @@ public sealed class RecoveryStore(string folder)
                 var file = Path.Combine(folder, id + info.Extension);
                 if (File.Exists(file))
                 {
-                    found.Add(new RecoveredWork(id, file, info.OriginalPath, info.Title, info.SavedAt));
+                    found.Add(new RecoveredWork(id, file, info.OriginalPath, info.Title, info.SavedAt, info.Process));
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

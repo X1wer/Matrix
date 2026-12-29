@@ -13,10 +13,11 @@
     </ResourceDictionary>
   </UserControl.Resources>
   <Grid Margin="16,14,16,10">
-    <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <!-- The chart comes first: it gets the keyboard, and the button is one Tab further. -->
     <c:ChartView x:Name="View" />
-    <DockPanel x:Name="Hint" Grid.Row="1" Margin="4,10,4,0">
+    <c:LeverRow x:Name="Levers" Grid.Row="1" Margin="4,4,4,0" />
+    <DockPanel x:Name="Hint" Grid.Row="2" Margin="4,10,4,0">
       <Button x:Name="Save" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Margin="16,0,0,0" VerticalAlignment="Center"><TextBlock Text="{l:T Chart_Save}" /></Button>
       <TextBlock Style="{StaticResource Subtle}" Text="{l:T Chart_Hint}" FontSize="17" VerticalAlignment="Center" />
     </DockPanel>

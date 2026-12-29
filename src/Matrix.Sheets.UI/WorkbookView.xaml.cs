@@ -63,6 +63,9 @@ public partial class WorkbookView : UserControl
     private const double Narrow = 820;
     private const double Low = 520;
 
+    /// <summary>The largest letters in a small window: tabs, content, sheets and scroll bar together would leave no row to be seen.</summary>
+    private const double Tiny = 240;
+
     private readonly WorkbookViewModel _vm;
     private readonly Ribbon _ribbon;
     private readonly KeyWalk _barWalk;
@@ -99,6 +102,10 @@ public partial class WorkbookView : UserControl
                 FocusSheet();
                 e.Handled = true;
             }
+            else if (e.SystemKey == Key.Down && Keyboard.Modifiers == ModifierKeys.Alt)
+            {
+                e.Handled = SheetLevers.Press();
+            }
         };
         vm.PlaceChanged += SheetGrid.Announce;
         // Something else is in the cell without going anywhere: after Delete, or something undone.
@@ -124,19 +131,37 @@ public partial class WorkbookView : UserControl
         };
         (ZoomOut.CommandParameter, ZoomNormal.CommandParameter, ZoomIn.CommandParameter) = (-1, 0, 1);
 
-        Down.Scroll += (_, e) => SheetGrid.ScrollTo((int)Math.Round(e.NewValue), vm.Place.Left);
-        Across.Scroll += (_, e) => SheetGrid.ScrollTo(vm.Place.Top, (int)Math.Round(e.NewValue));
+        foreach (var (bar, rows, part) in new[] { (Down, true, 1), (DownFirst, true, 0), (Across, false, 1), (AcrossFirst, false, 0) })
+        {
+            bar.Scroll += (_, e) => SheetGrid.ScrollPart(rows, part, (int)Math.Round(e.NewValue));
+        }
+        ViewBack.CommandParameter = ViewKind.Normal;
+        vm.Shell.PropertyChanged += OnShellChanged;
+        Unloaded += (_, _) => vm.Shell.PropertyChanged -= OnShellChanged;
+        Loaded += (_, _) =>
+        {
+            vm.Shell.PropertyChanged -= OnShellChanged;
+            vm.Shell.PropertyChanged += OnShellChanged;
+        };
 
         PlaceBox.PreviewKeyDown += OnPlaceKey;
         PlaceBox.GotKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(PlaceBox.SelectAll, DispatcherPriority.Input);
         PlaceBox.LostKeyboardFocus += (_, _) => PlaceBox.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+        BarRow.AddHandler(LostFocusEvent, new RoutedEventHandler((_, _) =>
+        {
+            if (_wantsBar && !HasKeyboard(BarRow))
+            {
+                _wantsBar = false;
+                Arrange();
+            }
+        }));
 
         TabList.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
         {
             if (e.OriginalSource is ToggleButton { DataContext: SheetTab tab })
             {
                 _bottomWalk.Refresh();
-                ShowSheet(tab.Sheet);
+                PressTab(tab.Sheet, Keyboard.Modifiers);
             }
         }));
         TabList.PreviewMouseRightButtonUp += (_, e) =>
@@ -224,10 +249,32 @@ public partial class WorkbookView : UserControl
 
     private static SheetTab? TabAt(object source) => (source as FrameworkElement)?.DataContext as SheetTab;
 
+    /// <summary>With Ctrl a sheet joins the one in front (or goes again), with Shift all up to it do; without them it is shown.</summary>
+    internal void PressTab(Sheet sheet, ModifierKeys keys)
+    {
+        if (keys is not (ModifierKeys.Control or ModifierKeys.Shift))
+        {
+            ShowSheet(sheet);
+            return;
+        }
+        if (keys == ModifierKeys.Control)
+        {
+            _vm.ToggleTogether(sheet);
+        }
+        else
+        {
+            _vm.JoinUpTo(sheet);
+        }
+        if (SheetGrid.Editor.Session is null)
+        {
+            FocusSheet();
+        }
+    }
+
     private bool ShowSheet(Sheet sheet)
     {
         // Clicking another sheet while a formula is typed picks cells from it.
-        if (SheetGrid.Editor.Session is not null && SheetGrid.Editor.CanPoint && sheet.IsWorksheet || _vm.FinishTyping())
+        if (SheetGrid.Editor.Session is not null && SheetGrid.Editor.CanPoint && sheet.IsWorksheet || _vm.FinishTyping() && _vm.IsSettled(() => ShowSheet(sheet)))
         {
             _vm.Show(sheet);
             if (SheetGrid.Editor.Session is null)
@@ -261,6 +308,7 @@ public partial class WorkbookView : UserControl
         // Two lines of what is to be known about the file, so that something is seen of the file as well.
         NoticeScroll.MaxHeight = low ? 44 : 86;
         NoticeBar.Padding = low ? new Thickness(14, 1, 14, 1) : new Thickness(14, 6, 14, 6);
+        (WordsScroll.MaxHeight, WordsBar.Padding) = (NoticeScroll.MaxHeight, NoticeBar.Padding);
         RecordBar.Visibility = _vm.IsRecording && !low ? Visibility.Visible : Visibility.Collapsed;
         StopSmall.Visibility = _vm.IsRecording && low ? Visibility.Visible : Visibility.Collapsed;
         // While one looks for a button there, the content of the cell makes room for a second row of them.
@@ -272,13 +320,58 @@ public partial class WorkbookView : UserControl
         // While the result of a trial is looked at, a low window leaves room for the sheet.
         var trial = low && _vm.IsTrial;
         TrialText.Visibility = low ? Visibility.Collapsed : Visibility.Visible;
-        RibbonHost.Visibility = all || picking || trial ? Visibility.Collapsed : Visibility.Visible;
+        // The very lowest windows show only what is needed just now: the content of the cell while it is written, or when it is asked for (F5, F6); the names of the tabs while nothing is written; and
+        // the names of the sheets when nothing has to be known about the file, which can be closed.
+        var typing = SheetGrid.Editor.Session is not null;
+        var tiny = ActualHeight < Tiny;
+        var asked = typing || _wantsBar || _vm.IsRecording || _vm.Problem is not null;
+        var bars = _vm.Notice is not null || _vm.WordsNotice is not null || _vm.OldPivotText is not null || _vm.IsTogether || _vm.ShowsFormulas || _vm.ViewText is not null;
+        BarRow.Padding = tiny ? new Thickness(6, 1, 6, 1) : new Thickness(8, 5, 8, 5);
+        BottomRow.Padding = tiny ? new Thickness(6, 0, 6, 0) : new Thickness(6, 3, 6, 3);
+        RibbonHost.Visibility = all || picking || trial || tiny && asked && _ribbon.Shown < 0 || _vm.Shell.IsFullScreen ? Visibility.Collapsed : Visibility.Visible;
         // In the lowest windows there is no room for a cell under what is to be known about the file and the bar with its content together.
-        var told = ActualHeight < 300 && _vm.Notice is not null && SheetGrid.Editor.Session is null;
+        var told = ActualHeight < 300 && (_vm.Notice is not null || _vm.WordsNotice is not null || _vm.IsTogether || _vm.ShowsFormulas || _vm.ViewText is not null) && SheetGrid.Editor.Session is null;
+        // Which sheets are changed matters more there than where the file is from; the names of the sheets take one line, and what stands on them is left to the question.
+        NoticeScroll.MaxHeight = low && _vm.IsTogether ? 22 : NoticeScroll.MaxHeight;
+        TogetherNames.TextWrapping = low ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        TogetherNames.TextTrimming = low ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+        TogetherCells.TextWrapping = TogetherNames.TextWrapping;
+        TogetherCells.TextTrimming = TogetherNames.TextTrimming;
+        TogetherBar.Padding = low ? new Thickness(8, 0, 8, 0) : new Thickness(14, 6, 14, 6);
+        FormulasBar.Padding = TogetherBar.Padding;
+        FormulasMore.Visibility = low || narrow ? Visibility.Collapsed : Visibility.Visible;
+        FormulasText.TextWrapping = TogetherNames.TextWrapping;
+        FormulasText.TextTrimming = TogetherNames.TextTrimming;
+        ViewBar.Padding = TogetherBar.Padding;
+        ViewMore.Visibility = low || narrow || _vm.ViewMore is null ? Visibility.Collapsed : Visibility.Visible;
+        (ViewWords.TextWrapping, ViewWords.TextTrimming) = (FormulasText.TextWrapping, FormulasText.TextTrimming);
+        WhichButton.Visibility = TogetherMark.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         // A sheet that is a chart has no cell to be named or written.
-        BarRow.Visibility = all || picking || looking || trial || told || _vm.SheetChart is not null ? Visibility.Collapsed : Visibility.Visible;
-        BottomRow.Visibility = all && !picking ? Visibility.Collapsed : Visibility.Visible;
+        BarRow.Visibility = all || picking || looking || trial || told && !_wantsBar || tiny && !asked || _vm.SheetChart is not null ? Visibility.Collapsed : Visibility.Visible;
+        BottomRow.Visibility = all && !picking || tiny && (bars || _vm.Problem is not null) && _vm.IsWorksheet ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    /// <summary>In a window so low that the bar with the content of the cell is folded away, the user has asked for it.</summary>
+    private bool _wantsBar;
+
+    /// <summary>The keyboard comes to where one can say where to go, also when that is not to be seen just now.</summary>
+    private void BeginBar()
+    {
+        if (!BarRow.IsVisible)
+        {
+            _wantsBar = true;
+            Arrange();
+            UpdateLayout();
+        }
+        if (!_barWalk.Begin(PlaceBox) && _wantsBar && !HasKeyboard(BarRow))
+        {
+            _wantsBar = false;
+            Arrange();
+        }
+    }
+
+    /// <summary>There is such a bar, though it may be folded away.</summary>
+    private bool HasBar => BarRow.IsVisible && PlaceBox.IsVisible || SheetGrid.IsVisible && ActualHeight < 300 && !TrialBar.IsVisible && _ribbon.Shown < 0;
 
     /// <summary>With very large letters the sums take the place of the zoom, which is on a tab too: the names of the sheets stay in sight.</summary>
     private void ArrangeBottom()
@@ -314,7 +407,11 @@ public partial class WorkbookView : UserControl
         }
     }
 
-    private void ShowSheetChart() => SheetChart.Show(_vm.SheetChart, Charts.ChartView.Usual, _vm.Zoom);
+    private void ShowSheetChart()
+    {
+        SheetChart.Show(_vm.SheetChart, Charts.ChartView.Usual, _vm.Zoom);
+        SheetLevers.Show(_vm.IsWorksheet ? [] : _vm.LeversOf(_vm.CurrentChart));
+    }
 
     /// <summary>After something in a panel that one goes on with in the sheet; not when the panel covers the sheet.</summary>
     internal void BackToSheet()
@@ -347,7 +444,7 @@ public partial class WorkbookView : UserControl
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WorkbookViewModel.Panel) or nameof(WorkbookViewModel.IsRecording) or nameof(WorkbookViewModel.IsTrial) or nameof(WorkbookViewModel.Notice))
+        if (e.PropertyName is nameof(WorkbookViewModel.Panel) or nameof(WorkbookViewModel.IsRecording) or nameof(WorkbookViewModel.IsTrial) or nameof(WorkbookViewModel.Notice) or nameof(WorkbookViewModel.WordsNotice) or nameof(WorkbookViewModel.IsTogether) or nameof(WorkbookViewModel.ShowsFormulas) or nameof(WorkbookViewModel.ViewText) or nameof(WorkbookViewModel.OldPivotText) or nameof(WorkbookViewModel.Problem))
         {
             Arrange();
         }
@@ -436,16 +533,27 @@ public partial class WorkbookView : UserControl
     {
         (bool IsThere, bool IsIn, Action Go)[] parts =
         [
-            (!Side.IsVisible || !IsCovered, false, FocusSheet),
+            (!Side.IsVisible || !IsCovered, false, () =>
+            {
+                FocusSheet();
+                SheetGrid.EnterFirstPart(back);
+            }),
+            (SheetGrid.CutBarFor(true) is { IsVisible: true }, SheetGrid.CutBarFor(true)?.Walk.HasKeyboard == true, () => SheetGrid.CutBarFor(true)!.Walk.Begin()),
+            (SheetGrid.CutBarFor(false) is { IsVisible: true }, SheetGrid.CutBarFor(false)?.Walk.HasKeyboard == true, () => SheetGrid.CutBarFor(false)!.Walk.Begin()),
             (Side.IsVisible, HasKeyboard(Side), FocusPanel),
             (TrialBar.IsVisible, HasKeyboard(TrialBar), () => EndTrial.Focus()),
             (RibbonHost.IsVisible, HasKeyboard(_ribbon), _ribbon.FocusTools),
             (!TrialBar.IsVisible && First(Bars, false) is not null, !TrialBar.IsVisible && HasKeyboard(Bars), () => (StopRecording.IsVisible ? StopRecording : First(Bars, false))?.Focus()),
-            (BarRow.IsVisible && PlaceBox.IsVisible, _barWalk.HasKeyboard, () => _barWalk.Begin(PlaceBox)),
+            (HasBar, _barWalk.HasKeyboard, BeginBar),
             (BottomRow.IsVisible, _bottomWalk.HasKeyboard, () => _bottomWalk.Begin(TabNow())),
             (Header is not null, Header?.HasKeyboard == true, () => Header?.Begin()),
         ];
         var now = Math.Max(0, Array.FindIndex(parts, p => p.IsIn));
+        if (now == 0 && SheetGrid.IsKeyboardFocusWithin && SheetGrid.NextPart(back))
+        {
+            // Of a window that is cut the other part comes first.
+            return;
+        }
         for (var i = 1; i < parts.Length; i++)
         {
             var part = parts[(now + (back ? parts.Length - i : i)) % parts.Length];
@@ -552,7 +660,7 @@ public partial class WorkbookView : UserControl
             return;
         }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (SheetGrid.Editor.Session is null && (key == Key.F10 && Keyboard.Modifiers == ModifierKeys.None && RibbonHost.IsVisible || key == Key.G && Keyboard.Modifiers == ModifierKeys.Control || key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None && BarRow.IsVisible))
+        if (SheetGrid.Editor.Session is null && (key == Key.F10 && Keyboard.Modifiers == ModifierKeys.None && RibbonHost.IsVisible || key == Key.G && Keyboard.Modifiers == ModifierKeys.Control || key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None && HasBar))
         {
             // As in Excel: F10 leads to the buttons, F5 and Ctrl+G to where one can say where to go.
             if (key == Key.F10)
@@ -561,7 +669,7 @@ public partial class WorkbookView : UserControl
             }
             else
             {
-                _barWalk.Begin(PlaceBox);
+                BeginBar();
             }
             e.Handled = true;
             return;
@@ -624,11 +732,39 @@ public partial class WorkbookView : UserControl
             return;
         }
         _scrolling = true;
-        var (rows, cols) = SheetGrid.Page;
         var used = _vm.Sheet.UsedArea;
-        Follow(Down, _vm.Place.Top, _vm.Sheet.FrozenRows, Math.Max(used.Row2, _vm.Place.Active.Row), rows, A1.MaxRows);
-        Follow(Across, _vm.Place.Left, _vm.Sheet.FrozenCols, Math.Max(used.Col2, _vm.Place.Active.Col), cols, A1.MaxCols);
+        foreach (var (bar, first, rows) in new[] { (Down, DownFirst, true), (Across, AcrossFirst, false) })
+        {
+            var (last, most) = rows ? (Math.Max(used.Row2, _vm.Place.Active.Row), A1.MaxRows) : (Math.Max(used.Col2, _vm.Place.Active.Col), A1.MaxCols);
+            var isCut = SheetGrid.IsCut(rows);
+            first.Visibility = isCut ? Visibility.Visible : Visibility.Collapsed;
+            if (isCut)
+            {
+                // Each stands beside what it scrolls.
+                var ((_, end), (begin, _)) = (SheetGrid.PlaceOf(rows, 0), SheetGrid.PlaceOf(rows, 1));
+                (first.Height, first.Width) = rows ? (end, double.NaN) : (double.NaN, end);
+                Follow(first, _vm.Place.First(rows, 0), 0, last, SheetGrid.PageOf(rows, 0), most);
+                bar.Margin = rows ? new Thickness(0, begin, 0, 0) : new Thickness(begin, 0, 0, 0);
+            }
+            else
+            {
+                bar.Margin = default;
+            }
+            Follow(bar, _vm.Place.First(rows, 1), SheetGrid.LeastOf(rows), last, SheetGrid.PageOf(rows, 1), most);
+        }
         _scrolling = false;
+    }
+
+    private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ShellViewModel.IsFullScreen))
+        {
+            Arrange();
+            if (_vm.Shell.IsDocumentShown && _vm.Panel is null)
+            {
+                FocusSheet();
+            }
+        }
     }
 
     /// <summary>The bar's length is what is used and a little more; it grows when the user goes on beyond that.</summary>

@@ -31,6 +31,9 @@ public sealed partial class ChartLayout
     private readonly List<Frame> _labels = [];
     private Frame _plot;
 
+    /// <summary>The table below has no room here.</summary>
+    private bool _leftOut;
+
     /// <summary>What is left beside the title and the legend; labels stay inside.</summary>
     private Frame _room;
 
@@ -57,7 +60,7 @@ public sealed partial class ChartLayout
                 break;
             }
         }
-        return new ChartPicture(width, height, layout._shapes, layout._hits) { Plot = layout._plot, IsEmpty = !data.Series.Any(s => s.Values.Any(v => v is not null)) };
+        return new ChartPicture(width, height, layout._shapes, layout._hits) { Plot = layout._plot, HasNoRoomForTable = layout._leftOut, IsEmpty = !data.Series.Any(s => s.Values.Any(v => v is not null)) || layout._hits.Count == 0 && data.Series[0].Group is { Kind: ChartKind.Funnel or ChartKind.Pie or ChartKind.Ring } or { IsTree: true } or { IsSurface: true } };
     }
 
     /// <summary>Points as units, enlarged.</summary>
@@ -93,6 +96,18 @@ public sealed partial class ChartLayout
         else if (_chart.Groups[0].Kind == ChartKind.Radar)
         {
             Web(room);
+        }
+        else if (_chart.Groups[0].Kind == ChartKind.Funnel)
+        {
+            Narrowing(room);
+        }
+        else if (_chart.Groups[0].IsTree)
+        {
+            Tree(room);
+        }
+        else if (_chart.Groups[0].IsSurface)
+        {
+            Surface(room);
         }
         else
         {
@@ -147,8 +162,25 @@ public sealed partial class ChartLayout
         }
         if (result.Count > lines)
         {
-            result[lines - 1] += " " + Ellipsis;
+            var next = result[lines];
             result.RemoveRange(lines, result.Count - lines);
+            // A number or a day may stand on two lines, but none of it stays when the rest is missing.
+            while (result.Count > 0 && result[^1].Length > 0 && next.Length > 0 && $"{result[^1]} {next}" is var whole && IsFigure(whole, result[^1].Length - 1) && IsFigure(whole, result[^1].Length))
+            {
+                var from = result[^1].Length;
+                while (from > 0 && IsFigure(whole, from - 1))
+                {
+                    from--;
+                }
+                next = result[^1][from..];
+                result[^1] = result[^1][..from].TrimEnd();
+                if (from > 0 || result.Count == 1)
+                {
+                    break;
+                }
+                result.RemoveAt(result.Count - 1);
+            }
+            result[^1] = result[^1].Length > 0 ? result[^1] + " " + Ellipsis : "";
         }
         for (var i = 0; i < result.Count; i++)
         {
@@ -157,6 +189,7 @@ public sealed partial class ChartLayout
         return result;
     }
 
+    /// <summary>A text that fits, with dots at its end where something is missing. Never within a number: cut off, 123456 would look like 123.</summary>
     private string Shorten(string text, TextLook look, double width)
     {
         if (WidthOf(text, look) <= width + 0.01)
@@ -176,13 +209,36 @@ public sealed partial class ChartLayout
                 hi = mid - 1;
             }
         }
+        if (lo > 0 && lo < text.Length && IsFigure(text, lo - 1) && IsFigure(text, lo))
+        {
+            while (lo > 0 && IsFigure(text, lo - 1))
+            {
+                lo--;
+            }
+        }
         // Never half of a character made of two.
         if (lo > 0 && char.IsHighSurrogate(text[lo - 1]))
         {
             lo--;
         }
-        return lo == 0 ? "" : text[..lo].TrimEnd().TrimEnd('…') + Ellipsis;
+        return text[..lo].TrimEnd().TrimEnd('…') is { Length: > 0 } rest ? rest + Ellipsis : "";
     }
+
+    /// <summary>A figure, or what stands between the figures of a number, a date or a time.</summary>
+    private static bool IsFigure(string text, int i)
+    {
+        static bool Joins(char c) => c is '.' or ',' or ':' or '-' or '/' or ' ' or (char)160 or (char)0x202F;
+        if (char.IsDigit(text[i]))
+        {
+            return true;
+        }
+        // Between the parts of a day there may be a point and a space.
+        int before = i > 0 && Joins(text[i - 1]) ? i - 2 : i - 1, after = i + 1 < text.Length && Joins(text[i + 1]) ? i + 2 : i + 1;
+        return Joins(text[i]) && after - before <= 3 && before >= 0 && after < text.Length && char.IsDigit(text[before]) && char.IsDigit(text[after]);
+    }
+
+    /// <summary>A name that is a number or a date: it has to stand there as a whole, or not at all.</summary>
+    private static bool IsNumber(string text) => text.Any(char.IsDigit) && !text.Any(char.IsLetter);
 
     // ---- Colours ----
 
@@ -235,7 +291,11 @@ public sealed partial class ChartLayout
     /// <param name="Series">The series it is about.</param>
     /// <param name="Point">The point of the series; negative for all of it.</param>
     /// <param name="Trend">The trend line it is about.</param>
-    private sealed record Entry(string Text, SeriesData Series, int Point, ChartTrend? Trend = null);
+    private sealed record Entry(string Text, SeriesData Series, int Point, ChartTrend? Trend = null)
+    {
+        /// <summary>A look that is not simply that of the series: a group of a treemap, a step of a surface, the bars of a stock chart.</summary>
+        public ChartLook? Look { get; init; }
+    }
 
     private List<Entry> Entries(ChartLegend legend)
     {
@@ -249,9 +309,33 @@ public sealed partial class ChartLayout
             // The kinds of the bars that there are, not the series: up, down, and sums.
             all.AddRange(Enumerable.Range(0, falls.Values.Count).Where(i => falls.Values[i] is not null).Select(i => (Kind: Chart.ChangeAt(falls, i), Point: i)).GroupBy(p => p.Kind).OrderBy(g => g.Key).Select(g => new Entry(_data.NameOf(g.Key), falls, g.First().Point)));
         }
+        else if (_data.Series is [{ Tree: { } tree } trunk, ..])
+        {
+            all.AddRange(tree.Top.Parts.Where(b => b.Sum > 0).Select(b => new Entry(b.Name, trunk, b.Number) { Look = LookOf(trunk, b) }));
+        }
+        else if (_data.Series is [var ground, ..] && ground.Group.IsSurface)
+        {
+            all.AddRange(BandsOf(ScaleOf(_chart, _data)).Select((b, i) => new Entry(BandText(b), ground, i) { Look = new ChartLook(BandColor(i), new ChartLine(ChartColor.None)) }));
+        }
         else
         {
-            all.AddRange(_data.Series.Select(s => new Entry(s.Name, s, -1)));
+            foreach (var s in _data.Series)
+            {
+                if (s.Group.Kind != ChartKind.Stock || !s.Series.Look.Line.Color.IsNone)
+                {
+                    all.Add(new Entry(s.Name, s, -1));
+                }
+                else if (s.Group.UpDown is { } bars && s.Series == s.Group.Series[0])
+                {
+                    // The names of four prices without a colour would explain nothing.
+                    all.Add(new Entry(_data.IsHungarian ? "Emelkedett" : "Up", s, -1) { Look = LookOf(bars, true) });
+                    all.Add(new Entry(_data.IsHungarian ? "Csökkent" : "Down", s, -1) { Look = LookOf(bars, false) });
+                }
+                else if (s.Group.UpDown is null && s.Series.Mark is { Shape: not MarkShape.None })
+                {
+                    all.Add(new Entry(s.Name, s, -1));
+                }
+            }
             all.AddRange(_data.Series.Where(s => s.Group.CanHaveTrend).SelectMany(s => s.Series.Trends.Select(t => new Entry(t.NameFor(s.Name, _data.IsHungarian), s, -1, t))));
         }
         return [.. all.Where((_, i) => !legend.Gone.Contains(i))];
@@ -354,7 +438,23 @@ public sealed partial class ChartLayout
             _shapes.Add(new LineShape(ShapeRole.Mark, [new(box.X, middle.Y), new(box.Right, middle.Y)]) { Line = trend.Line.Color, Width = TrendWidth(trend), Dash = trend.Line.Dash });
             return;
         }
-        if (s.Group.Kind is ChartKind.Line or ChartKind.Scatter || s.Group is { Kind: ChartKind.Radar, IsFilled: false })
+        if (e.Look is { } own)
+        {
+            var side = Math.Min(box.H * 0.7, box.W);
+            var isBar = s.Group.Kind == ChartKind.Stock;
+            _shapes.Add(new BoxShape(ShapeRole.Mark, new Frame(box.X + ((box.W - side) / 2), middle.Y - (side / 2), side, side)) { Fill = own.Fill, Line = isBar ? own.Line.Color : ChartColor.None, Width = Units(1) });
+            return;
+        }
+        if (s.Group.Kind == ChartKind.Stock && s.Series.Look.Line.Color.IsNone)
+        {
+            _shapes.Add(new LineShape(ShapeRole.Mark, [new(middle.X, box.Y + (box.H * 0.15)), new(middle.X, box.Bottom - (box.H * 0.15))]) { Width = Units(1.5) });
+            if (s.Series.Mark is { Shape: not MarkShape.None } close)
+            {
+                _shapes.Add(new LineShape(ShapeRole.Mark, [middle, new(middle.X + (box.H * 0.4), middle.Y)]) { Line = close.Look.Line.Color.Or(close.Look.Fill), Width = Units(2) });
+            }
+            return;
+        }
+        if (s.Group.Kind is ChartKind.Line or ChartKind.Scatter or ChartKind.Stock || s.Group is { Kind: ChartKind.Radar, IsFilled: false })
         {
             if (s.Group.HasLines && !s.Series.Look.Line.Color.IsNone)
             {

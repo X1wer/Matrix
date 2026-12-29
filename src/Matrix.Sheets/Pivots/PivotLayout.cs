@@ -26,6 +26,18 @@ internal sealed class PivotWords(bool hungarian)
 {
     private readonly Dictionary<PivotWord, string> _own = [];
 
+    /// <summary>The same words, with Excel's own one for the total of a group, unless the table shows another already.</summary>
+    public PivotWords AsExcel()
+    {
+        var words = new PivotWords(hungarian);
+        foreach (var (word, text) in _own)
+        {
+            words._own[word] = text;
+        }
+        words._own.TryAdd(PivotWord.Total, this[PivotWord.OfSum] is var sum && hungarian ? sum : this[PivotWord.Total]);
+        return words;
+    }
+
     public string this[PivotWord word] => _own.TryGetValue(word, out var own) ? own : (word, hungarian) switch
     {
         (PivotWord.Rows, true) => "Sorcímkék",
@@ -325,8 +337,8 @@ internal sealed class PivotLayout
     public PivotLayout(PivotSetup setup, PivotData data, PivotWords words, Func<int, string> formats, Workbook book)
     {
         (_setup, _data, Words, Formats, _book, _culture, _date1904) = (setup, data, words, formats, book, book.Culture, book.Date1904);
-        // With the names of several values among them Excel leaves these totals out.
-        bool Every(IReadOnlyList<int> fields) => fields.Count > 1 && setup.Fields[fields[^1]].HasOwnSubtotals && !(setup.Several && setup.ValuesDown == ReferenceEquals(fields, setup.Rows));
+        // With the names of several values among them, a group closed, or only the largest shown, Excel leaves these totals out.
+        bool Every(IReadOnlyList<int> fields) => fields.Count > 1 && setup.Fields[fields[^1]].HasOwnSubtotals && !(setup.Several && setup.ValuesDown == ReferenceEquals(fields, setup.Rows)) && !setup.Filters.Any(f => f.IsOfResults && fields.Contains(f.Field)) && !fields.SkipLast(1).Any(f => setup.Fields[f].Entries.Any(e => e.Folded));
         _down = new Axis(setup.Axis(true), setup.Rows, true, Every(setup.Rows));
         _across = new Axis(setup.Axis(false), setup.Columns, false, Every(setup.Columns));
         _labelColumn = new int[_down.Levels.Count];
@@ -336,7 +348,7 @@ internal sealed class PivotLayout
         }
         // Without fields down the name of the only value stands there, as long as there are columns to tell from it.
         LabelColumns = _labelColumn.Length > 0 ? _labelColumn[^1] + 1 : setup.Columns.Count > 0 && !setup.Several ? 1 : 0;
-        HeadingRows = setup.Columns.Count > 0 ? 1 + _across.Levels.Count : setup.ValuesRow || IsClassicSingle ? 2 : 1;
+        HeadingRows = setup.Columns.Count > 0 ? (IsHeadless ? 0 : 1) + _across.Levels.Count : setup.ValuesRow || IsClassicSingle ? 2 : setup is { Headings: false, Several: true, ValuesDown: true } ? 0 : 1;
         _measureOf = [.. setup.Values.Select((v, i) => Measure(v))];
         Work();
         Rows = Lines(_down);
@@ -363,6 +375,9 @@ internal sealed class PivotLayout
 
     /// <summary>In the form of Excel 2003 a single value has a heading of its own, and a word below it.</summary>
     private bool IsClassicSingle => _setup is { Classic: true, Several: false, Columns.Count: 0, Rows.Count: > 0 };
+
+    /// <summary>The first row would be empty: the names of the fields are not shown, and several values have their names elsewhere.</summary>
+    private bool IsHeadless => _setup is { Headings: false, Several: true, Columns.Count: > 0 };
 
     /// <summary>The sum of the sizes of the numbers of each value: what the last digits of a total can be off by.</summary>
     public double[] Sizes { get; private set; } = [];
@@ -753,10 +768,16 @@ internal sealed class PivotLayout
     }
 
     /// <summary>A result the way the table shows it.</summary>
-    private CellValue Shown(PivotNode row, PivotNode column, int value, PivotFunction? function)
+    /// <param name="downFunction">For a line with a total of its own kind.</param>
+    /// <param name="acrossFunction">The same for a column. What a result is held against is another cell of the table: one in the same column, for example, is worked out the way of that column.</param>
+    /// <param name="isTop">The total stands in the line of its group, above the items.</param>
+    /// <param name="isNothing">There cannot be anything in the cell, whatever the data is: not even the word for missing results.</param>
+    private CellValue Shown(PivotNode row, PivotNode column, int value, PivotFunction? downFunction, PivotFunction? acrossFunction, bool isTop, out bool isNothing)
     {
-        var own = Raw(row, column, value, function);
+        isNothing = false;
         var v = _setup.Values[value];
+        // Where something is shown as a part of the group above, totals beside the names of the groups are always the usual ones.
+        var own = Raw(row, column, value, isTop && _setup.Values.Any(x => x.Show == PivotShow.PercentOfParentRow) ? acrossFunction : downFunction ?? acrossFunction);
         switch (v.Show)
         {
             case PivotShow.Plain:
@@ -764,30 +785,54 @@ internal sealed class PivotLayout
             case PivotShow.PercentOfTotal:
                 return Share(own, Raw(_down.Root, _across.Root, value, null));
             case PivotShow.PercentOfColumn:
-                return Share(own, Raw(_down.Root, column, value, null));
+                return Share(own, Raw(_down.Root, column, value, acrossFunction));
             case PivotShow.PercentOfRow:
-                return Share(own, Raw(row, _across.Root, value, null));
+                return Share(own, Raw(row, _across.Root, value, downFunction));
             case PivotShow.PercentOfParentRow:
-                return OfParent(own, Raw(row.Parent ?? row, column, value, null));
+                var above = Raw(row.Parent ?? row, column, value, acrossFunction);
+                // Where only the largest are shown, columns stay that have nothing any more: there each of the first groups is a part of what is not shown.
+                return above.IsEmpty && row.Depth == 1 && column.Parent is not null && _setup.Filters.Any(f => f.IsOfResults && f.Field == _setup.Rows[0]) ? 0.0 : OfParent(own, above);
+            case PivotShow.PercentOfParentColumn when _across.Fields.Count == 0:
+                isNothing = true;
+                return CellValue.Empty;
             case PivotShow.PercentOfParentColumn:
-                return OfParent(own, Raw(row, column.Parent ?? column, value, null));
+                return OfParent(own, Raw(row, column.Parent ?? column, value, downFunction));
             case PivotShow.Index:
-                var (all, across, down) = (Raw(_down.Root, _across.Root, value, null), Raw(row, _across.Root, value, null), Raw(_down.Root, column, value, null));
-                return own.IsEmpty ? 0.0 : own.IsError ? own : all.IsError ? all : across.IsError ? across : down.IsError ? down : across.Number * down.Number == 0 ? ErrorCode.Div0 : own.Number * all.Number / (across.Number * down.Number);
+                var (all, across, down) = (Raw(_down.Root, _across.Root, value, null), Raw(row, _across.Root, value, downFunction), Raw(_down.Root, column, value, acrossFunction));
+                return own.IsError ? own : all.IsError ? all : across.IsError ? across : down.IsError ? down : across.Number * down.Number == 0 || all.Number == 0 ? ErrorCode.Div0 : own.IsEmpty ? 0.0 : own.Number * all.Number / (across.Number * down.Number);
         }
         // The rest goes from item to item of one field; what lies above that field shows nothing.
         var isDown = _setup.Rows.Contains(v.BaseField);
-        if (!isDown && !_setup.Columns.Contains(v.BaseField) || v.HasBaseItem && v.BaseItem < PivotValue.Previous && !IsShown(v.BaseField, v.BaseItem))
+        if (!isDown && !_setup.Columns.Contains(v.BaseField) || v.HasBaseItem && v.BaseItem < PivotValue.Previous && v.BaseItem >= 0 && _out[v.BaseField].ElementAtOrDefault(v.BaseItem))
         {
             return ErrorCode.NA;
         }
         var axis = isDown ? _down : _across;
         var (here, level) = (isDown ? row : column, axis.Fields.ToList().IndexOf(v.BaseField));
-        CellValue Of(PivotNode n) => isDown ? Raw(n, column, value, null) : Raw(row, n, value, null);
+        // From one total to the next of the same kind.
+        var (kind, own1, other) = (downFunction ?? acrossFunction, isDown ? downFunction : acrossFunction, isDown ? acrossFunction : downFunction);
+        CellValue Of(PivotNode n) => isDown ? Raw(n, column, value, kind) : Raw(row, n, value, kind);
         if (here.Depth <= level)
         {
-            // Of what is folded away there is nothing to go through.
-            return here.Depth > 0 && _setup.Fields[axis.Fields[here.Depth - 1]].Entries[here.Place].Folded ? ErrorCode.NA : CellValue.Empty;
+            // Of what is folded away there is nothing to go through. Only with the names of the values below it a closed group is taken for a single item.
+            var isClosed = here.Depth > 0 && _setup.Fields[axis.Fields[here.Depth - 1]].Entries[here.Place].Folded;
+            if (isClosed && axis.ValuesAt > level)
+            {
+                return v.HasBaseItem && v.BaseItem < PivotValue.Previous ? ErrorCode.NA
+                    : v.Show is PivotShow.DifferenceFrom or PivotShow.PercentDifferenceFrom || own.IsError && (v.Show is PivotShow.PercentOf or PivotShow.PercentOfParent) ? CellValue.Empty : own.IsError || own.IsEmpty || v.Show == PivotShow.RunningTotal ? own : 1.0;
+            }
+            isNothing = !isClosed || v.Show is PivotShow.PercentOfParent or PivotShow.RankAscending or PivotShow.RankDescending;
+            // An error is told even there, where it goes by parts and places.
+            if (isNothing && own.IsError && (v.Show is PivotShow.PercentOfRunningTotal or PivotShow.RankAscending or PivotShow.RankDescending))
+            {
+                isNothing = false;
+                return own;
+            }
+            return isNothing ? CellValue.Empty : ErrorCode.NA;
+        }
+        if (v.HasBaseItem && v.BaseItem < PivotValue.Previous && !IsShown(v.BaseField, v.BaseItem))
+        {
+            return ErrorCode.NA;
         }
         var (step, rest) = (here, "");
         for (; step.Depth > level + 1; step = step.Parent!)
@@ -796,14 +841,20 @@ internal sealed class PivotLayout
         }
         if (v.Show == PivotShow.PercentOfParent)
         {
-            return OfParent(own, Of(step));
+            isNothing = here == step && kind is not null && !isTop;
+            return isNothing || own.IsError ? CellValue.Empty : here == step && own.IsEmpty && isDown && axis.ValuesAt > level ? 1.0 : OfParent(own, Of(step));
         }
-        var key = (step.Parent!, rest, isDown ? column : row, value);
+        var key = (step.Parent!, rest, isDown ? column : row, value, kind);
         if (!_chains.TryGetValue(key, out var chain))
         {
             // The other items of the field that have such a group, in the order of the table; those folded away are not there for Excel.
             var nodes = Ordered(step.Parent!, axis).Select(n => n.Depth == here.Depth ? n : Axis.Swap(here, level, n.Place)).Where(n => n?.Seen == _pass && !IsFoldedAway(axis, n)).Select(n => n!).ToList();
-            _chains[key] = chain = new Chain(nodes, [.. nodes.Select(Of)]);
+            // Of whole groups only those count that have such a total in the table; for their places those of all kinds count.
+            var kinds = here.Depth == level + 1 && level < axis.Fields.Count - 1 ? _setup.Fields[v.BaseField].Subtotals : null;
+            IReadOnlyList<PivotFunction?> KindsOf(PivotNode n) => _setup.Fields[v.BaseField].Entries[n.Place].Folded ? PivotField.UsualSubtotal : kinds!;
+            var all = kinds is null || kinds is [null] ? null : nodes.SelectMany(n => KindsOf(n).Select(k => isDown ? Raw(n, column, value, k ?? other) : Raw(row, n, value, k ?? other))).ToList();
+            nodes = kinds is null ? nodes : [.. nodes.Where(n => KindsOf(n).Contains(own1))];
+            _chains[key] = chain = new Chain(nodes, [.. nodes.Select(Of)], all);
         }
         if (!chain.At.TryGetValue(here, out var at))
         {
@@ -814,11 +865,28 @@ internal sealed class PivotLayout
             case PivotShow.RunningTotal:
                 return chain.Sums[at];
             case PivotShow.PercentOfRunningTotal:
-                return OfParent(chain.Sums[at], here == step ? Of(step.Parent!) : chain.Values.All(x => x.IsEmpty) ? CellValue.Empty : chain.Sums[^1]);
+                return OfParent(chain.Sums[at], here == step ? OfGroup(step.Parent!) : chain.Values.All(x => x.IsEmpty) ? CellValue.Empty : chain.Sums[^1]);
             case PivotShow.RankAscending or PivotShow.RankDescending:
                 // Two of the same size have the same place, and the next one follows right behind.
                 return !own.IsNumber ? own : Array.BinarySearch(chain.Sizes, own.Number) is var place && v.Show == PivotShow.RankAscending ? place + 1.0 : chain.Sizes.Length - place;
         }
+        // The total of a group is the first one the table has for it; where it has none, that of the group around it. With the names of the values between them it is the usual one.
+        CellValue OfGroup(PivotNode group)
+        {
+            if (axis.ValuesAt >= 0)
+            {
+                // What stands right below the names of the values is a part of everything.
+                group = axis.ValuesAt == level ? axis.Root : group;
+                return isDown ? Raw(group, column, value, other) : Raw(row, group, value, other);
+            }
+            while (group.Parent is not null && _setup.Fields[axis.Fields[group.Depth - 1]].Subtotals.Count == 0)
+            {
+                group = group.Parent;
+            }
+            var f = (group.Parent is null ? null : _setup.Fields[axis.Fields[group.Depth - 1]].Subtotals[0]) ?? other;
+            return isDown ? Raw(group, column, value, f) : Raw(row, group, value, f);
+        }
+
         var to = v.BaseItem == PivotValue.Previous ? Math.Max(0, at - 1) : v.BaseItem == PivotValue.Next ? Math.Min(chain.Nodes.Count - 1, at + 1) : v.BaseItem == step.Place ? at : chain.Nodes.FindIndex(n => PlaceAt(n, level) == v.BaseItem);
         if (to < 0)
         {
@@ -826,7 +894,7 @@ internal sealed class PivotLayout
         }
         if (to == at)
         {
-            return v.Show == PivotShow.PercentOf && !own.IsEmpty ? own.IsError ? own : 1.0 : CellValue.Empty;
+            return v.Show == PivotShow.PercentOf && own.IsNumber ? own.Number == 0 ? ErrorCode.Div0 : 1.0 : CellValue.Empty;
         }
         var from = chain.Values[to];
         if (own.IsError || from.IsError)
@@ -850,14 +918,15 @@ internal sealed class PivotLayout
 
         static CellValue Share(CellValue part, CellValue whole) => part.IsError ? part : whole.IsError ? whole : whole.IsEmpty || whole.Number == 0 ? ErrorCode.Div0 : (part.IsEmpty ? 0 : part.Number) / whole.Number;
 
-        // Where the group it is a part of has nothing at all, nothing is shown.
-        static CellValue OfParent(CellValue part, CellValue whole) => whole.IsEmpty ? CellValue.Empty : Share(part, whole);
+        // Where the group it is a part of has nothing at all, or comes to 0, nothing is shown.
+        static CellValue OfParent(CellValue part, CellValue whole) => whole.IsEmpty || !part.IsError && whole is { IsNumber: true, Number: 0 } ? CellValue.Empty : Share(part, whole);
     }
 
     /// <summary>The results of the items of a field one after the other, all else being the same.</summary>
     private sealed class Chain
     {
-        public Chain(List<PivotNode> nodes, CellValue[] values)
+        /// <param name="all">All results a place is counted among, where these are more than the values.</param>
+        public Chain(List<PivotNode> nodes, CellValue[] values, IReadOnlyList<CellValue>? all)
         {
             (Nodes, Values, Sums) = (nodes, values, new CellValue[values.Length]);
             CellValue sum = 0.0;
@@ -867,7 +936,7 @@ internal sealed class PivotLayout
                 sum = sum.IsError ? sum : values[i].IsError ? values[i] : sum.Number + (values[i].IsNumber ? values[i].Number : 0);
                 Sums[i] = sum;
             }
-            Sizes = [.. values.Where(v => v.IsNumber).Select(v => v.Number).Distinct().Order()];
+            Sizes = [.. (all ?? values).Where(v => v.IsNumber).Select(v => v.Number).Distinct().Order()];
         }
 
         public List<PivotNode> Nodes { get; }
@@ -886,7 +955,7 @@ internal sealed class PivotLayout
     /// <summary>A group it is a part of is folded.</summary>
     private bool IsFoldedAway(Axis axis, PivotNode node) => node.Parent is { Parent: not null } above && (_setup.Fields[axis.Fields[above.Depth - 1]].Entries[above.Place].Folded || IsFoldedAway(axis, above));
 
-    private readonly Dictionary<(PivotNode, string, PivotNode, int), Chain> _chains = [];
+    private readonly Dictionary<(PivotNode, string, PivotNode, int, PivotFunction?), Chain> _chains = [];
     private readonly Dictionary<(int, int), bool> _shown = [];
 
     /// <summary>Whether an item stands anywhere in the table.</summary>
@@ -954,7 +1023,7 @@ internal sealed class PivotLayout
         {
             return null;
         }
-        return Shown(row, column, number, null) is { IsEmpty: false } result ? result : 0.0;
+        return Shown(row, column, number, null, null, false, out _) is { IsEmpty: false } result ? result : 0.0;
     }
 
     // ---- The lines ----
@@ -1044,7 +1113,8 @@ internal sealed class PivotLayout
                         }
                     }
                 }
-                if (field.BlankLine && axis.Down && !isInner)
+                // Never two of them one after the other.
+                if (field.BlankLine && axis.Down && level < last && lines[^1].Kind != PivotLineKind.Blank)
                 {
                     Add(PivotLineKind.Blank, here, level, false, 0, child);
                 }
@@ -1079,7 +1149,8 @@ internal sealed class PivotLayout
     private IEnumerable<PivotNode> Ordered(PivotNode node, Axis axis)
     {
         var field = _setup.Fields[axis.Fields[node.Depth]];
-        if (field.ShowsAll)
+        // Where only the largest are shown, or those above some result, what has none is not among them.
+        if (field.ShowsAll && !_setup.Filters.Any(f => f.IsOfResults && f.Field == field.Number))
         {
             // Those without data as well; below them there must not be anything that only stands where there is data.
             for (var p = 0; p < field.Entries.Count; p++)
@@ -1095,7 +1166,7 @@ internal sealed class PivotLayout
             }
         }
         var children = Visible(node).OrderBy(c => c.Place);
-        if (field.Sort is not { } sort || field.Order == PivotOrder.Manual)
+        if (field.Sort is not { } sort || field.Order == PivotOrder.Manual || _setup.IsUnsorted)
         {
             return children;
         }
@@ -1112,16 +1183,28 @@ internal sealed class PivotLayout
         {
             throw new EditRefusedException("pivot.cannot.sorting");
         }
-        CellValue Of(PivotNode n) => (at is null ? CellValue.Empty : axis.Down ? Raw(n, at, sort.Value, null) : Raw(at, n, sort.Value, null)) is { IsEmpty: false } v ? v : 0.0;
-        // The other way round it is the very same order backwards, so that of equal ones the last comes first.
+        CellValue Of(PivotNode n) => at is null ? CellValue.Empty : axis.Down ? Raw(n, at, sort.Value, null) : Raw(at, n, sort.Value, null);
+        // The other way round it is the very same order backwards, so that of equal ones the last comes first. Where there is nothing at all there is nothing to sort.
         var line = children.Select(c => (Node: c, Value: Of(c))).ToList();
+        if (line.TrueForAll(c => c.Value.IsEmpty))
+        {
+            return line.Select(c => c.Node);
+        }
+        line = [.. line.Select(c => c.Value.IsEmpty ? c with { Value = 0.0 } : c)];
         var sorted = line.Where(c => c.Value.IsNumber).OrderBy(c => c.Value.Number).Select(c => c.Node);
         return [.. field.Order == PivotOrder.Descending ? sorted.Reverse() : sorted, .. line.Where(c => !c.Value.IsNumber).Select(c => c.Node)];
     }
 
+    /// <summary>The same with settings that do not change what it shows.</summary>
+    internal PivotLayout With(PivotSetup setup) => new(setup, _data, Words, Formats, _book);
+
     // ---- The cells ----
 
     /// <summary>What stands in the column for an item, or what the group is called.</summary>
+    internal CultureInfo Culture => _culture;
+
+    internal bool IsFrom1904 => _date1904;
+
     internal PivotItem ItemAt(PivotField field, int place) => field.Group is { } g ? g.Items[field.Entries[place].Item] : _data.Columns[field.Column].Items[field.Entries[place].Item];
 
     /// <summary>The first and the last day in the column of a field, counted from 1900; null when there is none.</summary>
@@ -1134,15 +1217,33 @@ internal sealed class PivotLayout
     }
 
     /// <summary>The name of an item as a text, as it stands before "Total".</summary>
-    public string NameOf(PivotField field, int place)
+    /// <param name="inChart">In a chart a day is a day, even where the table shows it as a mere number.</param>
+    public string NameOf(PivotField field, int place, bool inChart = false) =>
+        field.Entries[place].Caption ?? NameOf(ItemAt(field, place), Formats(field.Number), field.Group?.ByHand == true, inChart, _culture, _date1904, Words[PivotWord.Blank]);
+
+    /// <summary>The same for an item that is in no layout yet.</summary>
+    /// <param name="byHand">It stands beside groups put together by hand.</param>
+    internal static string NameOf(PivotItem item, string format, bool byHand, bool inChart, CultureInfo culture, bool date1904, string blank)
     {
-        if (field.Entries[place].Caption is { } own)
+        format = FormatOf(item, format, byHand);
+        if (inChart && item.IsDate && !PivotData.IsDateFormat(format))
         {
-            return own;
+            format = item.Value.Number == Math.Floor(item.Value.Number) ? BuiltInFormats.ShortDate : BuiltInFormats.ShortDateTime;
         }
-        var item = ItemAt(field, place);
-        return item.Value.IsEmpty ? Words[PivotWord.Blank] : item.Value.IsText ? item.Value.Text : NumberFormat.For(Formats(field.Number)).Format(item.Value, _culture, _date1904).Text;
+        if ((byHand || inChart) && item.IsDate && (format is BuiltInFormats.ShortDate or BuiltInFormats.ShortDateTime) && Serial.ToDateTime(item.Value.Number + (date1904 ? Serial.Offset1904 : 0) + 0.5 / 86400) is { } day)
+        {
+            // In a text Excel leaves the spaces out: 2026.01.05 and not 2026. 01. 05.
+            var pattern = culture.DateTimeFormat.ShortDatePattern.Replace(" ", "", StringComparison.Ordinal).TrimEnd('.');
+            return day.ToString(format == BuiltInFormats.ShortDate ? pattern : pattern + " H:mm", culture);
+        }
+        return item.Value.IsEmpty ? blank : item.Value.IsText ? item.Value.Text : NumberFormat.For(format).Format(item.Value, culture, date1904).Text;
     }
+
+    /// <summary>How an item is shown. Days beside groups put together by hand are shown in the usual way of the language, and not in that of the column.</summary>
+    internal string FormatOf(PivotField field, PivotItem item) => FormatOf(item, Formats(field.Number), field.Group?.ByHand == true);
+
+    private static string FormatOf(PivotItem item, string format, bool byHand) => byHand && item.IsDate && (!PivotData.IsDateFormat(format) || format is BuiltInFormats.ShortDate or BuiltInFormats.ShortDateTime)
+        ? item.Value.Number == Math.Floor(item.Value.Number) ? BuiltInFormats.ShortDate : BuiltInFormats.ShortDateTime : format;
 
     private PivotCell Label(PivotRole role, PivotField field, int place, int level)
     {
@@ -1152,7 +1253,8 @@ internal sealed class PivotLayout
             return new PivotCell(role, own, field.Number, entry.Item, Level: level);
         }
         var value = ItemAt(field, place).Value;
-        return value.IsEmpty ? Say(role, PivotWord.Blank, null, field.Number, entry.Item, level) : new PivotCell(role, value, field.Number, entry.Item, Level: level);
+        // True and false, and errors, stand there as words of the language, as Excel writes them.
+        return value.IsEmpty ? Say(role, PivotWord.Blank, null, field.Number, entry.Item, level) : new PivotCell(role, value.IsBool || value.IsError ? NameOf(field, place) : value, field.Number, entry.Item, Level: level);
     }
 
     /// <summary>The name of an item or of a value, as it stands at a level.</summary>
@@ -1190,8 +1292,13 @@ internal sealed class PivotLayout
             {
                 return new PivotCell(PivotRole.Value, CellValue.Empty, value);
             }
-            var result = Shown(line.Node, across.Node, value, line.Function ?? across.Function);
-            return new PivotCell(PivotRole.Value, result.IsEmpty ? _setup.Missing : result.IsError && _setup.ErrorText is { } error ? error : result, value);
+            var result = Shown(line.Node, across.Node, value, line.Function, across.Function, line.Kind == PivotLineKind.Item, out var isNothing);
+            if (result.IsEmpty && _setup.MissingIsNought && !isNothing && _setup.Values[value] is { Show: PivotShow.Plain, Function: var f } && (line.Function ?? across.Function ?? f) is PivotFunction.Average or PivotFunction.StdDev or PivotFunction.StdDevp or PivotFunction.Var or PivotFunction.Varp)
+            {
+                // Told to show nothing special, Excel works out the average of no numbers.
+                result = ErrorCode.Div0;
+            }
+            return new PivotCell(PivotRole.Value, isNothing ? CellValue.Empty : result.IsEmpty ? _setup.Missing : result.IsError && _setup.ErrorText is { } error ? error : result, value);
         }
         return column < LabelColumns ? Corner(row, column) : ColumnLabel(row, Columns[column - LabelColumns], column - LabelColumns);
     }
@@ -1259,7 +1366,11 @@ internal sealed class PivotLayout
                 return index == 0 && !IsClassicSingle ? Say(PivotRole.ColumnHeading, PivotWord.Values, null, -1, -1, 0) : new PivotCell(PivotRole.ColumnHeading, CellValue.Empty);
             }
             return IsClassicSingle ? Say(PivotRole.ColumnHeading, PivotWord.Result, null, -1, -1, 0)
-                : _down.ValuesAt >= 0 ? new PivotCell(PivotRole.ColumnHeading, CellValue.Empty) : new PivotCell(PivotRole.ValueHeading, _setup.Values[line.Value].Name, line.Value);
+                : _down.ValuesAt >= 0 ? _setup.Classic ? Say(PivotRole.ColumnHeading, PivotWord.Result, null, -1, -1, 0) : new PivotCell(PivotRole.ColumnHeading, CellValue.Empty) : new PivotCell(PivotRole.ValueHeading, _setup.Values[line.Value].Name, line.Value);
+        }
+        if (IsHeadless)
+        {
+            row++;
         }
         if (row == 0)
         {

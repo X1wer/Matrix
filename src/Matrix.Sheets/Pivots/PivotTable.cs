@@ -15,7 +15,7 @@ public sealed class PivotTable
     /// <summary>The field that stands for "the values" where fields are named by numbers.</summary>
     internal const int Values = -2;
 
-    private readonly OoxmlPackage _package;
+    private OoxmlPackage _package;
     private XElement? _cache;
 
     private PivotTable(Sheet sheet, OoxmlPackage package, string part, XElement xml, Area body)
@@ -57,6 +57,32 @@ public sealed class PivotTable
 
     private PivotCase? _case;
     private EditRefusedException? _problem;
+    private (int Dress, string Culture) _of;
+    private (long At, int Hash)? _dress;
+
+    /// <summary>
+    /// The looks of its cells in one number, looked at once after every step. Charts write numbers and days as the cells do, and those may get another format while nothing else about the table changes.
+    /// </summary>
+    internal int Dress
+    {
+        get
+        {
+            var at = Sheet.Book.History.Position;
+            if (_dress is not { } known || known.At != at)
+            {
+                var (hash, most) = (new HashCode(), 300_000);
+                for (var r = Body.Row1; r <= Body.Row2; r++)
+                {
+                    for (var c = Body.Col1; c <= Body.Col2 && most-- > 0; c++)
+                    {
+                        hash.Add(Sheet.StyleAt(r, c));
+                    }
+                }
+                _dress = known = (at, hash.ToHashCode());
+            }
+            return known.Hash;
+        }
+    }
 
     /// <summary>The program can work the table out by itself, so it can be refreshed as long as its list is there.</summary>
     public bool IsUnderstood
@@ -83,11 +109,16 @@ public sealed class PivotTable
     /// <exception cref="EditRefusedException">It is not understood; the reason is told.</exception>
     internal PivotCase Understand()
     {
+        if (_case is not null && _of != (Dress, Sheet.Book.Culture.Name))
+        {
+            _case = null;
+        }
         if (_case is null && _problem is null)
         {
             try
             {
                 _case = PivotCase.Of(this);
+                _of = (Dress, Sheet.Book.Culture.Name);
             }
             catch (EditRefusedException e)
             {
@@ -99,8 +130,29 @@ public sealed class PivotTable
 
     internal XElement? Element(string name) => Xml.Elements().FirstOrDefault(e => e.Name.LocalName == name);
 
+    /// <summary>
+    /// In another package it is still the same: its definition, its data and the slicers have not been touched. Working out what is known of it takes its time with a long list, and moving a picture is no reason to do so again.
+    /// </summary>
+    private bool GoesOnIn(OoxmlPackage package, string part)
+    {
+        bool IsSame(string? p) => p is null || ReferenceEquals(_package.Identity(p), package.Identity(p));
+        if (part != Part || _problem is not null || !IsSame(Part) || !IsSame(CachePart) || package.RelOfKind(Part, "pivotCacheDefinition")?.Target != CachePart)
+        {
+            return false;
+        }
+        var records = CachePart is null ? null : package.RelOfKind(CachePart, "pivotCacheRecords")?.Target;
+        static List<object?> Slicers(OoxmlPackage p) => [.. p.PartNames.Where(n => n.Contains("licerCache", StringComparison.Ordinal) || n.Contains("imelineCache", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Select(p.Identity)];
+        if (records != (CachePart is null ? null : _package.RelOfKind(CachePart, "pivotCacheRecords")?.Target) || !IsSame(records) || !Slicers(package).SequenceEqual(Slicers(_package)))
+        {
+            return false;
+        }
+        _package = package;
+        return true;
+    }
+
     /// <summary>The pivot tables of a sheet, as they are in the package.</summary>
-    internal static IReadOnlyList<PivotTable> Of(Sheet sheet, OoxmlPackage? package)
+    /// <param name="before">Those it had in the package before this one.</param>
+    internal static IReadOnlyList<PivotTable> Of(Sheet sheet, OoxmlPackage? package, IReadOnlyList<PivotTable>? before = null)
     {
         if (package is null || sheet.Part is not { } home || !package.Has(home))
         {
@@ -109,6 +161,11 @@ public sealed class PivotTable
         var all = new List<PivotTable>();
         foreach (var rel in package.Rels(home).Where(r => r.Kind == "pivotTable" && !r.External))
         {
+            if (before?.FirstOrDefault(t => t.GoesOnIn(package, rel.Target)) is { } same)
+            {
+                all.Add(same);
+                continue;
+            }
             if (package.Xml(rel.Target) is { } xml && xml.Elements().FirstOrDefault(e => e.Name.LocalName == "location") is { } place && A1.TryRange((string?)place.Attribute("ref") ?? "", out var body))
             {
                 all.Add(new PivotTable(sheet, package, rel.Target, xml, body));
@@ -124,11 +181,12 @@ public sealed class SheetPivots
     private readonly Sheet _sheet;
     private PivotLooks? _looks;
 
-    internal SheetPivots(Sheet sheet)
+    /// <param name="before">What the sheet had until now.</param>
+    internal SheetPivots(Sheet sheet, SheetPivots? before = null)
     {
         _sheet = sheet;
         (Package, Part) = (sheet.Book.Package, sheet.Part);
-        All = PivotTable.Of(sheet, Package);
+        All = PivotTable.Of(sheet, Package, before?.All);
     }
 
     internal OoxmlPackage? Package { get; }

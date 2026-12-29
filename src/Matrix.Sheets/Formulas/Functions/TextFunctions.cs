@@ -207,9 +207,10 @@ public static partial class FunctionTable
             var x = Round(N(a, 0), d, MidpointRounding.AwayFromZero);
             return NumberFormat.For((B(a, 2, false) ? "0" : "#,##0") + (d > 0 ? "." + new string('0', d) : "")).Format(x, e.Culture).Text;
         });
-        Add("DOLLAR", "FORINT", 1, 2, "nn", T, (e, a) =>
+        FunctionBody money = (e, a) =>
         {
-            var d = I(a, 1, 2);
+            // Left out it is 2, but left empty 0.
+            var d = a.Length < 2 ? 2 : I(a, 1);
             if (d > MostDecimals)
             {
                 return ErrorCode.Value;
@@ -217,7 +218,10 @@ public static partial class FunctionTable
             var x = Round(N(a, 0), d, MidpointRounding.AwayFromZero);
             var digits = "#,##0" + (d > 0 ? "." + new string('0', d) : "");
             return NumberFormat.For(e.Culture.TwoLetterISOLanguageName == "hu" ? digits + "\\ \"Ft\"" : $"\"$\"{digits};(\"$\"{digits})").Format(x, e.Culture).Text;
-        });
+        };
+        Add("DOLLAR", "FORINT", 1, 2, "nn", T, money);
+        // Once the name of the same where DOLLAR meant yen.
+        Add("USDOLLAR", "USDOLLAR", 1, 2, "nn", T, money);
         Add("VALUETOTEXT", "ÉRTÉK.SZÖVEGGÉ", 1, 2, "!vn", T, (e, a) => I(a, 1) is not (0 or 1) ? ErrorCode.Value : Shown(e, a[0].Single, I(a, 1) == 1));
         Add("ARRAYTOTEXT", "TÖMB.SZÖVEGGÉ", 1, 2, "an", T, (e, a) =>
         {
@@ -225,6 +229,10 @@ public static partial class FunctionTable
             if (I(a, 1) is not (0 or 1))
             {
                 return ErrorCode.Value;
+            }
+            if (!a[0].IsListed && x.Data.Length == 1 && (x.Data[0].IsError || x.Data[0].IsEmpty))
+            {
+                return x.Data[0].IsError ? x.Data[0] : ErrorCode.Value;
             }
             var strict = I(a, 1) == 1;
             // With the signs of the user's language: {1,5\2;3\4} in Hungarian.

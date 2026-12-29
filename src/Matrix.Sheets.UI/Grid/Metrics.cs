@@ -164,6 +164,9 @@ public sealed class Metrics
 
     public double Zoom { get; }
 
+    /// <summary>Sizes are given as they are: whoever draws puts them on the pixels, one after the other, so that what is lost by that does not add up.</summary>
+    public bool IsExact { get; init; }
+
     // On paper a half goes up, as in Excel; what is a half is not left to the last digits of a number.
     public double Snap(double v) => _text.Fine > 1 ? Math.Floor((v * _px) + 0.5 + 1e-6) / _px : Math.Round(v * _px) / _px;
 
@@ -178,22 +181,30 @@ public sealed class Metrics
     public double ColWidth(int col)
     {
         var span = Sheet.ColumnAt(col);
-        return span is { Hidden: true } ? 0 : Snap(Wide(span?.Width ?? _usual) * Zoom);
+        return span is { Hidden: true } ? 0 : Sized(Math.Max(Wide(span?.Width ?? _usual), Wider?.Invoke(col) ?? 0) * Zoom);
     }
+
+    /// <summary>For paper on the screen: the dots of the printer in one unit of the sheet. Every row and column is a whole number of them when it is printed, and what that makes adds up over a page.</summary>
+    public double PaperDots { get; init; }
+
+    private double Sized(double v) => !IsExact ? Snap(v) : PaperDots > 0 ? Math.Floor((v / Zoom * PaperDots) + 0.5 + 1e-6) / PaperDots * Zoom : v;
+
+    /// <summary>How wide a column is at least while something else than its content is shown, at normal zoom. The width it has is another matter, and stays what it is.</summary>
+    public Func<int, double>? Wider { get; init; }
 
     private double Wide(double width) => _text.Fine > 1 ? Math.Round(Math.Max(0, width) * _digit * _text.Fine) / _text.Fine : PixelsOf(width, _digit);
 
     /// <summary>The column width, as files give it, for a width on the screen.</summary>
     public double WidthFor(double size) => Math.Clamp(Math.Truncate(size / Zoom / _digit * 256) / 256, 0, 255);
 
-    public double HeightFor(double size) => Math.Clamp(Math.Round(size / Zoom / TextMaker.Point * 4) / 4, 0, 409);
+    public double HeightFor(double size) => Math.Clamp(Math.Round(size / Zoom / TextMaker.Point / _rows * 4) / 4, 0, 409);
 
     public double RowHeight(int row)
     {
         var data = Sheet.Cells.Row(row);
         if (data is null)
         {
-            return Sheet.RowsHiddenByDefault ? 0 : Snap(_defaultHeight * Zoom);
+            return Sheet.RowsHiddenByDefault ? 0 : Sized(_defaultHeight * Zoom);
         }
         if (data.Props.Hidden)
         {
@@ -201,13 +212,13 @@ public sealed class Metrics
         }
         if (data.Props.Height is { } h)
         {
-            return Snap(h * TextMaker.Point * _rows * Zoom);
+            return Sized(h * TextMaker.Point * _rows * Zoom);
         }
         if (!_auto.TryGetValue(row, out var auto))
         {
             _auto[row] = auto = AutoHeight(row, data);
         }
-        return Snap(auto * Zoom);
+        return Sized(auto * Zoom);
     }
 
     /// <summary>The height a row needs for its content.</summary>
@@ -268,7 +279,7 @@ public sealed class Metrics
         double widest = 0;
         foreach (var (row, data) in Sheet.Cells.Rows(firstRow, lastRow))
         {
-            if (data.Get(col) is not { IsBlank: false } cell || data.Props.Hidden || !Sheet.ValueAt(row, col).IsNumber || _merged.Contains(((long)row << 14) | (uint)col))
+            if (data.Get(col) is not { IsBlank: false } && !(Sheet.HasSpills && !Sheet.IsFreeAt(row, col)) || data.Props.Hidden || !Sheet.ValueAt(row, col).IsNumber || _merged.Contains(((long)row << 14) | (uint)col))
             {
                 continue;
             }

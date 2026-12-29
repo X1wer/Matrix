@@ -135,12 +135,24 @@ public sealed class ChartView : FrameworkElement
             return;
         }
         _painter ??= new ChartPainter(new TextMaker(VisualTreeHelper.GetDpi(this).PixelsPerDip, (FontWeight)Application.Current.Resources["MxBodyWeight"]), Appearance.ColorOf("MxSheetBrush"), Appearance.ColorOf("MxSheetTextBrush"), Appearance.IsDark);
-        Picture = _painter.PictureOf(chart, RenderSize, Enlargement, 1 / scale);
+        var enlargement = Enlargement;
+        Picture = _painter.PictureOf(chart, RenderSize, enlargement, 1 / scale);
+        // Letters that have grown so much may leave no room for the table below: they grow less then, but are never smaller than usual.
+        while (Picture.HasNoRoomForTable && enlargement > Zoom)
+        {
+            enlargement = Math.Max(Zoom, enlargement * 0.85);
+            Picture = _painter.PictureOf(chart, RenderSize, enlargement, 1 / scale);
+        }
+        if (Picture.HasNoRoomForTable && enlargement < Enlargement)
+        {
+            enlargement = Enlargement;
+            Picture = _painter.PictureOf(chart, RenderSize, enlargement, 1 / scale);
+        }
         using (var dc = _drawing.RenderOpen())
         {
             // Below a chart without a ground of its own there is the sheet.
             dc.DrawRectangle(Appearance.Brush("MxSheetBrush"), null, new Rect(RenderSize));
-            _painter.Draw(dc, chart, new Rect(RenderSize), Enlargement, 1 / scale);
+            _painter.Draw(dc, chart, new Rect(RenderSize), enlargement, 1 / scale);
         }
         DrawOver();
     }
@@ -281,7 +293,10 @@ public sealed class ChartView : FrameworkElement
     // ---- For screen readers ----
 
     /// <summary>What the chart shows, or the value chosen in it.</summary>
-    public string Spoken => Said is { Length: > 0 } said ? said : Chart is { } c ? Loc.F("Chart_Spoken", c.Name, string.Join(", ", c.Data.Series.Select(s => s.Name).Take(12))) : "";
+    public string Spoken => Chart is { Home.Book.IsHeld: true } ? _spoken : _spoken = Said is { Length: > 0 } said ? said : Chart is { } c ? Loc.F("Chart_Spoken", c.Name, string.Join(", ", c.Data.Series.Select(s => s.Name).Take(12))) : "";
+
+    /// <summary>What it was the last time: while another thread is changing the workbook nobody looks into it, not even a screen reader.</summary>
+    private string _spoken = "";
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 

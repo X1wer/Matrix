@@ -340,7 +340,7 @@ internal static class ShapeEdit
         XElement Ref(string what, object index, string color, params XElement[] more) => new(a + what, new XAttribute("idx", index), new XElement(a + "schemeClr", new XAttribute("val", color), more));
         var isLine = ShapeKinds.IsLine(kind);
         var isBox = kind == ShapeKinds.TextBox;
-        static string Number(double v) => Math.Clamp((long)Math.Round(v), 0, 27_273_042_316_900).ToString(CultureInfo.InvariantCulture);
+        static string Number(double v) => Math.Clamp((long)Math.Round(v), -27_273_042_316_900, 27_273_042_316_900).ToString(CultureInfo.InvariantCulture);
         var (off, ext) = pose.Frame;
         var place = new XElement(a + "xfrm", pose.Turn != 0 ? new XAttribute("rot", (int)Math.Round(pose.Turn * 60_000)) : null, pose.FlipX ? new XAttribute("flipH", 1) : null, pose.FlipY ? new XAttribute("flipV", 1) : null,
             new XElement(a + "off", new XAttribute("x", Number(off.X)), new XAttribute("y", Number(off.Y))), new XElement(a + "ext", new XAttribute("cx", Number(ext.X)), new XAttribute("cy", Number(ext.Y))));
@@ -372,15 +372,73 @@ internal static class ShapeEdit
         return shape;
     }
 
+    /// <summary>One of the program's own icons: a shape with an outline of its own, in one colour and without an edge.</summary>
+    public static XElement MakeIcon(XNamespace xdr, string icon, int number, string name, string words, ShapePose pose, string language)
+    {
+        var shape = Make(xdr, "rect", number, name, pose, "", language);
+        var a = Dml;
+        var about = shape.Descendants().First(e => e.Name.LocalName == "cNvPr");
+        about.SetAttributeValue("descr", words.Length > 0 ? words : null);
+        // Pulled at a corner it keeps its proportions.
+        shape.Descendants().First(e => e.Name.LocalName == "cNvSpPr").Add(new XElement(a + "spLocks", new XAttribute("noChangeAspect", 1)));
+        var properties = Child(shape, "spPr")!;
+        Put(properties, IconForm(icon), Properties, "prstGeom");
+        Put(properties, new XElement(a + "solidFill", new XElement(a + "schemeClr", new XAttribute("val", "accent1"))), Properties, Fills);
+        Put(properties, new XElement(a + "ln", new XElement(a + "noFill")), Properties);
+        return shape;
+    }
+
+    /// <summary>The outline of an icon as files describe a shape drawn by hand. Lines can be tied to the middles of its sides, as to a picture.</summary>
+    private static XElement IconForm(string icon)
+    {
+        var a = Dml;
+        const int measure = 10_000;
+        XElement Pt(Spot s) => new(a + "pt", new XAttribute("x", (int)Math.Round(s.X * measure / 100)), new XAttribute("y", (int)Math.Round(s.Y * measure / 100)));
+        XElement Site(int angle, string x, string y) => new(a + "cxn", new XAttribute("ang", angle), new XElement(a + "pos", new XAttribute("x", x), new XAttribute("y", y)));
+        return new XElement(a + "custGeom", new XElement(a + "avLst"), new XElement(a + "gdLst"), new XElement(a + "ahLst"), new XElement(a + "cxnLst", Site(16_200_000, "hc", "t"), Site(10_800_000, "l", "vc"), Site(5_400_000, "hc", "b"), Site(0, "r", "vc")),
+            new XElement(a + "rect", new XAttribute("l", 0), new XAttribute("t", 0), new XAttribute("r", "r"), new XAttribute("b", "b")),
+            new XElement(a + "pathLst", ShapeIcons.WaysOf(icon)!.Select(w => new XElement(a + "path", new XAttribute("w", measure), new XAttribute("h", measure), w.Strokes.Select(s => s.Move switch
+            {
+                PenMove.To => new XElement(a + "moveTo", Pt(s.End)),
+                PenMove.Line => new XElement(a + "lnTo", Pt(s.End)),
+                PenMove.Curve => new XElement(a + "cubicBezTo", Pt(s.First), Pt(s.Second), Pt(s.End)),
+                _ => new XElement(a + "close"),
+            })))));
+    }
+
     /// <summary>Makes another ready-made shape of one, with everything else about it kept.</summary>
-    public static void SetKind(XElement content, string kind)
+    /// <param name="content">The shape.</param>
+    /// <param name="kind">What files call the other one.</param>
+    /// <param name="handles">Its handles, where they are not as usual.</param>
+    public static void SetKind(XElement content, string kind, IReadOnlyList<(string Name, double Value)>? handles = null)
     {
         if (Child(content, "spPr") is not { } properties)
         {
             return;
         }
         var a = properties.Elements().FirstOrDefault()?.Name.Namespace ?? Dml;
-        Put(properties, new XElement(a + "prstGeom", new XAttribute("prst", kind), new XElement(a + "avLst")), Properties, "custGeom");
+        Put(properties, new XElement(a + "prstGeom", new XAttribute("prst", kind), new XElement(a + "avLst", handles?.Select(h => new XElement(a + "gd", new XAttribute("name", h.Name), new XAttribute("fmla", "val " + ((long)Math.Round(h.Value)).ToString(CultureInfo.InvariantCulture)))))), Properties, "custGeom");
+    }
+
+    /// <summary>Says what the ends of a line are tied to; null for a loose end.</summary>
+    public static void SetTies(XElement line, ShapeTie? begin, ShapeTie? end)
+    {
+        if (line.Descendants().FirstOrDefault(e => e.Name.LocalName == "cNvCxnSpPr") is not { } about)
+        {
+            return;
+        }
+        about.Elements().Where(e => e.Name.LocalName is "stCxn" or "endCxn").ToList().ForEach(e => e.Remove());
+        var a = Child(line, "spPr")?.Elements().FirstOrDefault()?.Name.Namespace ?? Dml;
+        // First the locks, then the ties, then whatever else there is.
+        var made = new[] { (begin, "stCxn"), (end, "endCxn") }.Where(t => t.Item1 is not null).Select(t => new XElement(a + t.Item2, new XAttribute("id", t.Item1!.Value.Shape), new XAttribute("idx", t.Item1.Value.Site))).ToList();
+        if (Child(about, "cxnSpLocks") is { } locks)
+        {
+            locks.AddAfterSelf(made);
+        }
+        else
+        {
+            about.AddFirst(made);
+        }
     }
 }
 

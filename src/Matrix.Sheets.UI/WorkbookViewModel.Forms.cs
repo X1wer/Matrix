@@ -50,7 +50,7 @@ public sealed partial class WorkbookViewModel
 
     private async Task OpenFormAsync(bool search)
     {
-        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || !FinishTyping() || await FormTableAsync() is not { } table)
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || IsOnlyForOne() || !FinishTyping() || await FormTableAsync() is not { } table)
         {
             return;
         }

@@ -31,7 +31,10 @@ public sealed partial class SheetGrid
     private Outline OutlineOf(bool rows) => rows ? Sheet.RowOutline : Sheet.ColumnOutline;
 
     /// <summary>The place of the button that folds a group up or out; null when it cannot be seen.</summary>
-    internal Rect? FoldButton(OutlineGroup g)
+    internal Rect? FoldButton(OutlineGroup g) => FoldButtons(g).Cast<Rect?>().FirstOrDefault();
+
+    /// <summary>Everywhere it is seen: in a window that is cut that may be in both parts.</summary>
+    internal IEnumerable<Rect> FoldButtons(OutlineGroup g)
     {
         foreach (var s in g.Rows ? _rows : _cols)
         {
@@ -39,10 +42,9 @@ public sealed partial class SheetGrid
             {
                 var size = Math.Min(_levelSize - 2, s.Size);
                 var (level, at) = (((g.Level - 1) * _levelSize) + ((_levelSize - size) / 2), s.At + ((s.Size - size) / 2));
-                return g.Rows ? new Rect(level, at, size, size) : new Rect(at, level, size, size);
+                yield return g.Rows ? new Rect(level, at, size, size) : new Rect(at, level, size, size);
             }
         }
-        return null;
     }
 
     /// <summary>The button that shows everything down to a level.</summary>
@@ -65,7 +67,8 @@ public sealed partial class SheetGrid
             {
                 return LevelButton(rows, level).Contains(p) ? (rows, level, null) : null;
             }
-            var index = At(rows ? _rows : _cols, along);
+            var way = rows ? _down : _over;
+            var index = way.Strips[way.Nearest(along)].Index;
             var groups = OutlineOf(rows).Groups.Where(g => g.Level == level).ToList();
             return groups.Find(g => g.Summary == index) is { } summed ? (rows, level, summed)
                 : groups.Find(g => index >= g.First && index <= g.Last) is { } inside ? (rows, level, inside) : null;
@@ -129,7 +132,7 @@ public sealed partial class SheetGrid
             }
             foreach (var g in outline.Groups)
             {
-                if (FoldButton(g) is { } r)
+                foreach (var r in FoldButtons(g))
                 {
                     DrawSign(dc, r, g.IsFolded);
                 }

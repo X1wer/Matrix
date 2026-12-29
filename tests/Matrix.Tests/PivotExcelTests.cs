@@ -30,22 +30,33 @@ public class PivotExcelTests
 
     private static readonly Lazy<byte[]> File = new(() => Sample("pivots-by-excel.xlsx"));
 
+    /// <summary>What stays of a field that has been changed or taken out, and groups made by hand of days and of entries that have gone.</summary>
+    private static readonly Lazy<byte[]> Left = new(() => Sample("pivots-left-by-excel.xlsx"));
+
+    private static readonly Lazy<HashSet<string>> NamesLeft = new(() => [.. XlsxReader.Read(Left.Value, Hu).Sheets.SelectMany(s => s.Pivots.All).Select(t => t.Name)]);
+
+    /// <summary>Closed groups with the results one below the other, errors, parts of nothing; true and false, and what a column can hold in order.</summary>
+    private static readonly Lazy<Dictionary<string, string>> More = new(() => new[] { "pivots-below-by-excel", "pivots-truth-by-excel" }.SelectMany(f => XlsxReader.Read(Sample(f + ".xlsx"), Hu).Sheets.SelectMany(s => s.Pivots.All).Select(t => (t.Name, f))).ToDictionary(t => t.Name, t => t.f));
+
+    public static TheoryData<string> AllNames => [.. ((IEnumerable<object[]>)Names).Select(n => (string)n[0]).Concat(More.Value.Keys)];
+
     public static TheoryData<string> Names
     {
         get
         {
             var names = new TheoryData<string>();
-            foreach (var t in XlsxReader.Read(File.Value, Hu).Sheets.SelectMany(s => s.Pivots.All))
+            foreach (var t in XlsxReader.Read(File.Value, Hu).Sheets.SelectMany(s => s.Pivots.All).Select(t => t.Name).Concat(NamesLeft.Value))
             {
-                names.Add(t.Name);
+                names.Add(t);
             }
             return names;
         }
     }
 
-    internal static (Workbook Book, Editor Ed) OpenSample()
+    /// <param name="name">One of <see cref="Names"/>: the file with it is opened.</param>
+    internal static (Workbook Book, Editor Ed) OpenSample(string name = "")
     {
-        var (book, ed) = Open(File.Value);
+        var (book, ed) = Open(NamesLeft.Value.Contains(name) ? Left.Value : More.Value.TryGetValue(name, out var other) ? Sample(other + ".xlsx") : File.Value);
         // "Last year" is that of the day the sample was made.
         book.Now = () => new DateTime(2026, 12, 25, 10, 0, 0);
         return (book, ed);
@@ -70,7 +81,7 @@ public class PivotExcelTests
     {
         var cells = new Dictionary<(int, int), CellValue>();
         var here = false;
-        foreach (var line in System.Text.Encoding.UTF8.GetString(Sample("pivots-by-excel-changed.txt")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var line in System.Text.Encoding.UTF8.GetString(Sample((NamesLeft.Value.Contains(sheet) ? "pivots-left-by-excel" : More.Value.GetValueOrDefault(sheet, "pivots-by-excel")) + "-changed.txt")).Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             if (line[0] == '=')
             {
@@ -85,15 +96,15 @@ public class PivotExcelTests
         return cells;
     }
 
-    private static PivotTable Table(Workbook book, string name) => book.Sheets.SelectMany(s => s.Pivots.All).Single(t => t.Name == name);
+    internal static PivotTable Table(Workbook book, string name) => book.Sheets.SelectMany(s => s.Pivots.All).Single(t => t.Name == name);
 
     private static bool Same(CellValue x, CellValue y) => x.IsNumber && y.IsNumber ? Math.Abs(x.Number - y.Number) <= 1e-9 * Math.Max(1, Math.Abs(y.Number)) : x.IsText && y.IsText ? x.Text == y.Text : x == y;
 
     [Theory]
-    [MemberData(nameof(Names))]
+    [MemberData(nameof(AllNames))]
     public void ItComesToTheSameAsExcel(string name)
     {
-        var (book, ed) = OpenSample();
+        var (book, ed) = OpenSample(name);
         Assert.Equal("", Reason(ed, Table(book, name)));
         Assert.False(ed.IsPivotOld(Table(book, name)));
         var state = Calc.State(book);
@@ -284,7 +295,6 @@ public class PivotExcelTests
         Refuses("ranges", (ed, s) => ed.SetInput(s, 4, 4, "many"), "pivot.notNumber");
         Refuses("weeks", (ed, s) => ed.SetInput(s, 4, 0, "someday"), "pivot.notDay");
         var (b, e) = OpenSample();
-        Assert.Equal("pivot.cannot.arrange", Assert.Throws<EditRefusedException>(() => e.ChangePivot(Table(b, "field"), new PivotPlan { Rows = [new PivotBy(1)], Values = [new PivotAsk(3)] })).Key);
         // A text among the numbers counts as nothing in a sum; an error goes into every result it is a part of.
         e.SetInput(b.FindSheet("Data")!, 2, 3, "=1/0");
         e.RefreshPivot(Table(b, "field"));
@@ -296,25 +306,39 @@ public class PivotExcelTests
         Saved(b);
     }
 
-    /// <summary>What the panel can arrange anew it does without losing anything; what it has no words for it leaves to the refresh.</summary>
-    [Fact]
-    public void WhatThePanelCannotSayStays()
+    /// <summary>Whatever a table has that the panel shows no choice for stays when it is arranged anew: with the plan it has it is the same table, before and after a change of the list.</summary>
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void ArrangedAsItIsItStaysAsItIs(string name)
     {
-        var (book, ed) = OpenSample();
-        var can = book.Sheets.SelectMany(s => s.Pivots.All).ToDictionary(t => t.Name, t => ed.PlanOf(t, ed.SourceOf(t)) is not null);
-        Assert.Equal("weeks", string.Join(", ", can.Where(p => p.Value && p.Key is "weeks" or "items" or "field" or "by hand" or "closed" or "values between" or "by a column" or "by name" or "last year" or "no rows").Select(p => p.Key)));
-        foreach (var name in can.Where(p => p.Value).Select(p => p.Key))
+        var (book, ed) = OpenSample(name);
+        var table = Table(book, name);
+        var (picture, state) = (Picture(table.Sheet), Calc.State(book));
+        var plan = ed.PlanOf(table, ed.SourceOf(table));
+        Assert.NotNull(plan);
+        ed.ChangePivot(table, plan);
+        Assert.Equal(picture.Split('\n'), Picture(Table(book, name).Sheet).Split('\n'));
+        Assert.Equal("", Reason(ed, Table(book, name)));
+        Assert.Equal(Said(plan), Said(ed.PlanOf(Table(book, name), ed.SourceOf(Table(book, name)))!));
+        Saved(book);
+        book.History.Undo();
+        Assert.Equal(state, Calc.State(book));
+
+        ChangeTheList(book);
+        ed.ChangePivot(Table(book, name), plan);
+        var (sheet, excel) = (Table(book, name).Sheet, Changed(name));
+        for (var r = 0; r <= sheet.UsedArea.Row2; r++)
         {
-            var table = Table(book, name);
-            var plan = ed.PlanOf(table, ed.SourceOf(table))!;
-            var picture = Picture(table.Sheet);
-            // The same plan gives the same table.
-            ed.ChangePivot(table, plan);
-            Assert.Equal([name, .. picture.Split('\n')], [name, .. Picture(Table(book, name).Sheet).Split('\n')]);
-            Assert.Equal((name, ""), (name, Reason(ed, Table(book, name))));
+            for (var c = 0; c <= sheet.UsedArea.Col2; c++)
+            {
+                Assert.True(Same(sheet.ValueAt(r, c), excel.GetValueOrDefault((r, c))), $"{A1.Cell(r, c)}: {sheet.ValueAt(r, c)} and not {excel.GetValueOrDefault((r, c))}");
+            }
         }
         Saved(book);
     }
+
+    /// <summary>A plan as a text, everything in it.</summary>
+    internal static string Said(PivotPlan p) => $"{string.Join(';', p.Rows)} | {string.Join(';', p.Columns)} | {string.Join(';', p.Filters)} | {string.Join(';', p.Values)} | {string.Join(';', p.Hidden.OrderBy(h => h.Key.ToString(), StringComparer.Ordinal).Select(h => h.Key + ": " + string.Join(',', h.Value.Order(StringComparer.Ordinal))))} | {string.Join(';', (p.Totals ?? new Dictionary<PivotBy, IReadOnlyList<PivotFunction>>()).Select(t => t.Key + ": " + string.Join(',', t.Value)))} | {p.LargestFirst} {p.KeepsOrder} {p.Top} {p.KeepsFilters} {p.ValuesDown} {p.ValuesAt}";
 }
 
 /// <summary>In a class of its own, beside the others.</summary>

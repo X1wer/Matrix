@@ -92,6 +92,12 @@ public sealed class StopSign
         }
     }
 
+    /// <summary>The user could call off what this thread is doing.</summary>
+    public static bool CanStop => s_current is { _isShut: false, _pauses: 0 };
+
+    /// <summary>Whether the user wants to call off what this thread is doing. For whoever can stop only at places of his own, while nothing else may be broken off.</summary>
+    public static bool IsWanted => s_current is { _isAsked: true };
+
     /// <summary>From now on it is carried through. When the user has called it off just before, it ends here instead.</summary>
     public static void Shut()
     {
@@ -108,6 +114,24 @@ public sealed class StopSign
             }
         }
         throw new CalledOffException();
+    }
+
+    /// <summary>For another thread that does a part of the work of this one while this one waits: what is done with it there listens to the same sign.</summary>
+    public static Action<Action> HandOver()
+    {
+        var sign = s_current;
+        return work =>
+        {
+            s_current = sign;
+            try
+            {
+                work();
+            }
+            finally
+            {
+                s_current = null;
+            }
+        };
     }
 
     /// <summary>Until it is disposed of, nothing is broken off on this thread.</summary>

@@ -59,6 +59,10 @@ public sealed partial class WorkbookViewModel
     /// <summary>Before a step is undone or done again: when that would take a protection off that has a password, the password is asked for.</summary>
     bool IDocument.BeforeStep(bool forward)
     {
+        if (!forward)
+        {
+            ForgetStartsOf(Book.History.Next(false));
+        }
         if (!Book.NeedsPassword(forward))
         {
             return true;
@@ -156,6 +160,10 @@ public sealed partial class WorkbookViewModel
         {
             return false;
         }
+        if (IsOutOfSight(all: true))
+        {
+            return true;
+        }
         var active = Sheet.BoxAt(Place.Active.Row, Place.Active.Col) ?? Sheet.BoxAt(Editor.Boxes(Sheet, Place.Areas).First() is var (r, c, _) ? r : 0, c) ?? false;
         Tick(Place.Areas, !active);
         return true;
@@ -182,6 +190,10 @@ public sealed partial class WorkbookViewModel
         if (!IsWorksheet || !HasBoxes(Place.Areas, all: true))
         {
             return false;
+        }
+        if (IsOutOfSight(all: true))
+        {
+            return true;
         }
         if (Editor.Boxes(Sheet, Place.Areas).Any(b => b.Cell is { Formula: null, Constant: { IsBool: true, Bool: true } }))
         {

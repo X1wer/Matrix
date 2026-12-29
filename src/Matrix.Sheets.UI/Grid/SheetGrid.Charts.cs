@@ -13,7 +13,15 @@ namespace Matrix.Sheets.UI.Grid;
 public sealed partial class SheetGrid
 {
     /// <summary>The chart under the mouse, the value in it, and whether the mouse is on its button.</summary>
-    private (int Index, int Series, int Point, bool OnButton)? _pointed;
+    private (int Index, int Series, int Point, bool OnButton, int Lever)? _pointed;
+
+    /// <summary>Where that chart lies: it may be seen on two pages, or in both parts of the window.</summary>
+    private Rect _pointedAt;
+
+    private Rect? PointedRect(PictureInfo info) => Panes().Select(p => _drawer.PictureRect(info.Drawing, p)).Any(r => r == _pointedAt) ? _pointedAt : RectOf(info);
+
+    /// <summary>The mouse is on none of the buttons of a chart.</summary>
+    private const int NoLever = int.MinValue;
 
     /// <summary>The value under the mouse in words; empty when there is none.</summary>
     internal string PointedValue => _pointed is { Series: >= 0 } p && ChartWithIndex(p.Index) is { Chart: { } chart } info && PictureOf(info)?.Hits.FirstOrDefault(h => h.Series == p.Series && h.Point == p.Point) is { } hit ? chart.Say(hit) : "";
@@ -21,17 +29,35 @@ public sealed partial class SheetGrid
     private PictureInfo? ChartWithIndex(int index) => _vm!.PicturesOf(Sheet).FirstOrDefault(p => p.Drawing.Index == index && p.Chart is not null);
 
     /// <summary>A visible chart as it is laid out on the sheet.</summary>
-    internal ChartPicture? PictureOf(PictureInfo info) => RectOf(info) is { } r ? Painter.Charts.PictureOf(info.Chart!, _drawer.OnPixels(r).Size, Place.Zoom, Metrics.Pixel) : null;
+    internal ChartPicture? PictureOf(PictureInfo info) => RectOf(info) is { } r ? Painter.Charts.PictureOf(info.Chart!, _drawer.RoomOf(info.Chart!, r).Chart.Size, CellZoom, Metrics.Pixel) : null;
+
+    /// <summary>The buttons under a chart of a pivot table, where they are on this element; none when the chart cannot be seen, or is too small for them.</summary>
+    internal IReadOnlyList<LeverBox> LeversOf(PictureInfo info) => info.Chart is { } chart && RectOf(info) is { } r ? _drawer.RoomOf(chart, r).Boxes : [];
+
+    private (PictureInfo Picture, LeverBox Box)? LeverAt(Point p) => _editor.Session is null && PictureAt(p) is { Picture: { Chart: { } chart } info, Rect: var r } && _drawer.RoomOf(chart, r).Boxes.FirstOrDefault(b => b.Place.Contains(p)) is { } box ? (info, box) : null;
+
+    /// <summary>A press on a button of a chart; false when it is not on one.</summary>
+    private bool PressLever(Point p)
+    {
+        if (LeverAt(p) is not var (info, box))
+        {
+            return false;
+        }
+        _vm!.OpenLever(info, box.Index);
+        return true;
+    }
 
     private void PointAtChart(Point? at)
     {
-        (int, int, int, bool)? now = null;
+        (int, int, int, bool, int)? now = null;
         if (at is { } p && _editor.Session is null && PictureAt(p) is { Picture: { Chart: { } chart } info, Rect: var r })
         {
             var onButton = ZoomButtonAt(p) is not null;
-            var place = _drawer.OnPixels(r);
-            var hit = onButton || place.Width < 4 || place.Height < 4 ? null : Painter.Charts.PictureOf(chart, place.Size, Place.Zoom, Metrics.Pixel).HitAt(p.X - place.X, p.Y - place.Y, 12);
-            now = (info.Drawing.Index, hit?.Series ?? -1, hit?.Point ?? -1, onButton);
+            var (place, boxes) = _drawer.RoomOf(chart, r);
+            var lever = onButton ? null : boxes.FirstOrDefault(b => b.Place.Contains(p));
+            var hit = onButton || lever is not null || place.Width < 4 || place.Height < 4 ? null : Painter.Charts.PictureOf(chart, place.Size, CellZoom, Metrics.Pixel).HitAt(p.X - place.X, p.Y - place.Y, 12);
+            _pointedAt = r;
+            now = (info.Drawing.Index, hit?.Series ?? -1, hit?.Point ?? -1, onButton, lever?.Index ?? NoLever);
         }
         if (now != _pointed)
         {
@@ -45,7 +71,7 @@ public sealed partial class SheetGrid
     /// <summary>The button on a chart that enlarges it: at the upper right corner of what is seen of the chart. Null where there is no room for it.</summary>
     private Rect? ZoomButton(PictureInfo picture, Pane p)
     {
-        var size = Math.Clamp(34 * Place.Zoom, 32, 56);
+        var size = Math.Clamp(34 * CellZoom, 32, 56);
         // The handle for sizing at the corner stays free.
         const double Inset = HandleSize + 3;
         return picture.Chart is not null && Rect.Intersect(_drawer.PictureRect(picture.Drawing, p), p.Clip) is { IsEmpty: false } seen && seen.Width >= (2 * size) + Inset && seen.Height >= size + (2 * Inset)
@@ -92,12 +118,21 @@ public sealed partial class SheetGrid
         }
     }
 
+    /// <summary>The button of a chart under the mouse stands out.</summary>
+    private void DrawPointedLever(DrawingContext dc)
+    {
+        if (_drag is null && _pointed is { Lever: not NoLever } p && ChartWithIndex(p.Index) is { } info && PointedRect(info) is { } r && _drawer.RoomOf(info.Chart!, r).Boxes.FirstOrDefault(b => b.Index == p.Lever) is { } box)
+        {
+            LeverBar.Draw(dc, box, true, Painter.Texts.PixelsPerDip);
+        }
+    }
+
     private void DrawPointedValue(DrawingContext dc)
     {
-        if (_drag is null && _editor.Session is null && _pointed is { Series: >= 0 } p && ChartWithIndex(p.Index) is { } info && RectOf(info) is { } r && PictureOf(info) is { } picture
+        if (_drag is null && _editor.Session is null && _pointed is { Series: >= 0 } p && ChartWithIndex(p.Index) is { } info && PointedRect(info) is { } r && PictureOf(info) is { } picture
             && picture.Hits.FirstOrDefault(h => h.Series == p.Series && h.Point == p.Point) is { } hit)
         {
-            ChartTip.Draw(dc, info.Chart!, picture, hit, _drawer.OnPixels(r), new Rect(_rowHead, _colHead, Math.Max(0, RenderSize.Width - _rowHead), Math.Max(0, RenderSize.Height - _colHead)), 1, Painter.Texts.PixelsPerDip);
+            ChartTip.Draw(dc, info.Chart!, picture, hit, _drawer.RoomOf(info.Chart!, r).Chart, new Rect(_rowHead, _colHead, Math.Max(0, RenderSize.Width - _rowHead), Math.Max(0, RenderSize.Height - _colHead)), 1, Painter.Texts.PixelsPerDip);
         }
     }
 }

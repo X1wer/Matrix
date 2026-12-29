@@ -401,7 +401,7 @@ internal sealed class OldLooks
             {
                 // Its length, itself included, stands in front.
                 var next = r.Left - r.Short();
-                var code = r.Text();
+                var code = Formats.FormatRules.Healed(r.Text());
                 r.Skip(Math.Max(0, r.Left - next));
                 number = new XElement(N + "numFmt", new XAttribute("numFmtId", FormatNumber(code)), new XAttribute("formatCode", code));
             }

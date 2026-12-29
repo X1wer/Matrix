@@ -13,7 +13,7 @@ public delegate Val FunctionBody(Eval e, Val[] args);
 /// A function the program can calculate. <see cref="Signature"/> tells what each argument is: n a number, s a text,
 /// b true or false, v any single value, r a reference or array as it is, a the same but worked out as an array even in an
 /// ordinary formula; p a number and q true or false for the functions that were an add-in once: one cell at most, no truth value
-/// for a number, and #N/A when something is missing that has to be there (o: a number that may be missing all the same). What follows a '|' repeats. "!" at the start: the
+/// for a number, and #N/A when something is missing that has to be there (o: a number that may be missing all the same; c: a complex number). What follows a '|' repeats. "!" at the start: the
 /// function wants to see errors itself.
 /// </summary>
 public sealed record FunctionInfo(string Name, string Hungarian, int Min, int Max, string Signature, FunctionCategory Category, FunctionBody? Body)
@@ -28,6 +28,9 @@ public sealed record FunctionInfo(string Name, string Hungarian, int Min, int Ma
 
     /// <summary>The name in files: newer functions have a mark in front.</summary>
     public string FileName { get; init; } = Name;
+
+    /// <summary>Only the Excel of Microsoft 365 has it; Excel 2024 shows its last result, and #NAME? once it works the cell out.</summary>
+    public bool IsNewest { get; } = Name is "GROUPBY" or "PIVOTBY" or "PERCENTOF" or "TRIMRANGE" or "REGEXTEST" or "REGEXEXTRACT" or "REGEXREPLACE";
 
     public bool SeesErrors => Signature.StartsWith('!');
 
@@ -62,7 +65,7 @@ public static partial class FunctionTable
         "CHOOSEROWS", "COMBINA", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COT", "COTH", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP",
         "ENCODEURL", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FILTERXML", "FLOOR.MATH", "FLOOR.PRECISE",
         "FIELDVALUE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE", "GAUSS", "GROUPBY", "HSTACK", "HYPGEOM.DIST", "IFNA", "IFS",
-        "IMAGE", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV", "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL",
+        "IMAGE", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA", "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV", "MAKEARRAY", "MAP", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL",
         "MUNIT", "NEGBINOM.DIST", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTOF",
         "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI", "PIVOTBY", "POISSON.DIST", "QUARTILE.EXC", "QUARTILE.INC", "QUERYSTRING", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE",
         "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "RRI", "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SKEW.P", "SORTBY", "STDEV.P", "STDEV.S", "STOCKHISTORY", "SWITCH", "T.DIST",
@@ -75,6 +78,7 @@ public static partial class FunctionTable
         AddLogic();
         AddMath();
         AddStatistics();
+        AddForecasts();
         AddText();
         AddDates();
         AddLookup();
@@ -83,6 +87,10 @@ public static partial class FunctionTable
         AddBonds();
         AddArrays();
         AddDatabase();
+        AddComplex();
+        AddBessel();
+        AddEastern();
+        AddGrouping();
     }
 
     public static IReadOnlyCollection<FunctionInfo> All => ByName.Values;
@@ -107,6 +115,9 @@ public static partial class FunctionTable
             ByPlainHungarian.TryAdd(Plain(n), info);
         }
     }
+
+    /// <summary>What stands in files in front of the name of a function that is given on by its name alone.</summary>
+    internal const string GivenOn = "_xleta.";
 
     public static string WithoutPrefix(string name)
     {

@@ -224,6 +224,11 @@ public class BigFileTests(ITestOutputHelper output)
         Same(total + (1000 - quantity) * price, sum.ValueAt(0, 0));
         Took("undone", () => book.History.Undo());
         Same(total, sum.ValueAt(0, 0));
+        book.Calculator.MostForTables = TimeSpan.FromMinutes(1);
+        Took("grouped by a formula", () => ed.SetInput(sum, 0, 5, "=GROUPBY(Tételek!D:D;Tételek!G:G;SZUM;3)"));
+        Took("a table made by a formula", () => ed.SetInput(sum, 0, 9, $"=PIVOTBY(Tételek!C2:C{rows + 1};Tételek!D2:D{rows + 1};Tételek!G2:G{rows + 1};ÁTLAG)"));
+        Same(total, Enumerable.Range(1, 60).Select(r => sum.ValueAt(r, 6)).Last(v => v.IsNumber));
+        Took("both taken away", () => ed.Clear(sum, [new Area(0, 5, 0, 5), new Area(0, 9, 0, 9)]));
         Took("sorted by price", () => ed.Sort(s, new Area(0, 0, rows, 6), [new Matrix.Sheets.Editing.SortKey(5, false)], true));
         Same(total, sum.ValueAt(0, 0));
         Say($"  held: {Held() - before} MB");

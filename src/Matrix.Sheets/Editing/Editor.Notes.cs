@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml.Linq;
 using Matrix.Common.Ooxml;
 using Matrix.Sheets.Files;
+using Matrix.Sheets.Formulas;
 using Matrix.Sheets.Macros;
 using Matrix.Sheets.Model;
 using XText = Matrix.Sheets.Files.XText;
@@ -24,6 +25,20 @@ public sealed partial class Editor
     public static CellPos Owner(Sheet sheet, CellPos at) => sheet.MergeAt(at.Row, at.Col)?.TopLeft ?? at;
 
     private void CheckObjects(Sheet sheet) => CheckMay(sheet, Permissions.Objects);
+
+    /// <summary>Why notes, pictures and the like cannot be changed on a sheet; null when they can.</summary>
+    public EditRefusedException? ObjectRefusal(Sheet sheet)
+    {
+        try
+        {
+            CheckObjects(sheet);
+            return null;
+        }
+        catch (EditRefusedException e)
+        {
+            return e;
+        }
+    }
 
     /// <summary>
     /// Writes the note of a cell; an empty text takes it away. The name of an author at its beginning stays. New notes
@@ -70,6 +85,38 @@ public sealed partial class Editor
             var part = package.RelOfKind(home, "comments")!.Target;
             var xml = package.Xml(part)!;
             Rewrite(xml.Descendants().First(e => e.Name.LocalName == "comment" && IsAt(e, at)), old.Prefix + text);
+            package.Set(part, xml);
+            Book.SetPackage(package);
+        });
+    }
+
+    /// <summary>Gives several notes another text in one go. Each by itself would read and write all notes of the sheet again, and there may be thousands.</summary>
+    internal void SetNotes(Sheet sheet, IReadOnlyList<(CellPos At, string Text)> notes)
+    {
+        if (notes.Count < 2 || Recorder is not null || notes.Any(n => n.Text.Trim().Length == 0 || n.Text.Length > MaxNoteLength))
+        {
+            // One by one, as a recording has them, and as they are deleted or refused.
+            foreach (var (at, text) in notes)
+            {
+                SetNote(sheet, at, text);
+            }
+            return;
+        }
+        CheckObjects(sheet);
+        Do("undo.note", sheet, Area.Of(notes[0].At.Row, notes[0].At.Col), () =>
+        {
+            var package = Book.Package!.Clone();
+            var part = package.RelOfKind(sheet.Part!, "comments")!.Target;
+            var xml = package.Xml(part)!;
+            var texts = notes.ToDictionary(n => n.At, n => n.Text.ReplaceLineEndings("\n").TrimEnd());
+            foreach (var comment in xml.Descendants().Where(e => e.Name.LocalName == "comment").ToList())
+            {
+                WorkGuard.Tick();
+                if (A1.TryCell((string?)comment.Attribute("ref") ?? "", out var r, out var c) && texts.TryGetValue(new CellPos(r, c), out var text) && sheet.Notes.At(r, c) is { IsThread: false } old && old.Body != text)
+                {
+                    Rewrite(comment, old.Prefix + text);
+                }
+            }
             package.Set(part, xml);
             Book.SetPackage(package);
         });

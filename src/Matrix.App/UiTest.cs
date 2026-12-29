@@ -52,6 +52,8 @@ internal sealed partial class UiTest(ShellHost host)
             {
                 File.Delete(f);
             }
+            Note("      desktop: " + TestDesktop.NameOfThis());
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((w, _) => KeepUp((Window)w)));
             host.Picker = _picker;
             host.Settings.Update(s => (s.Language, s.Theme, s.TextScale) = ("hu", ThemeChoice.Light, 1));
             Loc.Instance.SetLanguage("hu");
@@ -61,12 +63,14 @@ internal sealed partial class UiTest(ShellHost host)
                 // The window goes on during every edit, however short: whatever may come in between comes in between.
                 (WorkbookViewModel.AlwaysAside, ShellViewModel.Patience, ShellViewModel.TypingPatience) = (true, 0, 0);
             }
+            // The bar about a missing dictionary would come in every part of the test on a computer without a Hungarian one; it has a part of its own.
+            host.Settings.UpdateModule("sheets", new SheetsSettings { ToldMissing = ["hu-HU", "en-US"] });
             _window = host.NewWindow();
             _window.WindowStartupLocation = WindowStartupLocation.Manual;
             (_window.Width, _window.Height) = (1380, 880);
             await Settle(500);
             var args = Environment.GetCommandLineArgs();
-            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyz123456789+=d";
+            var part = Array.IndexOf(args, "--part") is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : "abcefghijklmnopqrstuvxyz123456789+=%d";
             if (part.Contains('a'))
             {
                 await Part("typing", Typing);
@@ -233,6 +237,86 @@ internal sealed partial class UiTest(ShellHost host)
             {
                 await Part("review of 0.3.0", Review);
             }
+            if (part.Contains('%'))
+            {
+                await Part("several sheets together, and added up", Together);
+            }
+            if (part.Contains('_'))
+            {
+                await Part("groups, calculations and totals in pivot tables", PivotParts);
+            }
+            if (part.Contains('~'))
+            {
+                await Part("charts of pivot tables", PivotCharts);
+            }
+            if (part.Contains('#'))
+            {
+                await Part("cells to check, formulas shown, numbers out of other files", Checking);
+            }
+            if (part.Contains(','))
+            {
+                await Part("what if: cases, tables, looking ahead", WhatIf);
+            }
+            if (part.Contains('^'))
+            {
+                await Part("spelling while typing", WordsWhileTyping);
+            }
+            if (part.Contains(';'))
+            {
+                await Part("kinds of charts one does not meet every day", RareCharts);
+            }
+            if (part.Contains('-'))
+            {
+                await Part("groups made by formulas, formulas that take long", Groupings);
+            }
+            if (part.Contains('{'))
+            {
+                await Part("the window cut in two, pages on the screen, the whole screen", Views);
+            }
+            if (part.Contains('W'))
+            {
+                await Part("views where nobody looks, a random walk among them", ViewsAgain);
+            }
+            if (part.Contains('&'))
+            {
+                await Part("the same where it is not usual", ViewsElsewhere);
+            }
+            if (part.Contains('}'))
+            {
+                await Part("macros of Excel that start by themselves", ExcelStarts);
+            }
+            if (part.Contains(')'))
+            {
+                await Part("macros of Excel and other workbooks", ExcelOthers);
+            }
+            if (part.Contains('('))
+            {
+                await Part("macros of Excel that start at the worst moment", StartsAtWorst);
+            }
+            if (part.Contains('['))
+            {
+                await Part("macros of Excel that want a workbook at the worst moment", LendingAtWorst);
+            }
+            if (part.Contains(']'))
+            {
+                await Part("diagrams of words, icons, tied lines, groups", Drawings);
+            }
+            if (part.Contains('L'))
+            {
+                await Part("windows that cannot be drawn, rules that never end, the largest letters", LastWork);
+            }
+            if (part.Contains('R'))
+            {
+                await Part("macros that start by themselves, forms and two windows at the worst moment", LastCorners);
+            }
+            if (part.Contains('Q'))
+            {
+                await Part("keys pressed while the window is busy, pages at the end", WhileBusy);
+            }
+            if (part.Contains('P'))
+            {
+                await Part("somebody who presses everything", PressedByHand);
+            }
             if (part.Contains('w'))
             {
                 await Part("a million rows", Big);
@@ -266,9 +350,21 @@ internal sealed partial class UiTest(ShellHost host)
     /// <summary>Who has looked at a workbook while another thread was changing it.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _near = new();
 
+    private bool _hearsCircles, _makesCircles;
+    private readonly List<string> _circles = [];
+
     private async Task Part(string name, Func<Task> run)
     {
         Note("== " + name);
+        if (!_hearsCircles)
+        {
+            _hearsCircles = true;
+            ObservableObject.Circled += what =>
+            {
+                _circles.Add(what);
+                Check(_makesCircles, "a list has set itself off again and again: " + what);
+            };
+        }
         Matrix.Sheets.Model.Workbook.Trespassed ??= () =>
         {
             // The way from the window to it, without what WPF does in between.
@@ -292,6 +388,51 @@ internal sealed partial class UiTest(ShellHost host)
         _checks++;
         _failed += ok ? 0 : 1;
         Note((ok ? "ok    " : "FAIL  ") + what);
+        if (!ok)
+        {
+            Note("      " + Around());
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInput info);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size, Time;
+    }
+
+    /// <summary>
+    /// What may have come in between from outside: somebody working at the computer holds a key down (it counts for keys that are pressed here as well), or has got hold of the window. Only
+    /// whether, and since when; not which key.
+    /// </summary>
+    private string Around()
+    {
+        var last = new LastInput { Size = 8 };
+        var idle = GetLastInputInfo(ref last) ? unchecked((uint)Environment.TickCount - last.Time) : 0;
+        return $"held: {Keyboard.Modifiers}; the computer was used {idle} ms ago; the window: {_window.Width:0}x{_window.Height:0}, {_window.WindowState}, active {_window.IsActive}, mouse over it {_window.IsMouseOver}";
+    }
+
+    private readonly HashSet<Window> _keptUp = [];
+
+    /// <summary>No test puts a window away, and one that is away has no keyboard: whoever does it from outside is told of, and the window comes back.</summary>
+    private void KeepUp(Window window)
+    {
+        if (!_keptUp.Add(window))
+        {
+            return;
+        }
+        window.Closed += (_, _) => _keptUp.Remove(window);
+        window.StateChanged += (_, _) =>
+        {
+            if (window.WindowState == WindowState.Minimized)
+            {
+                var own = new System.Diagnostics.StackTrace().GetFrames().Select(f => f.GetMethod()?.DeclaringType?.FullName + "." + f.GetMethod()?.Name).Where(n => n.StartsWith("Matrix.", StringComparison.Ordinal) && !n.Contains(nameof(KeepUp), StringComparison.Ordinal)).Take(6);
+                Note($"      put away on the desktop {TestDesktop.NameOfThis()}: {window.Title}; on the way: {string.Join(" < ", own)}");
+                window.Dispatcher.BeginInvoke(() => window.WindowState = WindowState.Normal);
+            }
+        };
     }
 
     /// <summary>Written line by line, so the report tells where a test that never ended was.</summary>
@@ -1687,7 +1828,8 @@ internal sealed partial class UiTest(ShellHost host)
         var bad = Path.Combine(OutDir, "hibas.xlsx");
         File.WriteAllBytes(bad, [0x89, 0x50, 0x4E, 0x47, .. Enumerable.Range(0, 400).Select(i => (byte)(i * 7))]);
         Shell.OpenPathCommand.Execute(bad);
-        await Settle(300);
+        await Until(() => Shell.Dialog is not null, "a file that cannot be opened is told of");
+        await Settle(200);
         await Shot("cannot-open");
         Same(Loc.F("Open_Damaged", "hibas.xlsx"), Shell.Dialog?.Text, "a file that is not what its name says");
         await Answer(-1);

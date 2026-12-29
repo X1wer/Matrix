@@ -25,6 +25,8 @@ public sealed record RemarkText(string Head, string Text);
 /// </summary>
 public sealed class NotePanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private readonly Action _changed;
     private (Sheet Sheet, CellPos At) _cell;
     private string _text = "";
@@ -73,6 +75,11 @@ public sealed class NotePanel : PanelViewModel
 
     public string Text { get => _text; set => Set(ref _text, value); }
 
+    /// <summary>Why nothing can be written here: that is said before somebody has written for minutes.</summary>
+    public string? Locked => Book.IsWorksheet && Editor.ObjectRefusal(_cell.Sheet) is { } e ? WorkbookViewModel.Said(e) : null;
+
+    public bool IsLocked => Locked is not null;
+
     private void Read()
     {
         _kept = _text = Note is { IsThread: false } n ? n.Body : "";
@@ -91,18 +98,28 @@ public sealed class NotePanel : PanelViewModel
             return;
         }
         // From now on it counts as kept: writing it tells everybody that something has changed, this panel as well.
+        // Meanwhile the panel may come to another cell already: what belongs together is held here.
+        var ((sheet, at), text, before) = (_cell, _text, _kept);
         _kept = _text;
-        if (!Book.Book.Sheets.Contains(_cell.Sheet))
+        if (!Book.Book.Sheets.Contains(sheet))
         {
             return;
         }
         try
         {
-            Editor.SetNote(_cell.Sheet, _cell.At, _text);
+            Editor.SetNote(sheet, at, text);
+            if (sheet.Notes.At(at.Row, at.Col) is { IsThread: false } written)
+            {
+                Book.CorrectNote(sheet, at, written.Body, before);
+            }
         }
         catch (EditRefusedException e)
         {
             Book.Refuse(e);
+            // What has been written stays there, to be copied or put somewhere else.
+            _kept = before;
+            RaiseAll();
+            return;
         }
         Read();
     }
@@ -372,6 +389,8 @@ public sealed class PictureItem : ObservableObject
 /// <summary>What lies on the sheet, to be chosen, moved, sized, described and deleted without a mouse as well.</summary>
 public sealed class PicturesPanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private readonly Action _changed;
     private readonly Action _chosen;
     private Sheet _sheet;
@@ -496,7 +515,7 @@ public sealed class PicturesPanel : PanelViewModel
     public override void Commit()
     {
         if (_selected is not { Info.Drawing: { CanChange: true } d } || _description.Trim() == d.Description
-            || !Book.Book.Sheets.Contains(_sheet) || !Book.PicturesOf(_sheet).Any(p => p.Drawing.Index == d.Index && p.Name == _selected.Info.Name))
+            || !Book.Book.Sheets.Contains(_sheet) || !Book.PicturesOf(_sheet).Any(p => p.Drawing.Index == d.Index && Editor.IsSameName(p.Name, _selected.Info.Name)))
         {
             return;
         }

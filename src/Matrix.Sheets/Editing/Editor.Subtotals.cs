@@ -223,7 +223,7 @@ public sealed partial class Editor
             {
                 WorkGuard.Tick();
                 if (cell.Formula?.Tree is { } tree && Rewriter.Any(tree, n => n is CallNode { Name: "SUM" or "SUMIF" or "SUMIFS" or "SUMPRODUCT" } f && f.Args.Any(x => x is AreaNode a
-                    && (a.Sheet is null ? s : Book.FindSheet(a.Sheet.Name)) == list.Sheet && a.At(r, c) is { } area && columns.Any(col => col >= area.Col1 && col <= area.Col2) && rows.Exists(row => row >= area.Row1 && row <= area.Row2))))
+                    && (a.Sheet is null ? s : a.Sheet.Book is null ? Book.FindSheet(a.Sheet.Name) : null) == list.Sheet && a.At(r, c) is { } area && columns.Any(col => col >= area.Col1 && col <= area.Col2) && rows.Exists(row => row >= area.Row1 && row <= area.Row2))))
                 {
                     return (s, new CellPos(r, c));
                 }

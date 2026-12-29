@@ -23,7 +23,10 @@
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource MxAccentBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-            <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden" />
+            <Grid>
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden" />
+              <s:WordLines x:Name="PART_Words" />
+            </Grid>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -33,6 +36,24 @@
   <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource Body}">
     <Setter Property="Margin" Value="2,12,0,4" />
     <Setter Property="FontSize" Value="17" />
+  </Style>
+  <Style x:Key="PanelStep" TargetType="TextBlock" BasedOn="{StaticResource Label}">
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Margin" Value="2,20,0,4" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style x:Key="PanelPlace" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource MxSelectedBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,8" />
+  </Style>
+  <Style x:Key="PanelWarning" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource MxCautionBackBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MxCautionBrush}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="Margin" Value="0,14,0,0" />
   </Style>
   <Style x:Key="PanelButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -59,6 +80,20 @@
     <Setter Property="FontSize" Value="18" />
     <Setter Property="Margin" Value="0" />
   </Style>
+
+  <!-- A name and what comes out for it. -->
+  <DataTemplate x:Key="ResultLine" DataType="{x:Type p:SummaryLine}">
+    <Border BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="0,0,0,1" Padding="4,4">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Result}" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" Margin="12,0,0,0" />
+        <TextBlock Text="{Binding Name}" FontSize="17" TextWrapping="Wrap" />
+      </DockPanel>
+    </Border>
+  </DataTemplate>
+  <!-- A sentence. -->
+  <DataTemplate x:Key="SaidTemplate">
+    <TextBlock Text="{Binding}" FontSize="17" TextWrapping="Wrap" Margin="0,2,0,6" />
+  </DataTemplate>
 
   <!-- ===== Find and replace ===== -->
   <DataTemplate DataType="{x:Type p:FindPanel}">
@@ -260,6 +295,27 @@
     </StackPanel>
   </DataTemplate>
 
+  <!-- ===== Breaks between pages ===== -->
+  <DataTemplate DataType="{x:Type p:BreaksPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{Binding Summary}" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" s:Live.Setting="Polite" />
+      <TextBlock Style="{StaticResource Subtle}" Text="{l:T Breaks_None}" Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" Margin="2,8,0,0" />
+      <StackPanel Visibility="{Binding HasChosen, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Breaks_Hint}" FontSize="17" Margin="0,8,0,0" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Breaks_List}" FontWeight="Bold" Margin="2,14,0,4" />
+        <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding Items}" SelectedItem="{Binding Chosen}" MaxHeight="264" VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="{l:T Breaks_List}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding UpCommand}"><TextBlock Text="{Binding UpText}" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DownCommand}"><TextBlock Text="{Binding DownText}" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding HereCommand}"><TextBlock Text="{Binding HereText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DropCommand}"><TextBlock Text="{l:T Breaks_Drop}" /></Button>
+      </StackPanel>
+      <Separator Margin="0,20,0,8" />
+      <Button Style="{StaticResource PanelButton}" Command="{Binding AddCommand}" CommandParameter="row"><TextBlock Text="{l:T Breaks_AddRow}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding AddCommand}" CommandParameter="col"><TextBlock Text="{l:T Breaks_AddCol}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding ClearCommand}"><TextBlock Text="{l:T Break_Clear}" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
   <!-- ===== Colouring rules ===== -->
   <DataTemplate DataType="{x:Type p:RulesPanel}">
     <StackPanel>
@@ -275,6 +331,7 @@
               <StackPanel>
                 <TextBlock Text="{Binding Text}" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding Where}" FontSize="16" Foreground="{DynamicResource MxSubtleTextBrush}" TextWrapping="Wrap" MaxHeight="66" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{l:T Rules_Slow}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding IsSlow, Converter={StaticResource VisibleWhen}}" />
                 <WrapPanel Margin="0,6,0,0">
                   <p:RuleSample Sample="{Binding Sample}" VerticalAlignment="Center" Margin="0,2,8,2" />
                   <Button Style="{StaticResource Tool}" Focusable="True" CommandParameter="{Binding}" Command="{Binding DataContext.GoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{l:T Rules_Go}" AutomationProperties.Name="{l:T Rules_Go}"><s:Symbol Glyph="&#xE72A;" /></Button>
@@ -392,6 +449,7 @@
               <StackPanel>
                 <TextBlock Text="{Binding Text}" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" TextWrapping="Wrap" MaxHeight="100" TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Where}" FontSize="16" Foreground="{DynamicResource MxSubtleTextBrush}" TextWrapping="Wrap" MaxHeight="66" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{l:T Check_Slow}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="{Binding IsSlow, Converter={StaticResource VisibleWhen}}" />
                 <WrapPanel Margin="0,6,0,0">
                   <Button Style="{StaticResource Tool}" Focusable="True" CommandParameter="{Binding}" Command="{Binding DataContext.GoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{l:T Rules_Go}" AutomationProperties.Name="{l:T Rules_Go}"><s:Symbol Glyph="&#xE72A;" /></Button>
                   <Button Style="{StaticResource Tool}" Focusable="True" Visibility="{Binding CanChange, Converter={StaticResource VisibleWhen}}" CommandParameter="{Binding}" Command="{Binding DataContext.ChangeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{l:T Rules_Change}" AutomationProperties.Name="{l:T Rules_Change}"><s:Symbol Glyph="&#xE70F;" /></Button>
@@ -585,7 +643,8 @@
       </StackPanel>
       <StackPanel Visibility="{Binding IsThread, Converter={StaticResource HiddenWhen}}">
         <TextBlock Style="{StaticResource Body}" Text="{Binding Author}" FontSize="17" Margin="2,12,0,0" Visibility="{Binding Author, Converter={StaticResource VisibleWhen}}" />
-        <TextBox Style="{StaticResource PanelLines}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="120" MaxHeight="360" Margin="0,12,0,0" SpellCheck.IsEnabled="False" AutomationProperties.Name="{l:T Note_Text}" />
+        <Border Background="{DynamicResource MxCautionBackBrush}" CornerRadius="8" Padding="12,8" Margin="0,12,0,0" Visibility="{Binding Locked, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Locked}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <TextBox Style="{StaticResource PanelLines}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" IsReadOnly="{Binding IsLocked, Mode=OneWay}" MinHeight="120" MaxHeight="360" Margin="0,12,0,0" SpellCheck.IsEnabled="False" s:WordLines.Help="{Binding Book.WordHelp}" AutomationProperties.Name="{l:T Note_Text}" />
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Note_Hint}" Margin="2,8,0,0" />
       </StackPanel>
       <Button Style="{StaticResource PanelMain}" Command="{Binding DoneCommand}"><TextBlock Text="{l:T Note_Done}" /></Button>
@@ -905,6 +964,54 @@
         <Button Style="{StaticResource PanelButton}" Command="{Binding AgainCommand}"><TextBlock Text="{Binding AgainText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
       </StackPanel>
       <TextBlock Style="{StaticResource Subtle}" Text="{l:T Spell_Scope}" Margin="2,14,0,0" />
+      <Button Style="{StaticResource PanelButton}" Command="{Binding OptionsCommand}" Margin="0,18,0,0"><TextBlock Text="{l:T Words_Options}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate x:Key="WordList"><TextBlock Text="{Binding}" FontSize="17" TextWrapping="Wrap" /></DataTemplate>
+  <DataTemplate DataType="{x:Type p:SpellingOptionsPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Words_StepMarks}" Margin="2,0,0,4" />
+      <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Marks}" Content="{l:T Words_Marks}" />
+      <TextBlock Style="{StaticResource Subtle}" Text="{l:T Words_MarksHint}" Margin="2,4,0,0" />
+      <TextBlock Style="{StaticResource Label}" Text="{l:T Spell_Language}" />
+      <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" AutomationProperties.Name="{l:T Spell_Language}" />
+      <Border Style="{StaticResource PanelWarning}" Visibility="{Binding State, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Text="{Binding State}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" />
+      </Border>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding PanelCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Words_GoThrough}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+
+      <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Words_StepCorrects}" Margin="2,28,0,4" />
+      <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Corrects}" Content="{l:T Words_Corrects}" />
+      <TextBlock Style="{StaticResource Subtle}" Text="{l:T Words_CorrectsHint}" Margin="2,4,0,0" />
+      <StackPanel IsEnabled="{Binding Corrects}">
+        <CheckBox Style="{StaticResource Check}" Margin="0,12,0,0" IsChecked="{Binding Capitals}" Content="{l:T Words_Capitals}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Words_StepPairs}" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Words_PairsHint}" Margin="2,0,0,0" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Words_From}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding From, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" AutomationProperties.Name="{l:T Words_From}" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Words_To}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding To, UpdateSourceTrigger=PropertyChanged}" MaxLength="300" AutomationProperties.Name="{l:T Words_To}" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,8,0,0" s:Live.Setting="Assertive" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding AddCommand}"><TextBlock Text="{l:T Words_Add}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <StackPanel Visibility="{Binding HasPairs, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Words_Pairs}" FontWeight="Bold" Margin="2,18,0,4" />
+          <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding Pairs}" SelectedItem="{Binding Pair}" ItemTemplate="{StaticResource WordList}" MaxHeight="220" AutomationProperties.Name="{l:T Words_Pairs}" />
+          <Button Style="{StaticResource PanelButton}" Command="{Binding DropPairCommand}"><TextBlock Text="{l:T Words_DropPair}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Visibility="{Binding HasLeft, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Words_StepLeft}" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Words_LeftHint}" Margin="2,0,0,4" />
+        <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding LeftWords}" SelectedItem="{Binding Left}" ItemTemplate="{StaticResource WordList}" MaxHeight="220" AutomationProperties.Name="{l:T Words_StepLeft}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DropLeftCommand}"><TextBlock Text="{l:T Words_DropLeft}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+      <StackPanel Visibility="{Binding HasKnown, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Words_StepKnown}" Margin="2,28,0,4" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Spell_KeepHint}" Margin="2,0,0,4" />
+        <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding KnownWords}" SelectedItem="{Binding Known}" ItemTemplate="{StaticResource WordList}" MaxHeight="220" AutomationProperties.Name="{l:T Words_StepKnown}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DropKnownCommand}"><TextBlock Text="{l:T Words_DropKnown}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
     </StackPanel>
   </DataTemplate>
 
@@ -928,14 +1035,38 @@
         <ListBox Style="{StaticResource ShapeGallery}" ItemsSource="{Binding Kinds}" SelectedItem="{Binding New}" MaxHeight="330" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{l:T Shape_Step1}" />
         <StackPanel Visibility="{Binding NewHasWords, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{StaticResource Label}" Text="{l:T Shape_Step2}" FontWeight="Bold" Margin="2,18,0,4" />
-          <TextBox Style="{StaticResource PanelLines}" Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="64" MaxHeight="180" AutomationProperties.Name="{l:T Shape_Step2}" />
+          <TextBox Style="{StaticResource PanelLines}" Text="{Binding NewText, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="64" MaxHeight="180" s:WordLines.Help="{Binding Book.WordHelp}" AutomationProperties.Name="{l:T Shape_Step2}" />
         </StackPanel>
         <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,16,0,0"><TextBlock Text="{l:T Shape_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Shape_NewHint}" Margin="2,12,0,0" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Shape_MoreKinds}" FontWeight="Bold" Margin="2,22,0,4" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DiagramCommand}"><TextBlock Text="{l:T Diagram_Button}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding IconCommand}"><TextBlock Text="{l:T Icon_Button}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding ConnectCommand}"><TextBlock Text="{l:T Connect_Button}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding JoinShapesCommand}"><TextBlock Text="{l:T Joined_Button}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
       </StackPanel>
 
       <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
         <TextBlock Style="{StaticResource Body}" Text="{Binding GroupNote}" FontSize="17" Margin="2,0,0,8" Visibility="{Binding GroupNote, Converter={StaticResource VisibleWhen}}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding ListCommand}" Margin="0,0,0,4" Visibility="{Binding IsDiagram, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Shape_ToList}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeApartCommand}" Margin="0,0,0,8" Visibility="{Binding IsGroup, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Joined_TakeApart}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <StackPanel Visibility="{Binding CanTie, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,18">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Shape_Ties}" FontWeight="Bold" Margin="2,0,0,4" />
+          <TextBlock Style="{StaticResource Body}" Text="{l:T Shape_TiesHint}" FontSize="17" Margin="2,0,0,8" />
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Tie_BeginShape}" Margin="2,4,0,4" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding TieShapes}" SelectedItem="{Binding BeginShape}" AutomationProperties.Name="{l:T Tie_BeginShape}" />
+          <StackPanel Visibility="{Binding HasBegin, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource Label}" Text="{l:T Tie_BeginSite}" Margin="2,8,0,4" />
+            <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding BeginSites}" SelectedItem="{Binding BeginSite}" AutomationProperties.Name="{l:T Tie_BeginSite}" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Tie_EndShape}" Margin="2,14,0,4" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding TieShapes}" SelectedItem="{Binding EndShape}" AutomationProperties.Name="{l:T Tie_EndShape}" />
+          <StackPanel Visibility="{Binding HasEnd, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource Label}" Text="{l:T Tie_EndSite}" Margin="2,8,0,4" />
+            <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding EndSites}" SelectedItem="{Binding EndSite}" AutomationProperties.Name="{l:T Tie_EndSite}" />
+          </StackPanel>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding ShortestCommand}" Margin="0,12,0,0"><TextBlock Text="{l:T Tie_Shortest}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        </StackPanel>
         <StackPanel Visibility="{Binding LinkNote, Converter={StaticResource VisibleWhen}}" Margin="0,0,0,12">
           <TextBlock Style="{StaticResource Body}" Text="{Binding LinkNote}" FontSize="17" Margin="2,0,0,0" />
           <Button Style="{StaticResource PanelButton}" Command="{Binding OpenLinkCommand}"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE71B;" Size="20" /><TextBlock Text="{l:T Shape_OpenLink}" Margin="10,0,0,0" /></StackPanel></Button>
@@ -943,7 +1074,7 @@
         <StackPanel Visibility="{Binding HasWords, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{StaticResource Label}" Text="{l:T Shape_Words}" FontWeight="Bold" Margin="2,0,0,4" />
           <TextBlock Style="{StaticResource Body}" Text="{Binding CellNote}" FontSize="17" Margin="2,0,0,8" Visibility="{Binding CellNote, Converter={StaticResource VisibleWhen}}" />
-          <p:EndTextBox Style="{StaticResource PanelLines}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="84" MaxHeight="220" AutomationProperties.Name="{l:T Shape_Words}" />
+          <p:EndTextBox Style="{StaticResource PanelLines}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="32000" MinHeight="84" MaxHeight="220" s:WordLines.Help="{Binding Book.WordHelp}" AutomationProperties.Name="{l:T Shape_Words}" />
           <Grid Margin="0,10,0,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Sizes}" SelectedItem="{Binding Size}" ToolTip="{l:T Shape_TextSize}" AutomationProperties.Name="{l:T Shape_TextSize}" />
@@ -1001,14 +1132,149 @@
           <Button Style="{StaticResource PanelButton}" Margin="3" Command="{Binding OrderCommand}" CommandParameter="Backward"><TextBlock Text="{l:T Shape_OrderBackward}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         </UniformGrid>
 
+        <Button Style="{StaticResource PanelButton}" Command="{Binding ConnectCommand}" Margin="0,18,0,0" Visibility="{Binding CanConnect, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Connect_Menu}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding JoinShapesCommand}"><TextBlock Text="{l:T Joined_Menu}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <StackPanel Visibility="{Binding CanChangeKind, Converter={StaticResource VisibleWhen}}">
-          <Button Style="{StaticResource PanelButton}" Command="{Binding OthersCommand}" Margin="0,18,0,0"><TextBlock Text="{Binding OthersText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding OthersCommand}"><TextBlock Text="{Binding OthersText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
           <ListBox Style="{StaticResource ShapeGallery}" ItemsSource="{Binding Others}" SelectedItem="{Binding Other}" MaxHeight="300" ScrollViewer.VerticalScrollBarVisibility="Auto" Margin="0,8,0,0" Visibility="{Binding ShowsOthers, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{l:T Shape_Others}" />
         </StackPanel>
         <Button Style="{StaticResource PanelButton}" Command="{Binding PicturesCommand}"><TextBlock Text="{l:T Shape_Place}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <Button Style="{StaticResource PanelButton}" Command="{Binding NewCommand}"><TextBlock Text="{l:T Shape_New}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <Button Style="{StaticResource PanelButton}" Command="{Binding DeleteCommand}" Margin="0,16,0,0"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE74D;" Size="20" /><TextBlock Text="{l:T Shape_Delete}" Margin="10,0,0,0" TextWrapping="Wrap" /></StackPanel></Button>
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Shape_Keys}" Margin="2,14,0,0" />
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:ShapeTick}">
+    <StackPanel Margin="0,3">
+      <CheckBox Style="{StaticResource Check}" IsChecked="{Binding IsOn}" IsEnabled="{Binding CanJoin}" AutomationProperties.Name="{Binding Spoken}"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></CheckBox>
+      <TextBlock Style="{StaticResource Subtle}" Text="{Binding Why}" Margin="36,0,0,4" Visibility="{Binding Why, Converter={StaticResource VisibleWhen}}" />
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:TogetherShapesPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Joined_Hint}" FontSize="17" Margin="2,0,0,8" />
+      <Border Style="{StaticResource PanelWarning}" Visibility="{Binding IsTooFew, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Joined_TooFew}" FontSize="17" TextWrapping="Wrap" /></Border>
+      <StackPanel Visibility="{Binding HasEnough, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource PanelStep}" Text="{Binding State}" s:Live.Setting="Polite" />
+        <UniformGrid Columns="2" Margin="0,2,0,6">
+          <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}" Margin="0,4,4,0"><Button.CommandParameter><sys:Boolean>True</sys:Boolean></Button.CommandParameter><TextBlock Text="{l:T Filter_All}" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}" Margin="4,4,0,0"><Button.CommandParameter><sys:Boolean>False</sys:Boolean></Button.CommandParameter><TextBlock Text="{l:T Filter_NoneOfThem}" /></Button>
+        </UniformGrid>
+        <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding Items}" MaxHeight="380" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="{l:T Joined_Title}">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="Focusable" Value="False" />
+              <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}" />
+              <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="6,0" /></ControlTemplate></Setter.Value></Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+        </ListBox>
+        <Border Style="{StaticResource PanelWarning}" Margin="0,8,0,0" Visibility="{Binding Warning, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Warning}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <Button Style="{StaticResource PanelMain}" Command="{Binding JoinCommand}" Margin="0,16,0,0"><TextBlock Text="{l:T Joined_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:ConnectPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Connect_Hint}" FontSize="17" Margin="2,0,0,8" />
+      <Border Style="{StaticResource PanelWarning}" Visibility="{Binding IsTooFew, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Connect_TooFew}" FontSize="17" TextWrapping="Wrap" /></Border>
+      <StackPanel Visibility="{Binding HasEnough, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Connect_From}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Shapes}" SelectedItem="{Binding From}" AutomationProperties.Name="{l:T Connect_From}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Connect_To}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Shapes}" SelectedItem="{Binding To}" AutomationProperties.Name="{l:T Connect_To}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding SwapCommand}"><TextBlock Text="{l:T Connect_Swap}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Connect_Kind}" />
+        <ListBox Style="{StaticResource ShapeGallery}" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" AutomationProperties.Name="{l:T Connect_Kind}" />
+        <TextBlock Style="{StaticResource Body}" Text="{Binding Next}" FontSize="17" FontWeight="Bold" Margin="2,14,0,0" s:Live.Setting="Polite" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,10,0,0"><TextBlock Text="{l:T Connect_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <Style x:Key="IconGallery" TargetType="ListBox" BasedOn="{StaticResource LookGallery}">
+    <Setter Property="ItemTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <StackPanel Width="84" ToolTip="{Binding Text}">
+            <p:IconSample Icon="{Binding}" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
+          </StackPanel>
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <DataTemplate DataType="{x:Type p:IconPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Label}" Text="{l:T Icon_Search}" Margin="2,0,0,4" />
+      <TextBox Style="{StaticResource PanelField}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" MaxLength="60" AutomationProperties.Name="{l:T Icon_Search}" />
+      <TextBlock Style="{StaticResource Body}" FontSize="17" Margin="2,10,0,0" Text="{Binding NothingFound}" Visibility="{Binding NothingFound, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+      <ListBox Style="{StaticResource IconGallery}" ItemsSource="{Binding Icons}" SelectedItem="{Binding Icon}" MaxHeight="420" ScrollViewer.VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" AutomationProperties.Name="{l:T Icon_List}" />
+      <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Icon_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      <TextBlock Style="{StaticResource Subtle}" Text="{l:T Icon_Hint}" Margin="2,12,0,0" />
+      <Button Style="{StaticResource PanelButton}" Command="{Binding LookCommand}" Margin="0,12,0,0"><TextBlock Text="{l:T Icon_Look}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
+  <Style x:Key="DiagramGallery" TargetType="ListBox" BasedOn="{StaticResource LookGallery}">
+    <Setter Property="ItemTemplate">
+      <Setter.Value>
+        <DataTemplate>
+          <StackPanel Width="112" ToolTip="{Binding Text}">
+            <p:DiagramSample Kind="{Binding}" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Text}" FontSize="15" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2,0,0" />
+          </StackPanel>
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <DataTemplate DataType="{x:Type p:DiagramPanel}">
+    <StackPanel>
+      <StackPanel Visibility="{Binding IsForeign, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Diagram_Foreign}" FontSize="17" Margin="2,0,0,8" />
+        <StackPanel Visibility="{Binding CanTakeOver, Converter={StaticResource VisibleWhen}}">
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TakeOverCommand}"><TextBlock Text="{l:T Diagram_TakeOver}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <TextBlock Style="{StaticResource Subtle}" Text="{l:T Diagram_TakeOverHint}" Margin="2,8,0,0" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Visibility="{Binding IsBroken, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Diagram_Broken}" FontSize="17" Margin="2,0,0,8" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding LookCommand}"><TextBlock Text="{l:T Diagram_Look}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeApartCommand}"><TextBlock Text="{l:T Joined_TakeApart}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+      <StackPanel Visibility="{Binding HasList, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Diagram_Step1}" FontWeight="Bold" Margin="2,0,0,4" />
+        <ListBox Style="{StaticResource DiagramGallery}" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" AutomationProperties.Name="{l:T Diagram_Step1}" />
+        <TextBlock Style="{StaticResource Body}" Text="{Binding Use}" FontSize="17" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Diagram_Step2}" FontWeight="Bold" Margin="2,18,0,4" />
+        <p:ListTextBox Style="{StaticResource PanelLines}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" MaxLength="20000" MinHeight="150" MaxHeight="340" s:WordLines.Help="{Binding Book.WordHelp}" AutomationProperties.Name="{l:T Diagram_Step2}" AutomationProperties.HelpText="{l:T Diagram_ListHint}" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,4,0,0" s:Live.Setting="Polite" />
+        <UniformGrid Columns="2" Margin="-3,6,-3,0">
+          <Button Style="{StaticResource PanelButton}" Margin="3" Command="{Binding HigherCommand}" ToolTip="{l:T Diagram_HigherHint}" AutomationProperties.HelpText="{l:T Diagram_HigherHint}"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE72B;" Size="18" /><TextBlock Text="{l:T Diagram_Higher}" Margin="8,0,0,0" /></StackPanel></Button>
+          <Button Style="{StaticResource PanelButton}" Margin="3" Command="{Binding DeeperCommand}" ToolTip="{l:T Diagram_DeeperHint}" AutomationProperties.HelpText="{l:T Diagram_DeeperHint}"><StackPanel Orientation="Horizontal"><TextBlock Text="{l:T Diagram_Deeper}" Margin="0,0,8,0" /><s:Symbol Glyph="&#xE72A;" Size="18" /></StackPanel></Button>
+        </UniformGrid>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Diagram_ListHint}" Margin="2,8,0,0" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Diagram_Colors}" Margin="2,16,0,4" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Colors}" SelectedItem="{Binding Color}" AutomationProperties.Name="{l:T Diagram_Colors}" />
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Diagram_Size}" Margin="2,12,0,4" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Sizes}" SelectedItem="{Binding Size}" AutomationProperties.Name="{l:T Diagram_Size}" />
+      </StackPanel>
+      <StackPanel Visibility="{Binding IsNew, Converter={StaticResource VisibleWhen}}">
+        <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,16,0,0"><TextBlock Text="{l:T Diagram_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Diagram_NewHint}" Margin="2,12,0,0" />
+      </StackPanel>
+      <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Diagram_Live}" Margin="2,12,0,0" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding LookCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Diagram_Look}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding PicturesCommand}"><TextBlock Text="{l:T Shape_Place}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding NewCommand}"><TextBlock Text="{l:T Diagram_New}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DeleteCommand}" Margin="0,16,0,0"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE74D;" Size="20" /><TextBlock Text="{l:T Shape_Delete}" Margin="10,0,0,0" TextWrapping="Wrap" /></StackPanel></Button>
       </StackPanel>
     </StackPanel>
   </DataTemplate>
@@ -1046,17 +1312,22 @@
   <DataTemplate DataType="{x:Type p:NewChartPanel}">
     <StackPanel>
       <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Step1}" FontWeight="Bold" Margin="2,0,0,4" />
-      <TextBlock Style="{StaticResource Body}" Text="{l:T Chart_Step1Hint}" FontSize="17" Margin="2,0,0,8" />
+      <TextBlock Style="{StaticResource Body}" Text="{Binding Step1Hint}" FontSize="17" Margin="2,0,0,8" />
       <Border Background="{DynamicResource MxSelectedBrush}" CornerRadius="8" Padding="12,8" Visibility="{Binding HasSource, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding SourceText}" FontSize="18" TextWrapping="Wrap" MaxHeight="76" TextTrimming="CharacterEllipsis" s:Live.Setting="Polite" /></Border>
       <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,4,0,0" s:Live.Setting="Polite" />
+      <Border Style="{StaticResource PanelWarning}" Visibility="{Binding StillText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding StillText}" FontSize="17" TextWrapping="Wrap" /></Border>
       <Button Style="{StaticResource PanelButton}" Command="{Binding PickCommand}"><TextBlock Text="{Binding PickText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
       <TextBlock Style="{StaticResource Body}" Text="{Binding PickHint}" FontSize="17" Margin="2,8,0,0" Visibility="{Binding IsPicking, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
       <StackPanel Visibility="{Binding HasSource, Converter={StaticResource VisibleWhen}}">
         <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChartLines}" Focusable="False" />
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Step2}" FontWeight="Bold" Margin="2,22,0,4" />
-        <ListBox Style="{StaticResource FormGallery}" ItemsSource="{Binding Forms}" SelectedItem="{Binding Form}" AutomationProperties.Name="{l:T Chart_Step2}" />
+        <ListBox Style="{StaticResource FormGallery}" ItemsSource="{Binding ShownForms}" SelectedItem="{Binding Form}" AutomationProperties.Name="{l:T Chart_Step2}" />
         <TextBlock Style="{StaticResource Body}" Text="{Binding Use}" FontSize="17" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding FormProblem}" Visibility="{Binding FormProblem, Converter={StaticResource VisibleWhen}}" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        <Border Style="{StaticResource PanelPlace}" Margin="0,8,0,0" Visibility="{Binding Reading, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Reading}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <TextBlock Style="{StaticResource Body}" Text="{Binding Prices}" FontSize="17" Margin="2,8,0,0" Visibility="{Binding Prices, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding FormsCommand}" Visibility="{Binding HasMoreForms, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding FormsText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Step3}" FontWeight="Bold" Margin="2,22,0,4" />
         <TextBox Style="{StaticResource PanelField}" Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" MaxLength="255" TextWrapping="Wrap" AutomationProperties.Name="{l:T Chart_Step3}" />
@@ -1081,18 +1352,45 @@
       </StackPanel>
 
       <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
+        <StackPanel Visibility="{Binding IsTied, Converter={StaticResource VisibleWhen}}">
+          <Border Style="{StaticResource PanelPlace}" Margin="0,0,0,10"><TextBlock Text="{Binding TieText}" FontSize="17" TextWrapping="Wrap" /></Border>
+          <Border Style="{StaticResource PanelWarning}" Margin="0,0,0,10" Visibility="{Binding TieProblem, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TieProblem}" FontSize="17" TextWrapping="Wrap" /></Border>
+          <StackPanel Visibility="{Binding HasLevers, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource Label}" Text="{l:T Lever_Title}" FontWeight="Bold" Margin="2,4,0,0" />
+            <ItemsControl ItemsSource="{Binding Levers}" Focusable="False" AutomationProperties.Name="{l:T Lever_Title}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><Button Style="{StaticResource PanelButton}" Command="{Binding Command}" AutomationProperties.Name="{Binding Spoken}"><DockPanel><s:Symbol DockPanel.Dock="Right" Glyph="{Binding Glyph}" Size="18" Margin="10,0,0,0" /><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /></DockPanel></Button></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <CheckBox Style="{StaticResource Check}" Margin="0,14,0,0" IsChecked="{Binding HasButtons}" AutomationProperties.Name="{l:T Chart_Buttons}"><TextBlock Text="{l:T Chart_Buttons}" TextWrapping="Wrap" /></CheckBox>
+          </StackPanel>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TurnTableCommand}" Visibility="{Binding CanTurnTable, Converter={StaticResource VisibleWhen}}" ToolTip="{l:T Chart_TurnTableHint}"><TextBlock Text="{l:T Chart_TurnTable}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TableCommand}" Visibility="{Binding HasTable, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Lever_ToTable}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <TextBlock Style="{StaticResource Body}" Text="{Binding TiePie}" FontSize="17" Margin="2,12,0,0" Visibility="{Binding TiePie, Converter={StaticResource VisibleWhen}}" />
+          <Border Height="20" />
+        </StackPanel>
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Chart_Moving}" Margin="2,0,0,12" Visibility="{Binding IsOnSheet, Converter={StaticResource VisibleWhen}}" />
         <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Kind}" FontWeight="Bold" Margin="2,0,0,4" />
-        <ListBox Style="{StaticResource FormGallery}" ItemsSource="{Binding Forms}" SelectedItem="{Binding Form}" AutomationProperties.Name="{l:T Chart_Kind}" />
+        <ListBox Style="{StaticResource FormGallery}" ItemsSource="{Binding ShownForms}" SelectedItem="{Binding Form}" AutomationProperties.Name="{l:T Chart_Kind}" />
         <TextBlock Style="{StaticResource Body}" Text="{Binding Use}" FontSize="17" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        <Border Style="{StaticResource PanelPlace}" Margin="0,8,0,0" Visibility="{Binding Reading, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Reading}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <TextBlock Style="{StaticResource Body}" Text="{Binding Prices}" FontSize="17" Margin="2,8,0,0" Visibility="{Binding Prices, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+        <Border Style="{StaticResource PanelWarning}" Margin="0,12,0,0" Visibility="{Binding OtherPrices, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding OtherPrices}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding PricesCommand}" Visibility="{Binding OtherPrices, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Chart_PricesFix}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding FormsCommand}" Visibility="{Binding HasMoreForms, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding FormsText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Border Style="{StaticResource PanelWarning}" Margin="0,12,0,0" Visibility="{Binding KeptText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding KeptText}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <Border Style="{StaticResource PanelWarning}" Margin="0,12,0,0" Visibility="{Binding UnseenText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding UnseenText}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <Border Style="{StaticResource PanelWarning}" Margin="0,12,0,0" Visibility="{Binding LeftOutText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding LeftOutText}" FontSize="17" TextWrapping="Wrap" /></Border>
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Heading}" FontWeight="Bold" Margin="2,20,0,4" />
         <TextBox Style="{StaticResource PanelField}" Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" MaxLength="255" TextWrapping="Wrap" AutomationProperties.Name="{l:T Chart_Heading}" />
 
-        <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Data}" FontWeight="Bold" Margin="2,20,0,4" />
-        <Border Background="{DynamicResource MxSelectedBrush}" CornerRadius="8" Padding="12,8"><TextBlock Text="{Binding SourceText}" FontSize="18" TextWrapping="Wrap" MaxHeight="100" TextTrimming="CharacterEllipsis" /></Border>
-        <Button Style="{StaticResource PanelButton}" Command="{Binding PickCommand}"><TextBlock Text="{Binding PickText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
-        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChartLines}" Focusable="False" />
+        <StackPanel Visibility="{Binding IsOfCells, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Data}" FontWeight="Bold" Margin="2,20,0,4" />
+          <Border Background="{DynamicResource MxSelectedBrush}" CornerRadius="8" Padding="12,8"><TextBlock Text="{Binding SourceText}" FontSize="18" TextWrapping="Wrap" MaxHeight="100" TextTrimming="CharacterEllipsis" /></Border>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding PickCommand}"><TextBlock Text="{Binding PickText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ChartLines}" Focusable="False" />
+        </StackPanel>
 
         <StackPanel Visibility="{Binding HasBins, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{StaticResource Label}" Text="{l:T Bins_Title}" FontWeight="Bold" Margin="2,20,0,4" />
@@ -1114,6 +1412,16 @@
           </Grid>
           <TextBlock Style="{StaticResource Subtle}" Text="{l:T Bins_Hint}" Margin="2,8,0,0" />
           <p:ProblemText Style="{StaticResource ErrorText}" Text="{Binding SeriesProblem}" Visibility="{Binding SeriesProblem, Converter={StaticResource VisibleWhen}}" Margin="2,8,0,0" s:Live.Setting="Assertive" />
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding HasBoxes, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Box_Title}" FontWeight="Bold" Margin="2,20,0,0" TextWrapping="Wrap" />
+          <CheckBox Style="{StaticResource Check}" Margin="2,8,0,0" IsChecked="{Binding BoxOutliers}" AutomationProperties.Name="{l:T Box_Outliers}"><TextBlock Text="{l:T Box_Outliers}" TextWrapping="Wrap" /></CheckBox>
+          <CheckBox Style="{StaticResource Check}" Margin="2,8,0,0" IsChecked="{Binding BoxMean}" AutomationProperties.Name="{l:T Box_Mean}"><TextBlock Text="{l:T Box_Mean}" TextWrapping="Wrap" /></CheckBox>
+          <CheckBox Style="{StaticResource Check}" Margin="2,8,0,0" IsChecked="{Binding BoxLine}" AutomationProperties.Name="{l:T Box_Line}"><TextBlock Text="{l:T Box_Line}" TextWrapping="Wrap" /></CheckBox>
+          <CheckBox Style="{StaticResource Check}" Margin="2,8,0,0" IsChecked="{Binding BoxInner}" AutomationProperties.Name="{l:T Box_Inner}"><TextBlock Text="{l:T Box_Inner}" TextWrapping="Wrap" /></CheckBox>
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Box_Quarters}" Margin="2,12,0,4" TextWrapping="Wrap" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Quarters}" SelectedItem="{Binding QuartersOf}" AutomationProperties.Name="{l:T Box_Quarters}" />
         </StackPanel>
 
         <StackPanel Visibility="{Binding HasTotals, Converter={StaticResource VisibleWhen}}">
@@ -1142,7 +1450,9 @@
 
         <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Legend}" FontWeight="Bold" Margin="2,20,0,4" />
         <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Legends}" SelectedItem="{Binding Legend}" AutomationProperties.Name="{l:T Chart_Legend}" />
-        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Values}" Content="{Binding ValuesText}" Margin="0,14,0,0" />
+        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding Values}" Content="{Binding ValuesText}" Margin="0,14,0,0" Visibility="{Binding CanValues, Converter={StaticResource VisibleWhen}}" />
+        <CheckBox Style="{StaticResource Check}" IsChecked="{Binding HasBelow}" Margin="0,14,0,0" Visibility="{Binding CanTable, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{l:T Chart_TableBelow}"><TextBlock Text="{l:T Chart_TableBelow}" TextWrapping="Wrap" /></CheckBox>
+        <TextBlock Style="{StaticResource ErrorText}" Text="{l:T Chart_TableHidden}" Margin="2,6,0,0" Visibility="{Binding IsTableHidden, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
 
         <StackPanel Visibility="{Binding HasSeries, Converter={StaticResource VisibleWhen}}">
           <Button Style="{StaticResource PanelButton}" Command="{Binding SeriesCommand}" Margin="0,18,0,0"><TextBlock Text="{Binding SeriesButton}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
@@ -1154,8 +1464,10 @@
             <StackPanel Visibility="{Binding CanMark, Converter={StaticResource VisibleWhen}}">
               <TextBlock Style="{StaticResource Label}" Text="{l:T Chart_Mark}" Margin="2,14,0,4" />
               <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Marks}" SelectedItem="{Binding Mark}" AutomationProperties.Name="{l:T Chart_Mark}" />
-              <CheckBox Style="{StaticResource Check}" IsChecked="{Binding OwnAxis}" Margin="0,14,0,0" AutomationProperties.Name="{l:T Chart_OwnAxis}"><TextBlock Text="{l:T Chart_OwnAxis}" TextWrapping="Wrap" /></CheckBox>
-              <TextBlock Style="{StaticResource Subtle}" Text="{l:T Chart_OwnAxisHint}" Margin="2,4,0,0" />
+              <StackPanel Visibility="{Binding CanOwnAxis, Converter={StaticResource VisibleWhen}}">
+                <CheckBox Style="{StaticResource Check}" IsChecked="{Binding OwnAxis}" Margin="0,14,0,0" AutomationProperties.Name="{l:T Chart_OwnAxis}"><TextBlock Text="{l:T Chart_OwnAxis}" TextWrapping="Wrap" /></CheckBox>
+                <TextBlock Style="{StaticResource Subtle}" Text="{l:T Chart_OwnAxisHint}" Margin="2,4,0,0" />
+              </StackPanel>
             </StackPanel>
             <StackPanel Visibility="{Binding CanTrend, Converter={StaticResource VisibleWhen}}">
               <TextBlock Style="{StaticResource Label}" Text="{l:T Trend_Title}" Margin="2,16,0,4" />
@@ -1171,8 +1483,33 @@
                 <TextBox Style="{StaticResource PanelField}" Text="{Binding TrendForward, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T Trend_Forward}" />
                 <CheckBox Style="{StaticResource Check}" IsChecked="{Binding TrendWords}" Margin="0,14,0,0" AutomationProperties.Name="{l:T Trend_Words}"><TextBlock Text="{l:T Trend_Words}" TextWrapping="Wrap" /></CheckBox>
               </StackPanel>
-              <p:ProblemText Style="{StaticResource ErrorText}" Text="{Binding SeriesProblem}" Visibility="{Binding SeriesProblem, Converter={StaticResource VisibleWhen}}" Margin="2,8,0,0" s:Live.Setting="Assertive" />
             </StackPanel>
+            <StackPanel Visibility="{Binding CanErrors, Converter={StaticResource VisibleWhen}}">
+              <TextBlock Style="{StaticResource Label}" Text="{l:T Error_Title}" Margin="2,16,0,4" TextWrapping="Wrap" />
+              <StackPanel Visibility="{Binding HasErrorWays, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Style="{StaticResource Label}" Text="{l:T Error_Way}" Margin="2,4,0,4" />
+                <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding ErrorWays}" SelectedItem="{Binding ErrorWay}" AutomationProperties.Name="{l:T Error_Way}" Margin="0,0,0,10" />
+              </StackPanel>
+              <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding ErrorKinds}" SelectedItem="{Binding ErrorOf}" AutomationProperties.Name="{l:T Error_Title}" />
+              <StackPanel Visibility="{Binding HasErrors, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Style="{StaticResource Body}" Text="{Binding ErrorUse}" FontSize="17" Margin="2,6,0,0" s:Live.Setting="Polite" />
+                <StackPanel Visibility="{Binding AmountText, Converter={StaticResource VisibleWhen}}">
+                  <TextBlock Style="{StaticResource Label}" Text="{Binding AmountText}" TextWrapping="Wrap" Margin="2,12,0,4" />
+                  <TextBox Style="{StaticResource PanelField}" Text="{Binding ErrorAmount, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding AmountText}" />
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasErrorEnds, Converter={StaticResource VisibleWhen}}">
+                  <TextBlock Style="{StaticResource Label}" Text="{l:T Error_Ends}" Margin="2,12,0,4" />
+                  <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding ErrorEndsAll}" SelectedItem="{Binding ErrorEndsOf}" AutomationProperties.Name="{l:T Error_Ends}" />
+                </StackPanel>
+                <StackPanel Visibility="{Binding HasErrorCells, Converter={StaticResource VisibleWhen}}">
+                  <TextBlock Style="{StaticResource Label}" Text="{Binding PlusText}" Margin="2,12,0,4" TextWrapping="Wrap" />
+                  <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding PlusCells}" SelectedItem="{Binding PlusOf}" AutomationProperties.Name="{Binding PlusText}" />
+                  <TextBlock Style="{StaticResource Label}" Text="{Binding MinusText}" Margin="2,12,0,4" TextWrapping="Wrap" />
+                  <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding MinusCells}" SelectedItem="{Binding MinusOf}" AutomationProperties.Name="{Binding MinusText}" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+            <p:ProblemText Style="{StaticResource ErrorText}" Text="{Binding SeriesProblem}" Visibility="{Binding SeriesProblem, Converter={StaticResource VisibleWhen}}" Margin="2,8,0,0" s:Live.Setting="Assertive" />
           </StackPanel>
         </StackPanel>
 
@@ -1336,24 +1673,6 @@
   <DataTemplate DataType="{x:Type p:ColumnTick}">
     <CheckBox Style="{StaticResource Check}" Margin="0,2" IsChecked="{Binding IsOn}" Content="{Binding Text}" />
   </DataTemplate>
-  <Style x:Key="PanelStep" TargetType="TextBlock" BasedOn="{StaticResource Label}">
-    <Setter Property="FontWeight" Value="Bold" />
-    <Setter Property="Margin" Value="2,20,0,4" />
-    <Setter Property="TextWrapping" Value="Wrap" />
-  </Style>
-  <Style x:Key="PanelPlace" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource MxSelectedBrush}" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="12,8" />
-  </Style>
-  <Style x:Key="PanelWarning" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource MxCautionBackBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource MxCautionBrush}" />
-    <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="Padding" Value="12,8" />
-    <Setter Property="Margin" Value="0,14,0,0" />
-  </Style>
   <!-- ===== Names ===== -->
   <DataTemplate DataType="{x:Type p:NamesPanel}">
     <StackPanel>
@@ -1437,6 +1756,227 @@
     </StackPanel>
   </DataTemplate>
 
+  <!-- ===== Cases ===== -->
+  <DataTemplate x:Key="CaseLineTemplate" DataType="{x:Type p:CaseLine}">
+    <Border BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="0,0,0,1" Padding="4,6">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" VerticalAlignment="Top" Margin="6,0,0,0" CommandParameter="{Binding}" Command="{Binding DataContext.ForgetCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{Binding RemoveText}" AutomationProperties.Name="{Binding RemoveText}" Visibility="{Binding CanRemove, Converter={StaticResource VisibleWhen}}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
+        <StackPanel>
+          <TextBlock Text="{Binding Where}" FontSize="17" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding What}" FontSize="17" TextWrapping="Wrap">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource MxSubtleTextBrush}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsNew}" Value="True"><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="{DynamicResource MxTextBrush}" /></DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type p:CasesPanel}">
+    <StackPanel>
+      <StackPanel Visibility="{Binding IsList, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Cases_Hint}" FontSize="17" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Cases_None}" FontSize="17" Margin="0,12,0,0" Visibility="{Binding HasNone, Converter={StaticResource VisibleWhen}}" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding NewCommand}" Visibility="{Binding HasNone, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Cases_New}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <StackPanel Visibility="{Binding HasCases, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_List}" />
+          <ItemsControl ItemsSource="{Binding Items}" Focusable="False" AutomationProperties.Name="{l:T Cases_List}" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type p:CaseItem}">
+                <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="18" GroupName="CaseItems" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Comment}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource MxHeadingWeight}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Comment}" FontSize="16" TextWrapping="Wrap" Visibility="{Binding Comment, Converter={StaticResource VisibleWhen}}" />
+                  </StackPanel>
+                </RadioButton>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,10,0,0" s:Live.Setting="Assertive" />
+        <StackPanel Visibility="{Binding HasChosen, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_Would}" />
+          <ItemsControl ItemsSource="{Binding Changes}" ItemTemplate="{StaticResource CaseLineTemplate}" Focusable="False" />
+          <StackPanel Visibility="{Binding HasResults, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_Results}" />
+            <ItemsControl ItemsSource="{Binding Results}" ItemTemplate="{StaticResource CaseLineTemplate}" Focusable="False" />
+          </StackPanel>
+          <Border Style="{StaticResource PanelWarning}" Visibility="{Binding HasWarnings, Converter={StaticResource VisibleWhen}}"><ItemsControl ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource SaidTemplate}" Focusable="False" /></Border>
+          <CheckBox Style="{StaticResource Check}" IsChecked="{Binding OverFormulas}" Visibility="{Binding HasFormulas, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Cases_OverFormulas}" TextWrapping="Wrap" /></CheckBox>
+          <TextBlock Style="{StaticResource Body}" Text="{Binding Note}" FontSize="17" Margin="2,12,0,0" Visibility="{Binding Note, Converter={StaticResource VisibleWhen}}" />
+          <Border Style="{StaticResource PanelPlace}" Margin="0,14,0,0" Visibility="{Binding IsShown, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Cases_IsShown}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+          <Button Style="{StaticResource PanelMain}" Command="{Binding ShowCommand}" Visibility="{Binding CanShow, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Cases_Show}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" CommandParameter="result" Visibility="{Binding OffersResult, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TakeResult}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding ChangeCommand}"><TextBlock Text="{l:T Cases_Edit}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding DeleteCommand}"><TextBlock Text="{l:T Cases_Delete}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        </StackPanel>
+        <StackPanel Visibility="{Binding HasCases, Converter={StaticResource VisibleWhen}}" Margin="0,16,0,0">
+          <Button Style="{StaticResource PanelButton}" Command="{Binding NewCommand}"><TextBlock Text="{l:T Cases_New}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding CompareCommand}"><TextBlock Text="{l:T Cases_Compare}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <TextBlock Style="{StaticResource Subtle}" Text="{l:T Cases_CompareHint}" Margin="2,6,0,0" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Visibility="{Binding IsWriting, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Heading}" Text="{Binding WriteTitle}" FontSize="21" TextWrapping="Wrap" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_Name}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="255" AutomationProperties.Name="{l:T Cases_Name}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_Cells}" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Cases_CellsHint}" Margin="2,0,0,4" />
+        <ItemsControl x:Name="WriteLines" ItemsSource="{Binding Writes}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type p:CaseCellLine}">
+              <StackPanel Margin="0,6,0,2">
+                <TextBlock Text="{Binding Where}" FontSize="17" TextWrapping="Wrap" Margin="2,0,0,2" />
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" Margin="4,0,0,0" CommandParameter="{Binding}" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{Binding RemoveText}" AutomationProperties.Name="{Binding RemoveText}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
+                  <TextBox Style="{StaticResource PanelField}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Where}" />
+                </DockPanel>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+          <ItemsControl.Style>
+            <Style TargetType="ItemsControl">
+              <Style.Triggers><Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+            </Style>
+          </ItemsControl.Style>
+        </ItemsControl>
+        <TextBlock Text="{l:T Cases_NoCells}" TextWrapping="Wrap" Margin="2,4,0,0">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
+              <Setter Property="FontSize" Value="17" />
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Style.Triggers><DataTrigger Binding="{Binding Writes.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <TextBlock Style="{StaticResource Body}" Text="{Binding WrongSheet}" FontSize="17" Margin="2,8,0,0" Visibility="{Binding WrongSheet, Converter={StaticResource VisibleWhen}}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" CommandParameter="cells" Visibility="{Binding OffersCells, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TakeCells}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Cases_Comment}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Comment, UpdateSourceTrigger=PropertyChanged}" MaxLength="255" TextWrapping="Wrap" AutomationProperties.Name="{l:T Cases_Comment}" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,14,0,0" s:Live.Setting="Assertive" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding SaveCommand}"><TextBlock Text="{l:T Cases_Save}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding CancelCommand}"><TextBlock Text="{l:T Cases_Cancel}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- ===== "What if" tables ===== -->
+  <DataTemplate x:Key="ChangingNumberTemplate" DataType="{x:Type p:ChangingNumber}">
+    <StackPanel>
+      <Border Style="{StaticResource PanelPlace}" Margin="0,0,0,8" Visibility="{Binding CellText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding CellText}" FontSize="18" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+      <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Choices}" SelectedItem="{Binding Chosen}" Visibility="{Binding HasChoices, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{l:T WhatIf_WhichNumber}" />
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate x:Key="NumberRangeTemplate" DataType="{x:Type p:ChangingNumber}">
+    <StackPanel Visibility="{Binding IsSet, Converter={StaticResource VisibleWhen}}">
+      <TextBlock Style="{StaticResource Label}" Text="{l:T WhatIf_From}" />
+      <TextBox Style="{StaticResource PanelField}" Text="{Binding From, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T WhatIf_From}" />
+      <TextBlock Style="{StaticResource Label}" Text="{l:T WhatIf_To}" />
+      <TextBox Style="{StaticResource PanelField}" Text="{Binding To, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T WhatIf_To}" />
+      <TextBlock Style="{StaticResource Label}" Text="{l:T WhatIf_By}" />
+      <TextBox Style="{StaticResource PanelField}" Text="{Binding Step, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T WhatIf_By}" />
+      <TextBlock Style="{StaticResource Body}" Text="{Binding ValuesText}" FontSize="17" Margin="2,8,0,0" s:Live.Setting="Polite" />
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type p:WhatIfTablePanel}">
+    <StackPanel>
+      <StackPanel Visibility="{Binding HasTable, Converter={StaticResource VisibleWhen}}">
+        <Border Style="{StaticResource PanelPlace}"><TextBlock Text="{Binding TableText}" FontSize="18" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <Border Style="{StaticResource PanelWarning}" Visibility="{Binding IsBehind, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T WhatIf_Behind}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <Button Style="{StaticResource PanelMain}" Command="{Binding CatchUpCommand}" Visibility="{Binding IsBehind, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Suspect_Behind_Mend}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource Body}" Text="{l:T WhatIf_How}" FontSize="17" Margin="2,12,0,0" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding NewCommand}" Margin="0,16,0,0"><TextBlock Text="{l:T WhatIf_New}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding DeleteCommand}"><TextBlock Text="{l:T WhatIf_Delete}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+      <StackPanel Visibility="{Binding HasNoTable, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T WhatIf_Hint}" FontSize="17" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T WhatIf_Step1}" />
+        <TextBlock Style="{StaticResource Body}" Text="{l:T WhatIf_NoResult}" FontSize="17" Visibility="{Binding HasNoResult, Converter={StaticResource VisibleWhen}}" />
+        <ItemsControl ItemsSource="{Binding Results}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="{x:Type p:ResultChoice}">
+              <Border Style="{StaticResource PanelPlace}" Margin="0,0,0,6">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" VerticalAlignment="Top" Margin="6,0,0,0" CommandParameter="{Binding}" Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" ToolTip="{Binding RemoveText}" AutomationProperties.Name="{Binding RemoveText}" Visibility="{Binding CanRemove, Converter={StaticResource VisibleWhen}}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
+                  <TextBlock Text="{Binding Text}" FontSize="18" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" CommandParameter="result" Visibility="{Binding OffersResult, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TakeResult}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T WhatIf_Step2}" />
+        <ContentControl Content="{Binding First}" ContentTemplate="{StaticResource ChangingNumberTemplate}" Focusable="False" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" CommandParameter="first" Visibility="{Binding OffersFirst, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TakeNumber}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <ContentControl Content="{Binding First}" ContentTemplate="{StaticResource NumberRangeTemplate}" Focusable="False" />
+        <CheckBox Style="{StaticResource Check}" Margin="0,20,0,0" IsChecked="{Binding HasSecond}"><TextBlock Text="{l:T WhatIf_Second}" TextWrapping="Wrap" /></CheckBox>
+        <StackPanel Visibility="{Binding HasSecond, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Subtle}" Text="{l:T WhatIf_SecondHint}" Margin="2,4,0,0" />
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T WhatIf_Step3}" />
+          <ContentControl Content="{Binding Second}" ContentTemplate="{StaticResource ChangingNumberTemplate}" Focusable="False" />
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" CommandParameter="second" Visibility="{Binding OffersSecond, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding TakeNumber}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <ContentControl Content="{Binding Second}" ContentTemplate="{StaticResource NumberRangeTemplate}" Focusable="False" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T WhatIf_Where}" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="WhatIfWhere" IsChecked="{Binding IsBeside}"><TextBlock Text="{Binding BesideText}" TextWrapping="Wrap" /></RadioButton>
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="WhatIfWhere" IsChecked="{Binding IsHere}"><TextBlock Text="{Binding HereText}" TextWrapping="Wrap" /></RadioButton>
+        <Border Style="{StaticResource PanelWarning}" Visibility="{Binding HasWarnings, Converter={StaticResource VisibleWhen}}"><ItemsControl ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource SaidTemplate}" Focusable="False" /></Border>
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,14,0,0" s:Live.Setting="Assertive" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}"><TextBlock Text="{l:T WhatIf_Make}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- ===== Looking ahead ===== -->
+  <DataTemplate DataType="{x:Type p:ForecastPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Forecast_Hint}" FontSize="17" />
+      <TextBlock Style="{StaticResource Body}" Text="{Binding NoList}" FontSize="17" FontWeight="Bold" Margin="0,12,0,0" Visibility="{Binding NoList, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+      <StackPanel Visibility="{Binding HasList, Converter={StaticResource VisibleWhen}}">
+        <Border Style="{StaticResource PanelPlace}" Margin="0,12,0,0">
+          <StackPanel>
+            <TextBlock Text="{Binding ListText}" FontSize="17" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ResultText}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,0" s:Live.Setting="Polite" />
+          </StackPanel>
+        </Border>
+        <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource ResultLine}" Focusable="False" Margin="0,4,0,0" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{Binding More}" Visibility="{Binding More, Converter={StaticResource VisibleWhen}}" Margin="4,6,0,0" />
+        <Border Style="{StaticResource PanelWarning}" Visibility="{Binding HasWarnings, Converter={StaticResource VisibleWhen}}"><ItemsControl ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource SaidTemplate}" Focusable="False" /></Border>
+        <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Forecast_Go}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Forecast_GoHint}" Margin="2,6,0,0" />
+        <StackPanel Visibility="{Binding HasGaps, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_GapsHow}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="ForecastGaps" IsChecked="{Binding GapsAreBetween}"><TextBlock Text="{l:T Forecast_GapsBetween}" TextWrapping="Wrap" /></RadioButton>
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="ForecastGaps" IsChecked="{Binding GapsAreZero}"><TextBlock Text="{l:T Forecast_GapsZero}" TextWrapping="Wrap" /></RadioButton>
+        </StackPanel>
+        <StackPanel Visibility="{Binding HasRepeats, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_RepeatsHow}" />
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="ForecastRepeats" IsChecked="{Binding IsMean}"><TextBlock Text="{l:T Forecast_RepeatsMean}" TextWrapping="Wrap" /></RadioButton>
+          <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="ForecastRepeats" IsChecked="{Binding IsSum}"><TextBlock Text="{l:T Forecast_RepeatsSum}" TextWrapping="Wrap" /></RadioButton>
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_Ahead}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Ahead, UpdateSourceTrigger=PropertyChanged, Delay=250}" MaxLength="3" AutomationProperties.Name="{l:T Forecast_Ahead}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_What}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding ValueChoices}" SelectedItem="{Binding Value}" AutomationProperties.Name="{l:T Forecast_What}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_When}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding TimeChoices}" SelectedItem="{Binding Time}" AutomationProperties.Name="{l:T Forecast_When}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_Season}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding SeasonChoices}" SelectedItem="{Binding Season}" AutomationProperties.Name="{l:T Forecast_Season}" />
+        <StackPanel Visibility="{Binding IsOwnSeason, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Forecast_SeasonSteps}" TextWrapping="Wrap" />
+          <TextBox Style="{StaticResource PanelField}" Text="{Binding SeasonText, UpdateSourceTrigger=PropertyChanged, Delay=250}" MaxLength="4" AutomationProperties.Name="{l:T Forecast_SeasonSteps}" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Forecast_Certainty}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding CertaintyChoices}" SelectedItem="{Binding Certainty}" AutomationProperties.Name="{l:T Forecast_Certainty}" />
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
   <!-- ===== Where a number comes from ===== -->
   <DataTemplate x:Key="ActiveCell">
     <StackPanel>
@@ -1485,6 +2025,88 @@
   </DataTemplate>
 
   <!-- ===== A formula step by step ===== -->
+  <DataTemplate DataType="{x:Type p:SuspectPanel}">
+    <StackPanel>
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActiveCell}" Focusable="False" />
+      <StackPanel Visibility="{Binding HasCell, Converter={StaticResource VisibleWhen}}">
+        <StackPanel Visibility="{Binding HasSuspect, Converter={StaticResource VisibleWhen}}">
+          <Border Style="{StaticResource PanelWarning}">
+            <StackPanel>
+              <TextBlock Text="{Binding What}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap" s:Live.Setting="Polite" />
+              <TextBlock Text="{Binding Why}" FontSize="17" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+          </Border>
+          <StackPanel Visibility="{Binding Proposal, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Suspect_Instead}" />
+            <TextBlock Text="{Binding Proposal}" FontSize="18" FontFamily="Consolas" TextWrapping="Wrap" Margin="2,0,0,4" />
+            <TextBlock Style="{StaticResource Body}" Text="{Binding Effect}" FontSize="17" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource Body}" Text="{Binding Becomes}" FontSize="17" Margin="0,4,0,0" Visibility="{Binding Becomes, Converter={StaticResource VisibleWhen}}" />
+          <Button Style="{StaticResource PanelMain}" Command="{Binding MendCommand}" Visibility="{Binding MendText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding MendText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding MendAllCommand}" Visibility="{Binding MendAllText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding MendAllText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding TraceCommand}" Visibility="{Binding CanTrace, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Trace_Title}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <StackPanel Visibility="{Binding CanQuieten, Converter={StaticResource VisibleWhen}}">
+            <Button Style="{StaticResource PanelButton}" Command="{Binding QuietCommand}"><TextBlock Text="{l:T Suspect_Quiet}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+            <TextBlock Style="{StaticResource Subtle}" Text="{l:T Suspect_QuietHint}" Margin="2,4,0,0" />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Style="{StaticResource Body}" Text="{Binding State}" FontSize="17" Margin="2,12,0,0" Visibility="{Binding State, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding LoudCommand}" Visibility="{Binding IsQuiet, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Suspect_Loud}" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{Binding Count}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding NextCommand}" Visibility="{Binding HasOthers, Converter={StaticResource VisibleWhen}}"><StackPanel Orientation="Horizontal"><TextBlock Text="{l:T Suspect_Next}" /><s:Symbol Glyph="&#xE72A;" Margin="10,0,0,0" VerticalAlignment="Center" /></StackPanel></Button>
+        <StackPanel Visibility="{Binding HasOthers, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Suspect_Others}" />
+          <ItemsControl ItemsSource="{Binding Others}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource PanelButton}" CommandParameter="{Binding}" Command="{Binding DataContext.GoToCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" HorizontalContentAlignment="Left" AutomationProperties.Name="{Binding Spoken}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Where}" FontWeight="{DynamicResource MxHeadingWeight}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding What}" FontSize="16" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <CheckBox Style="{StaticResource Check}" Margin="0,22,0,0" IsChecked="{Binding IsOn}" Content="{l:T Suspect_On}" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Suspect_OnHint}" Margin="2,4,0,0" />
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type p:OthersPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Others_None}" FontSize="17" Visibility="{Binding HasNone, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel Visibility="{Binding HasItems, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Body}" Text="{l:T Others_Text}" FontSize="17" />
+        <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="{DynamicResource MxBorderBrush}" BorderThickness="2" CornerRadius="8" Padding="12,10" Margin="0,14,0,0">
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
+                  <TextBlock Style="{StaticResource Subtle}" Text="{Binding Uses}" />
+                  <StackPanel Visibility="{Binding HasPath, Converter={StaticResource VisibleWhen}}">
+                    <TextBlock Style="{StaticResource Label}" Text="{Binding PathTitle}" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding Path}" FontSize="17" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <StackPanel Visibility="{Binding HasReally, Converter={StaticResource VisibleWhen}}">
+                    <TextBlock Style="{StaticResource Label}" Text="{l:T Others_Really}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding Really}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <TextBlock Style="{StaticResource Body}" Text="{Binding State}" FontSize="17" Margin="0,8,0,0" Visibility="{Binding State, Converter={StaticResource VisibleWhen}}" />
+                  <Border Style="{StaticResource PanelPlace}" Margin="0,10,0,0" Visibility="{Binding Result, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Result}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+                  <Button Style="{StaticResource PanelMain}" CommandParameter="{Binding}" Command="{Binding DataContext.ReadCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Visibility="{Binding CanRead, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding SpokenRead}"><TextBlock Text="{l:T Others_Read}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                  <Button Style="{StaticResource PanelButton}" CommandParameter="{Binding}" Command="{Binding DataContext.ChooseCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Visibility="{Binding IsBook, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding SpokenChoose}"><TextBlock Text="{l:T Others_Choose}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding ReadAllCommand}" Margin="0,18,0,0" Visibility="{Binding HasSeveral, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Others_ReadAll}" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
   <DataTemplate DataType="{x:Type p:StepsPanel}">
     <StackPanel>
       <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActiveCell}" Focusable="False" />
@@ -1683,15 +2305,6 @@
     </StackPanel>
   </DataTemplate>
 
-  <DataTemplate x:Key="ResultLine" DataType="{x:Type p:SummaryLine}">
-    <Border BorderBrush="{DynamicResource MxSoftBorderBrush}" BorderThickness="0,0,0,1" Padding="4,4">
-      <DockPanel>
-        <TextBlock DockPanel.Dock="Right" Text="{Binding Result}" FontSize="18" FontWeight="{DynamicResource MxHeadingWeight}" Margin="12,0,0,0" />
-        <TextBlock Text="{Binding Name}" FontSize="17" TextWrapping="Wrap" />
-      </DockPanel>
-    </Border>
-  </DataTemplate>
-
   <DataTemplate DataType="{x:Type p:SummaryPanel}">
     <StackPanel>
       <Border Style="{StaticResource PanelPlace}"><TextBlock Text="{Binding TotalsOf}" FontSize="17" TextWrapping="Wrap" /></Border>
@@ -1717,6 +2330,65 @@
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Summary_ToSheetHint}" Margin="2,6,0,0" />
         <Button Style="{StaticResource PanelButton}" Command="{Binding PivotCommand}" Margin="0,16,0,0"><TextBlock Text="{l:T Summary_ToPivot}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
       </StackPanel>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding GatherCommand}" Margin="0,10,0,0"><TextBlock Text="{l:T Menu_Gather}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- ===== Several sheets ===== -->
+  <DataTemplate x:Key="SheetTickTemplate" DataType="{x:Type p:SheetTick}">
+    <CheckBox Style="{StaticResource ChoiceCheck}" FontSize="18" IsChecked="{Binding IsOn}" IsEnabled="{Binding CanChange}" Content="{Binding Text}" />
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:TogetherPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Together_Intro}" FontSize="17" Margin="2,0,0,8" />
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Together_Alone}" FontSize="17" FontWeight="Bold" Margin="2,0,0,8" Visibility="{Binding IsAlone, Converter={StaticResource VisibleWhen}}" />
+      <ItemsControl ItemsSource="{Binding Sheets}" ItemTemplate="{StaticResource SheetTickTemplate}" Focusable="False" />
+      <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}"><TextBlock Text="{l:T Together_All}" /></Button>
+      <Button Style="{StaticResource PanelMain}" Command="{Binding ApartCommand}" Visibility="{Binding IsTogether, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Together_Leave}" /></Button>
+      <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Together_WhatTitle}" />
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Together_What}" FontSize="17" Margin="2,0,0,0" />
+      <StackPanel Visibility="{Binding IsTogether, Converter={StaticResource VisibleWhen}}" Margin="0,8,0,0">
+        <Button Style="{StaticResource PanelButton}" Command="{Binding CopyCommand}"><TextBlock Text="{Binding CopyText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding PrintCommand}"><TextBlock Text="{l:T Together_Print}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding GatherCommand}"><TextBlock Text="{l:T Menu_Gather}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:GatherPanel}">
+    <StackPanel>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Gather_None}" FontSize="17" Margin="2,0,0,0" Visibility="{Binding HasNoSheets, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel Visibility="{Binding HasSheets, Converter={StaticResource VisibleWhen}}">
+        <Border Style="{StaticResource PanelPlace}"><TextBlock Text="{Binding ResultText}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource ResultLine}" Focusable="False" Margin="0,4,0,0" />
+        <Border Style="{StaticResource PanelWarning}" Visibility="{Binding HasWarnings, Converter={StaticResource VisibleWhen}}"><ItemsControl ItemsSource="{Binding Warnings}" ItemTemplate="{StaticResource SaidTemplate}" Focusable="False" /></Border>
+        <Button Style="{StaticResource PanelMain}" Command="{Binding GatherCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Gather_Go}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Gather_Sheets}" />
+        <ItemsControl ItemsSource="{Binding Sheets}" ItemTemplate="{StaticResource SheetTickTemplate}" Focusable="False" />
+        <WrapPanel>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}" Margin="0,8,8,0"><TextBlock Text="{l:T Gather_All}" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding NoneCommand}"><TextBlock Text="{l:T Gather_Nothing}" /></Button>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Gather_By}" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherBy" IsChecked="{Binding IsByPlace}"><TextBlock Text="{l:T Gather_ByPlace}" TextWrapping="Wrap" /></RadioButton>
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherBy" IsChecked="{Binding IsByLabels}"><TextBlock Text="{l:T Gather_ByLabels}" TextWrapping="Wrap" /></RadioButton>
+        <StackPanel Visibility="{Binding HasNameChoices, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Label}" Text="{l:T Gather_Names}" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding NameChoices}" SelectedItem="{Binding NamesFrom}" AutomationProperties.Name="{l:T Gather_Names}" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Gather_Kind}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding Kind}" AutomationProperties.Name="{l:T Gather_Kind}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Gather_How}" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherHow" IsChecked="{Binding IsLive}"><TextBlock Text="{l:T Gather_Live}" TextWrapping="Wrap" /></RadioButton>
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherHow" IsChecked="{Binding IsDone}"><TextBlock Text="{l:T Gather_Finished}" TextWrapping="Wrap" /></RadioButton>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Gather_Where}" />
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherWhere" IsChecked="{Binding IsNew}"><TextBlock Text="{l:T Gather_New}" TextWrapping="Wrap" /></RadioButton>
+        <RadioButton Style="{StaticResource ChoiceRadio}" FontSize="17" GroupName="GatherWhere" IsChecked="{Binding IsHere}"><TextBlock Text="{Binding HereText}" TextWrapping="Wrap" /></RadioButton>
+        <Border Style="{StaticResource PanelWarning}" Visibility="{Binding WhereText, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding WhereText}" FontSize="17" TextWrapping="Wrap" /></Border>
+        <ItemsControl ItemsSource="{Binding Notes}" ItemTemplate="{StaticResource SaidTemplate}" Focusable="False" Margin="2,14,0,0" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding GatherCommand}" Margin="0,14,0,0"><TextBlock Text="{l:T Gather_Go}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
     </StackPanel>
   </DataTemplate>
 
@@ -1729,6 +2401,11 @@
         <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" AutomationProperties.Name="{Binding Label}" />
       </DockPanel>
       <ComboBox Style="{StaticResource PanelChoice}" Margin="0,6,0,0" ItemsSource="{Binding Units}" SelectedItem="{Binding Unit}" AutomationProperties.Name="{Binding UnitLabel}" Visibility="{Binding HasUnits, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel Visibility="{Binding HasTotals, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Pivot_TotalsLabel}" Margin="2,8,0,2" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Unders}" SelectedItem="{Binding Under}" AutomationProperties.Name="{Binding TotalsLabel}" />
+        <ItemsControl ItemsSource="{Binding Ticks}" Focusable="False" Margin="10,6,0,0" Visibility="{Binding HasOwnTotals, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="{Binding TotalsLabel}" />
+      </StackPanel>
     </StackPanel>
   </DataTemplate>
   <DataTemplate x:Key="PivotValueTemplate" DataType="{x:Type p:PivotValueLine}">
@@ -1737,8 +2414,9 @@
         <Button DockPanel.Dock="Right" Style="{StaticResource Tool}" Focusable="True" Margin="4,0,0,0" Command="{Binding RemoveCommand}" ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}" Visibility="{Binding CanRemove, Converter={StaticResource VisibleWhen}}"><s:Symbol Glyph="&#xE711;" Size="16" /></Button>
         <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" AutomationProperties.Name="{l:T Pivot_Value}" />
       </DockPanel>
-      <ComboBox Style="{StaticResource PanelChoice}" Margin="0,6,0,0" ItemsSource="{Binding Functions}" SelectedItem="{Binding Function}" AutomationProperties.Name="{l:T Pivot_Function}" />
+      <ComboBox Style="{StaticResource PanelChoice}" Margin="0,6,0,0" ItemsSource="{Binding Functions}" SelectedItem="{Binding Function}" AutomationProperties.Name="{l:T Pivot_Function}" Visibility="{Binding HasFunctions, Converter={StaticResource VisibleWhen}}" />
       <ComboBox Style="{StaticResource PanelChoice}" Margin="0,6,0,0" ItemsSource="{Binding Shows}" SelectedItem="{Binding Show}" AutomationProperties.Name="{l:T Pivot_Show}" />
+      <TextBlock Style="{StaticResource Subtle}" Text="{Binding AgainstText}" Margin="2,4,0,0" Visibility="{Binding AgainstText, Converter={StaticResource VisibleWhen}}" />
     </StackPanel>
   </DataTemplate>
   <DataTemplate x:Key="PivotSketchTemplate" DataType="{x:Type p:PivotSketchRow}">
@@ -1786,7 +2464,11 @@
         <Button Style="{StaticResource PanelButton}" Command="{Binding RefreshCommand}" Visibility="{Binding IsFresh, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Pivot_Refresh}" /></Button>
         <Button Style="{StaticResource PanelButton}" Command="{Binding SourceCommand}" Visibility="{Binding HasPlace, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Pivot_ToSource}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <Button Style="{StaticResource PanelButton}" Command="{Binding Book.SlicerCommand}" ToolTip="{l:T Tool_SlicerHint}"><TextBlock Text="{l:T Menu_Slicer}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
-        <TextBlock Style="{StaticResource Body}" Text="{l:T Pivot_OnlyRefresh}" FontSize="17" Margin="2,14,0,0" Visibility="{Binding IsOnlyFresh, Converter={StaticResource VisibleWhen}}" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding ChartCommand}" ToolTip="{l:T Pivot_ChartHint}"><TextBlock Text="{l:T Pivot_Chart}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <StackPanel Visibility="{Binding IsOnlyFresh, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource Body}" Text="{l:T Pivot_OnlyRefresh}" FontSize="17" Margin="2,14,0,0" />
+          <TextBlock Style="{StaticResource Body}" Text="{Binding ArrangeReason}" FontSize="17" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        </StackPanel>
       </StackPanel>
 
       <!-- What it is arranged by and works out -->
@@ -1797,7 +2479,14 @@
         <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Pivot_Value}" />
         <ItemsControl ItemsSource="{Binding Values}" ItemTemplate="{StaticResource PivotValueTemplate}" Focusable="False" />
         <Button Style="{StaticResource PanelButton}" Margin="0" Command="{Binding AddValueCommand}" Visibility="{Binding CanAddValue, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Pivot_AddValue}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <CheckBox Style="{StaticResource Check}" Margin="0,14,0,0" IsChecked="{Binding ValuesDown}" Visibility="{Binding HasSeveral, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T Pivot_ValuesDown}" TextWrapping="Wrap" /></CheckBox>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Pivot_KeepsNames}" Margin="2,2,0,4" Visibility="{Binding KeepsNames, Converter={StaticResource VisibleWhen}}" />
+        <StackPanel Visibility="{Binding CanAdd, Converter={StaticResource VisibleWhen}}" Margin="0,10,0,0">
+          <Button Style="{StaticResource PanelButton}" Command="{Binding FieldsCommand}" ToolTip="{l:T Pivot_FieldsHint}"><TextBlock Text="{l:T Menu_PivotFields}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+          <Button Style="{StaticResource PanelButton}" Command="{Binding GroupsCommand}" ToolTip="{l:T Pivot_GroupsHint}"><TextBlock Text="{l:T Menu_PivotGroups}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        </StackPanel>
         <CheckBox Style="{StaticResource Check}" Margin="0,14,0,0" IsChecked="{Binding LargestFirst}"><TextBlock Text="{l:T Pivot_LargestFirst}" TextWrapping="Wrap" /></CheckBox>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Pivot_KeepsOrder}" Margin="2,2,0,4" Visibility="{Binding KeepsOrder, Converter={StaticResource VisibleWhen}}" />
         <TextBlock Style="{StaticResource Label}" Text="{l:T Pivot_Top}" />
         <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Tops}" SelectedItem="{Binding Top}" AutomationProperties.Name="{l:T Pivot_Top}" />
         <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Pivot_Filter}" />
@@ -1812,6 +2501,7 @@
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">
                 <Setter Property="Focusable" Value="False" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="6,0" /></ControlTemplate></Setter.Value></Setter>
               </Style>
             </ListBox.ItemContainerStyle>
@@ -1828,13 +2518,131 @@
         <TextBlock Style="{StaticResource Subtle}" Text="{Binding SketchSize}" Margin="2,6,0,0" />
         <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Pivot_Goal}" />
         <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Goals}" SelectedItem="{Binding Goal}" AutomationProperties.Name="{l:T Pivot_Goal}" />
+        <CheckBox Style="{StaticResource Check}" Margin="0,14,0,0" IsChecked="{Binding WithChart}" AutomationProperties.Name="{l:T Pivot_WithChart}"><TextBlock Text="{l:T Pivot_WithChart}" TextWrapping="Wrap" /></CheckBox>
         <Button Style="{StaticResource PanelMain}" Command="{Binding MakeCommand}" Margin="0,12,0,0"><TextBlock Text="{Binding MakeText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T Pivot_MoreLater}" Margin="2,8,0,0" />
       </StackPanel>
 
       <StackPanel Visibility="{Binding IsTable, Converter={StaticResource VisibleWhen}}" Margin="0,20,0,0">
         <Button Style="{StaticResource PanelButton}" Command="{Binding PlainCommand}"><TextBlock Text="{l:T Pivot_Plain}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
         <TextBlock Style="{StaticResource Subtle}" Text="{l:T Pivot_PlainHint}" Margin="2,4,0,0" />
         <Button Style="{StaticResource PanelButton}" Command="{Binding DeleteCommand}"><TextBlock Text="{l:T Pivot_Delete}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type p:PivotChoicePanel}">
+    <StackPanel>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding BackCommand}" Margin="0,0,0,10" Visibility="{Binding CanGoBack, Converter={StaticResource VisibleWhen}}"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE72B;" Margin="0,0,10,0" VerticalAlignment="Center" /><TextBlock Text="{l:T Lever_ToChart}" TextWrapping="Wrap" /></StackPanel></Button>
+      <Border Style="{StaticResource PanelPlace}" Margin="0,0,0,10"><TextBlock Text="{Binding TableText}" FontSize="17" TextWrapping="Wrap" /></Border>
+      <TextBlock Style="{StaticResource Body}" Text="{l:T Lever_Hint}" FontSize="17" />
+      <StackPanel Visibility="{Binding HasFields, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T Lever_Field}" />
+        <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Fields}" SelectedItem="{Binding Field}" AutomationProperties.Name="{l:T Lever_Field}" />
+      </StackPanel>
+      <TextBlock Style="{StaticResource PanelStep}" Text="{Binding State}" s:Live.Setting="Polite" />
+      <StackPanel Visibility="{Binding CanSearch, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{StaticResource Label}" Text="{l:T Filter_Search}" Margin="2,4,0,4" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{l:T Filter_Search}" />
+      </StackPanel>
+      <UniformGrid Columns="2" Margin="0,2,0,6">
+        <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}" Margin="0,4,4,0"><Button.CommandParameter><sys:Boolean>True</sys:Boolean></Button.CommandParameter><TextBlock Text="{l:T Filter_All}" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding AllCommand}" Margin="4,4,0,0"><Button.CommandParameter><sys:Boolean>False</sys:Boolean></Button.CommandParameter><TextBlock Text="{l:T Filter_NoneOfThem}" /></Button>
+      </UniformGrid>
+      <TextBlock Style="{StaticResource ErrorText}" FontSize="17" Margin="2,2,0,4" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Assertive" />
+      <TextBlock Style="{StaticResource Body}" FontSize="17" Margin="2,2,0,4" Text="{Binding NothingFound}" Visibility="{Binding NothingFound, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+      <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding Items}" MaxHeight="420" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="{l:T Lever_Title}">
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="6,0" /></ControlTemplate></Setter.Value></Setter>
+          </Style>
+        </ListBox.ItemContainerStyle>
+      </ListBox>
+      <TextBlock Style="{StaticResource Body}" FontSize="17" Margin="2,8,0,0" Text="{Binding Condition}" Visibility="{Binding Condition, Converter={StaticResource VisibleWhen}}" s:Live.Setting="Polite" />
+      <Button Style="{StaticResource PanelButton}" Command="{Binding ClearCommand}" Margin="0,12,0,0"><TextBlock Text="{l:T Lever_Clear}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding TableCommand}"><TextBlock Text="{l:T Lever_ToTable}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+    </StackPanel>
+  </DataTemplate>
+
+  <DataTemplate x:Key="PivotPartTop" DataType="{x:Type p:PivotPartPanel}">
+    <StackPanel>
+      <Button Style="{StaticResource PanelButton}" Command="{Binding BackCommand}" Margin="0,0,0,10"><StackPanel Orientation="Horizontal"><s:Symbol Glyph="&#xE72B;" Margin="0,0,10,0" VerticalAlignment="Center" /><TextBlock Text="{l:T Pivot_Back}" TextWrapping="Wrap" /></StackPanel></Button>
+      <Border Style="{StaticResource PanelPlace}" Margin="0,0,0,10"><TextBlock Text="{Binding TableText}" FontSize="17" TextWrapping="Wrap" /></Border>
+      <Border Style="{StaticResource PanelWarning}" Margin="0,0,0,10" Visibility="{Binding Reason, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Reason}" FontSize="17" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type p:PivotGroupsPanel}">
+    <StackPanel>
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PivotPartTop}" Focusable="False" />
+      <TextBlock Style="{StaticResource Body}" Text="{l:T PivotGroups_Hint}" FontSize="17" />
+      <TextBlock Style="{StaticResource Body}" Text="{Binding NoColumn}" FontSize="17" FontWeight="Bold" Margin="0,16,0,0" Visibility="{Binding NoColumn, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel Visibility="{Binding HasColumn, Converter={StaticResource VisibleWhen}}">
+        <StackPanel Visibility="{Binding HasColumns, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotGroups_Column}" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Columns}" SelectedItem="{Binding Column}" AutomationProperties.Name="{l:T PivotGroups_Column}" />
+        </StackPanel>
+        <StackPanel Visibility="{Binding HasGroups, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotGroups_Which}" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Groups}" SelectedItem="{Binding Group}" AutomationProperties.Name="{l:T PivotGroups_Which}" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{Binding ColumnText}" />
+        <ListBox Style="{StaticResource BigList}" ItemsSource="{Binding Items}" MaxHeight="300" Focusable="False" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" AutomationProperties.Name="{Binding ColumnText}">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="Focusable" Value="False" />
+              <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+              <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="6,0" /></ControlTemplate></Setter.Value></Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+        </ListBox>
+        <TextBlock Style="{StaticResource Subtle}" Text="{Binding Chosen}" Margin="2,6,0,0" s:Live.Setting="Polite" />
+        <Button Style="{StaticResource PanelButton}" Command="{Binding TakeCommand}" ToolTip="{l:T PivotGroups_TakeHint}"><TextBlock Text="{l:T PivotGroups_Take}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotGroups_NameLabel}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" AutomationProperties.Name="{l:T PivotGroups_NameLabel}" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,10,0,0" s:Live.Setting="Assertive" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding SaveCommand}"><TextBlock Text="{Binding SaveText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding RemoveCommand}" Visibility="{Binding IsGroup, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T PivotGroups_Remove}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding RemoveAllCommand}" Visibility="{Binding HasGroups, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T PivotGroups_RemoveAll}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+      </StackPanel>
+    </StackPanel>
+  </DataTemplate>
+  <DataTemplate DataType="{x:Type p:PivotFieldPanel}">
+    <StackPanel>
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PivotPartTop}" Focusable="False" />
+      <TextBlock Style="{StaticResource Body}" Text="{l:T PivotField_Hint}" FontSize="17" />
+      <StackPanel Visibility="{Binding CanDo, Converter={StaticResource VisibleWhen}}">
+        <StackPanel Visibility="{Binding HasFields, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotField_Which}" />
+          <ComboBox Style="{StaticResource PanelChoice}" ItemsSource="{Binding Fields}" SelectedItem="{Binding Field}" AutomationProperties.Name="{l:T PivotField_Which}" />
+        </StackPanel>
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotField_Name}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" AutomationProperties.Name="{l:T PivotField_Name}" />
+        <TextBlock Style="{StaticResource PanelStep}" Text="{l:T PivotField_Formula}" />
+        <TextBox Style="{StaticResource PanelField}" Text="{Binding Formula, UpdateSourceTrigger=PropertyChanged}" MaxLength="4000" TextWrapping="Wrap" AutomationProperties.Name="{l:T PivotField_Formula}" />
+        <TextBlock Style="{StaticResource Subtle}" Text="{l:T PivotField_FormulaHint}" Margin="2,6,0,6" />
+        <ItemsControl ItemsSource="{Binding Columns}" Focusable="False" AutomationProperties.Name="{l:T PivotField_Insert}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource PanelButton}" Margin="0,4,6,0" MaxWidth="300" Command="{Binding DataContext.InsertCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding}"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Signs}" Focusable="False" AutomationProperties.Name="{l:T PivotField_Insert}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource PanelButton}" Margin="0,6,6,0" Command="{Binding DataContext.InsertCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Value}" AutomationProperties.Name="{Binding Text}" ToolTip="{Binding Text}"><TextBlock Text="{Binding Value}" FontSize="22" /></Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Style="{StaticResource PanelPlace}" Margin="0,12,0,0" Visibility="{Binding Result, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{Binding Result}" FontSize="18" TextWrapping="Wrap" s:Live.Setting="Polite" /></Border>
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Wrong}" Visibility="{Binding Wrong, Converter={StaticResource VisibleWhen}}" Margin="2,10,0,0" s:Live.Setting="Polite" />
+        <TextBlock Style="{StaticResource ErrorText}" Text="{Binding Problem}" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}" Margin="2,10,0,0" s:Live.Setting="Assertive" />
+        <Button Style="{StaticResource PanelMain}" Command="{Binding SaveCommand}"><TextBlock Text="{Binding SaveText}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+        <Button Style="{StaticResource PanelButton}" Command="{Binding RemoveCommand}" Visibility="{Binding IsField, Converter={StaticResource VisibleWhen}}"><TextBlock Text="{l:T PivotField_Remove}" TextWrapping="Wrap" TextAlignment="Center" /></Button>
       </StackPanel>
     </StackPanel>
   </DataTemplate>

@@ -606,6 +606,160 @@ public sealed class VbaSample
             ],
         }.Build(), [("Összesítés", "[0]!Összesít"), ("Levél küldése", "[0]!Levél"), ("Régi gomb", "[0]!NincsIlyen")], fill: Costs, old: ("Áremelés", "[0]!Áremelés"));
 
+    /// <summary>What starts by itself in Excel: some of it does here, too, once it is agreed to, some never does. And macros that want another workbook.</summary>
+    public static byte[] Starting() => Workbook(
+        new VbaSample
+        {
+            Modules =
+            [
+                new Module("ThisWorkbook", VbaModuleKind.Document, """
+                    Private Sub Workbook_Open()
+                        Range("J1").Value = "megnyílt"
+                    End Sub
+                    Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+                        If Target.Column = 5 Then Range("J3").Value = Range("J3").Value + 1
+                    End Sub
+                    Private Sub Workbook_BeforeClose(Cancel As Boolean)
+                        Cancel = True
+                        Range("J4").Value = "nem engedem"
+                    End Sub
+                    Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)
+                        Cancel = True
+                        Range("J5").Value = "nem engedem"
+                    End Sub
+                    Private Sub Workbook_BeforePrint(Cancel As Boolean)
+                        Shell "notepad.exe"
+                    End Sub
+                    """.ReplaceLineEndings("\n")),
+                new Module("Munka1", VbaModuleKind.Document, """
+                    Private Sub Worksheet_Change(ByVal Target As Range)
+                        If Target.Column <> 5 Then Exit Sub
+                        Select Case Target.Cells(1, 1).Value
+                            Case "hiba": Range("F9").Value = "félbemaradt": Worksheets("Nincs ilyen").Activate
+                            Case "kör": Target.Value = "kör"
+                            Case "végtelen": Do: Range("F9").Value = Range("F9").Value + 1: Loop
+                            Case "ki": Application.EnableEvents = False
+                            Case "kérdez": Target.Offset(0, 1).Value = InputBox("Mennyi legyen?")
+                            Case "másik": Target.Offset(0, 1).Value = Workbooks("Másik.xlsx").Worksheets(1).Range("A1").Value
+                            Case Else: Target.Offset(0, 1).Value = "írta: " & Target.Cells(1, 1).Value & " " & ActiveCell.Address(False, False)
+                        End Select
+                    End Sub
+                    Private Sub Worksheet_SelectionChange(ByVal Target As Range)
+                        Range("J6").Value = "kijelölve"
+                    End Sub
+                    """.ReplaceLineEndings("\n")),
+                new Module("Feladatok", VbaModuleKind.Standard, """
+                    Sub Auto_Open()
+                        Range("J2").Value = Range("J1").Value & " utána"
+                    End Sub
+                    Sub Ír()
+                        Range("E8").Value = "makró"
+                    End Sub
+                    Sub Olvas()
+                        Range("B9").Value = Workbooks("Másik.xlsx").Worksheets(1).Range("A1").Value
+                    End Sub
+                    Sub Átír()
+                        Dim w As Workbook
+                        Set w = Workbooks("Másik.xlsx")
+                        w.Worksheets(1).Range("A1").Value = "átírta"
+                        Range("B8").Value = w.Name
+                        If Range("B7").Value = "áll" Then MsgBox "Itt tartok"
+                        w.Worksheets(1).Range("A2").Value = 12345678901#
+                    End Sub
+                    Sub Nincs()
+                        Range("B9").Value = Workbooks("Nincs meg.xlsx").Worksheets(1).Range("A1").Value
+                    End Sub
+                    """.ReplaceLineEndings("\n")),
+            ],
+        }.Build(), [("Ír", "[0]!Ír"), ("Olvas", "[0]!Olvas"), ("Átír", "[0]!Átír"), ("Nincs", "[0]!Nincs")], fill: book =>
+        {
+            Costs(book);
+            Named(book);
+        });
+
+    /// <summary>Without this name nobody can tell which sheet a module belongs to.</summary>
+    private static void Named(Workbook book) => book.History.Run("undo.format", () => book.SetXml(book.Sheets[0], "sheetPr", new System.Xml.Linq.XElement(Sheet.Ns + "sheetPr", new System.Xml.Linq.XAttribute("codeName", "Munka1"))));
+
+    /// <summary>Macros that start by themselves and take their time, ask, or move what they were started for; and some that want another workbook in the middle of their work. With a table for the form.</summary>
+    public static byte[] Corners() => Workbook(
+        new VbaSample
+        {
+            Modules =
+            [
+                new Module("ThisWorkbook", VbaModuleKind.Document, ""),
+                new Module("Munka1", VbaModuleKind.Document, """
+                    Private Sub Worksheet_Change(ByVal Target As Range)
+                        If Target.Column <> 5 Then Exit Sub
+                        Select Case Target.Cells(1, 1).Value
+                            Case "lassú": Vár 0.4: Target.Offset(0, 1).Value = "kész"
+                            Case "húsz": Vár 0.02: Target.Offset(0, 1).Value = "kész"
+                            Case "végtelen": Do: Target.Offset(0, 1).Value = Rnd: Loop
+                            Case "töröl": Target.EntireRow.Delete
+                            Case "végére": Application.EnableEvents = False: Target.EntireRow.Range("A1:F1").Copy Range("A60"): Range("A" & Target.Row & ":F" & Target.Row).Value = Range("A44:F44").Value: Range("A60:F60").Copy Range("A44"): Range("A60:F60").Clear: Application.EnableEvents = True
+                            Case "lap": ActiveSheet.Range("G30").Value = "ide"
+                            Case "kérdez": Target.Offset(0, 1).Value = InputBox("Mennyi legyen?")
+                            Case "másik": Target.Offset(0, 1).Value = Workbooks("Másik.xlsx").Worksheets(1).Range("A1").Value
+                            Case "húszas", ""
+                            Case Else: Target.Offset(0, 1).Value = "írta: " & Target.Cells(1, 1).Value
+                        End Select
+                    End Sub
+                    Private Sub Vár(ByVal n As Double)
+                        Dim t
+                        t = Timer
+                        Do While Timer < t + n
+                        Loop
+                    End Sub
+                    """.ReplaceLineEndings("\n")),
+                new Module("Feladatok", VbaModuleKind.Standard, """
+                    Sub Olvas()
+                        Range("B9").Value = Workbooks("Másik.xlsx").Worksheets(1).Range("A1").Value
+                    End Sub
+                    Sub Később()
+                        Dim t
+                        t = Timer
+                        Do While Timer < t + 1
+                        Loop
+                        Range("B9").Value = Workbooks("Másik.xlsx").Worksheets(1).Range("A1").Value
+                        t = Timer
+                        Do While Timer < t + 1.5
+                        Loop
+                        Range("B10").Value = "vége"
+                    End Sub
+                    Sub Átír()
+                        Dim w As Workbook
+                        Set w = Workbooks("Másik.xlsx")
+                        w.Worksheets(1).Range("A1").Value = "félig"
+                        MsgBox "Itt tartok"
+                        w.Worksheets(1).Range("A2").Value = "egészen"
+                    End Sub
+                    """.ReplaceLineEndings("\n")),
+            ],
+        }.Build(), [("Olvas", "[0]!Olvas"), ("Később", "[0]!Később"), ("Átír", "[0]!Átír")], fill: book =>
+        {
+            var ed = new Matrix.Sheets.Editing.Editor(book);
+            string[][] rows = [["Név", "Város", "Kor", "Ár", "Állapot", "Megjegyzés"], ["Anna", "Pécs", "1", "10", "él", "a"], ["Béla", "Győr", "2", "20", "él", "b"], ["Csaba", "Vác", "3", "30", "él", "c"], ["Dóra", "Eger", "4", "40", "él", "d"]];
+            for (var r = 0; r < rows.Length; r++)
+            {
+                for (var c = 0; c < 6; c++)
+                {
+                    ed.SetInput(book.Sheets[0], r + 39, c, rows[r][c]);
+                }
+            }
+            ed.MakeTable(book.Sheets[0], new Area(39, 0, 43, 5), true);
+            Named(book);
+        });
+
+    /// <summary>A window that opens when the file does, and whose button keeps what it has done.</summary>
+    public static byte[] CornersWithWindow() => Workbook(new VbaSample
+    {
+        Modules =
+        [
+            new Module("ThisWorkbook", VbaModuleKind.Document, "Private Sub Workbook_Open()\nAblak.Show\nEnd Sub"),
+            new Module("Munka1", VbaModuleKind.Document, "Private Sub Worksheet_Change(ByVal Target As Range)\nEnd Sub"),
+            new Module("Ablak", VbaModuleKind.Form, "Private Sub ok_Click()\nRange(\"A1\").Value = \"rögzítve\"\nEnd Sub") { Look = new FormSample { Caption = "Ablak", Width = 6000, Height = 2500 }.Put("CommandButton", "ok", caption: "Rögzít") },
+        ],
+    }.Build(), fill: Named);
+
     /// <summary>As long as the editor of Excel allows, and with a line that is much too long.</summary>
     public static byte[] Large() => Workbook(new VbaSample
     {

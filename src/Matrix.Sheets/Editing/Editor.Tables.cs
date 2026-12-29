@@ -239,6 +239,11 @@ public sealed partial class Editor
     private void CheckTable(TableInfo t)
     {
         CheckOpen(t.Sheet);
+        if (Book.Tables.FirstOrDefault(x => x.Part == t.Part)?.Area != t.Area)
+        {
+            // It has been changed since somebody has looked at it: what is meant by its rows are other ones now.
+            throw new EditRefusedException("refused.tableMoved", t.Name);
+        }
         if (t.IsQuery)
         {
             throw new EditRefusedException("refused.tableQuery", "");
@@ -704,7 +709,7 @@ public sealed partial class Editor
             WorkGuard.Tick();
             var style = sheet.StyleAt(r, col);
             style = style != typed.Style && NumberFormat.For(Book.Styles[style].Format).IsGeneral ? Book.Styles.With(style, new StyleChange { Format = format }) : style;
-            Book.Put(sheet, r, col, new Cell(CellValue.Empty, typed.Formula!.With(typed.Formula.Tree, null, false), style));
+            Book.Put(sheet, r, col, new Cell(CellValue.Empty, typed.Formula!.Copy(typed.Formula.Tree!, null), style));
         }
         NoteFormula(t.Part, column, typed.Formula!.Tree);
     }
@@ -820,7 +825,7 @@ public sealed partial class Editor
             }
             for (var r = added.Row1; r <= added.Row2; r++)
             {
-                Book.Put(sheet, r, t.Area.Col1 + i, new Cell(CellValue.Empty, f.With(f.Tree, null, false), sheet.StyleAt(r, t.Area.Col1 + i)));
+                Book.Put(sheet, r, t.Area.Col1 + i, new Cell(CellValue.Empty, f.Copy(f.Tree!, null), sheet.StyleAt(r, t.Area.Col1 + i)));
             }
         }
         // A box in a new row is there to be ticked.

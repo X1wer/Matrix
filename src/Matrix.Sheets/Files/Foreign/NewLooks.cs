@@ -181,7 +181,7 @@ internal sealed class NewLooks
         var f = look.Font with { Name = null, Size = null, Raised = null };
         XElement? Flag(string name, bool? on) => on is null ? null : on.Value ? E(name) : E(name, new XAttribute("val", 0));
         var font = E("font", Flag("b", f.Bold), Flag("i", f.Italic), Flag("strike", f.Strike), f.Underline is { } u ? Val("u", u) : null, f.Color is >= 0 and var c ? Color("color", c) : null);
-        var format = look.Format is { } code && NumberFormat.IsWellFormed(code) ? E("numFmt", new XAttribute("numFmtId", FormatNumber(code)), new XAttribute("formatCode", XText.Encode(code))) : null;
+        var format = look.Format is { } code && FormatRules.IsTaken(code) ? E("numFmt", new XAttribute("numFmtId", FormatNumber(code)), new XAttribute("formatCode", XText.Encode(code))) : null;
         var hasBorder = sides.Any(s => s is not null);
         if (!font.HasElements && format is null && fill is null && !hasBorder || _rules.Count >= Most)
         {
@@ -228,7 +228,7 @@ internal sealed class NewLooks
     private int FormatNumber(string? code)
     {
         // For a format with a mistake in it Excel takes the whole file for a damaged one.
-        if (code is null or "General" or "" || code.Length > 255 || !NumberFormat.IsWellFormed(code))
+        if (code is null or "General" or "" || code.Length > 255 || !FormatRules.IsTaken(code))
         {
             return 0;
         }

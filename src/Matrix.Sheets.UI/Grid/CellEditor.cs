@@ -25,6 +25,15 @@ public sealed class EditSession(Sheet sheet, int row, int col, string before)
 
     /// <summary>Typing over a cell: the arrow keys finish it. After F2 or a double click they move in the text.</summary>
     public bool EnterMode { get; set; }
+
+    /// <summary>What was in the cell was opened to be changed; nothing was typed over it.</summary>
+    public bool IsOpened { get; init; }
+
+    /// <summary>What the user wants to keep although it does not suit the check of the cell; it is not asked again about just that.</summary>
+    public string? Unchecked { get; set; }
+
+    /// <summary>What the user wants on all sheets that are together, whatever stands there: in this cell, or in all that are selected.</summary>
+    public (string Text, bool Everywhere)? ForAll { get; set; }
 }
 
 public sealed record Suggestion(FunctionInfo Function, string Name, string OtherName, string Text)
@@ -93,6 +102,9 @@ public sealed partial class CellEditor
 
     public TextBox Box { get; }
 
+    /// <summary>All the boxes somebody can type into a cell with.</summary>
+    internal IEnumerable<TextBox> Boxes => _bar is null ? [Box] : [Box, _bar];
+
     /// <summary>The offered functions, the hint and the message; they lie on the sheet.</summary>
     public IEnumerable<UIElement> Extras => [_note, _list, _hint];
 
@@ -101,6 +113,9 @@ public sealed partial class CellEditor
     public event Action? SessionChanged;
 
     public string Text => Active.Text;
+
+    /// <summary>The same as it gets into the cell.</summary>
+    internal string Typed => Text.Replace("\r\n", "\n");
 
     /// <summary>Some of the letters of a text that is being typed are chosen; counted from 0.</summary>
     public (int Start, int Length)? ChosenLetters
@@ -138,6 +153,7 @@ public sealed partial class CellEditor
     {
         _bar = bar;
         Attach(bar);
+        WordLines.SetHelp(bar, Vm.CellWordHelp);
         bar.GotKeyboardFocus += (_, _) =>
         {
             if (Session is null)
@@ -188,7 +204,7 @@ public sealed partial class CellEditor
         var active = _grid.ViewModel.Place.Active;
         _grid.BringIntoView(active.Row, active.Col);
         var before = Vm.Editor.EditText(Vm.Sheet, active.Row, active.Col);
-        Session = new EditSession(Vm.Sheet, active.Row, active.Col, before) { EnterMode = enterMode };
+        Session = new EditSession(Vm.Sheet, active.Row, active.Col, before) { EnterMode = enterMode, IsOpened = text is null };
         ReadChoices();
         Active = inBar && _bar is not null ? _bar : Box;
         _point = null;
@@ -205,6 +221,8 @@ public sealed partial class CellEditor
         }
         ShowHelp(text is not null || IsFormulaText);
         _grid.RedrawOverlay();
+        // The words of the cell are in the box now, and in the cell again at the end: the sheet may have been drawn before that.
+        _grid.RedrawWords();
         return true;
     }
 
@@ -224,7 +242,7 @@ public sealed partial class CellEditor
     {
         var s = Session!.Sheet.BaseLook(Session.Row, Session.Col);
         Box.FontFamily = FontNames.Family(s.FontName);
-        Box.FontSize = Math.Max(9, s.FontSize * TextMaker.Point * Vm.Place.Zoom);
+        Box.FontSize = Math.Max(9, s.FontSize * TextMaker.Point * _grid.CellZoom);
         Box.FontWeight = s.Bold ? FontWeights.Bold : FontWeights.Normal;
         Box.FontStyle = s.Italic ? FontStyles.Italic : FontStyles.Normal;
         Box.VerticalContentAlignment = s.VAlign switch { VAlign.Top or VAlign.Justify => VerticalAlignment.Top, VAlign.Center or VAlign.Distributed => VerticalAlignment.Center, _ => VerticalAlignment.Bottom };
@@ -238,7 +256,7 @@ public sealed partial class CellEditor
         {
             return true;
         }
-        var text = Text.Replace("\r\n", "\n");
+        var text = Typed;
         if (_opened && text == s.Before && !everywhere)
         {
             // The list was only looked at.
@@ -286,6 +304,7 @@ public sealed partial class CellEditor
         }
         SessionChanged?.Invoke();
         _grid.RedrawOverlay();
+        _grid.RedrawWords();
     }
 
     /// <summary>Keeps the box on its cell.</summary>
@@ -430,7 +449,7 @@ public sealed partial class CellEditor
         }
         if (Finish())
         {
-            _grid.Step(down, right, false, ctrl);
+            _grid.Step(down, right, false, ctrl, isEntry: true);
         }
         return true;
     }
@@ -663,10 +682,10 @@ public sealed partial class CellEditor
         var caret = Active.SelectionStart;
         var word = WordPattern().Match(Text[..caret]);
         var at = word.Success ? word.Index : caret;
-        var open = caret < Text.Length && Text[caret] == '(' ? "" : "(";
+        var open = caret < Text.Length && Text[caret] == '(' ? "" : FunctionHelp.WantsName(Text[..at], Syntax, s.Function) ? null : "(";
         SetText(Text.Remove(at, caret - at).Insert(at, s.Name + open));
         _syncing = true;
-        Active.CaretIndex = at + s.Name.Length + 1;
+        Active.CaretIndex = at + s.Name.Length + (open is null ? 0 : 1);
         _syncing = false;
         _point = null;
         Active.Focus();
@@ -687,9 +706,10 @@ public sealed partial class CellEditor
             Active.CaretIndex = 1;
         }
         var at = Active.SelectionStart;
-        SetText(Text.Remove(at, Active.SelectionLength).Insert(at, name + "("));
+        var open = FunctionTable.Find(name, Syntax.Hungarian) is { } f && FunctionHelp.WantsName(Text[..at], Syntax, f) ? "" : "(";
+        SetText(Text.Remove(at, Active.SelectionLength).Insert(at, name + open));
         _syncing = true;
-        Active.CaretIndex = at + name.Length + 1;
+        Active.CaretIndex = at + name.Length + open.Length;
         _syncing = false;
         _point = null;
         Active.Focus();

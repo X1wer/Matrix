@@ -54,7 +54,13 @@ public static class Rewriter
     /// The formula for a new place, still meaning the same cells, those that moved included. The map says where the
     /// cells of an area are now (null: they are gone).
     /// </summary>
-    public static Node Follow(Node tree, Workbook book, Host from, Host to, Func<Sheet, Area, (Sheet Sheet, Area Area)?> map) => Rewrite(tree, node =>
+    /// <param name="tree">The formula.</param>
+    /// <param name="book">The workbook.</param>
+    /// <param name="from">Where it stood.</param>
+    /// <param name="to">Where it stands now.</param>
+    /// <param name="map">Where cells have gone.</param>
+    /// <param name="over">For cells of several sheets (January:March!B4): the sheet whose cells tell where all of them have gone; null when they stay as they are written.</param>
+    public static Node Follow(Node tree, Workbook book, Host from, Host to, Func<Sheet, Area, (Sheet Sheet, Area Area)?> map, Func<SheetSpec, Sheet?>? over = null) => Rewrite(tree, node =>
     {
         if (node is not AreaNode a || a.Sheet?.IsDeleted == true)
         {
@@ -64,7 +70,7 @@ public static class Rewriter
         {
             return from == to ? node : new ErrorNode(ErrorCode.Ref);
         }
-        var target = a.Sheet is null ? from.Sheet : a.Sheet is { Book: null, Last: null } ? book.FindSheet(a.Sheet.Name) : null;
+        var target = a.Sheet is null ? from.Sheet : a.Sheet is { Book: null, Last: null } ? book.FindSheet(a.Sheet.Name) : a.Sheet is { Book: null } span ? over?.Invoke(span) : null;
         var spec = a.Sheet;
         var now = area;
         if (target is not null)
@@ -237,8 +243,10 @@ public static class Typed
     public static Formula Read(Workbook book, Sheet sheet, string text, FormulaSyntax syntax, int row, int col)
     {
         var body = text.StartsWith('=') ? text[1..] : text;
-        var tree = Parser.Parse(body, syntax, row, col);
+        var tree = GivenFunctions.In(Parser.Parse(syntax.File ? body : TrimSigns.Spelled(body, syntax), syntax, row, col), name => book.FindName(name, sheet) is not null || book.FindTable(name) is not null, syntax.Hungarian);
         Rewriter.Any(tree, n => n is CallNode { Function: { } f } c && (c.Args.Count < f.Min || c.Args.Count > f.Max) ? throw new FormulaException("wrong number of arguments", 0, f) : false);
+        // Other workbooks may have any name (Excel looks for them when it opens the file), but a number stands for one the file has: with another one Excel takes all of it for damaged.
+        Rewriter.Any(tree, n => (n switch { AreaNode a => a.Sheet, NameNode m => m.Sheet, CallNode c => c.Sheet, _ => null })?.Book is { } mark && mark.Length > 2 && mark.AsSpan(1, mark.Length - 2).IndexOfAnyExceptInRange('0', '9') < 0 && book.Others.Of(mark) is null ? throw new FormulaException("no such workbook", 0) { Key = "Typing_OtherBook", Args = [mark.Trim('[', ']')] } : false);
         ExcelRules.Check(tree);
         // A text written with a "+" or "-" at the start is a formula too, when it can be read as one.
         return new Formula(tree, null, NeedsArray(book, sheet, tree, row, col) ? FormulaKind.Dynamic : FormulaKind.Normal);
@@ -333,7 +341,8 @@ public static class Typed
             switch (f.Name)
             {
                 case "INDEX":
-                    return result || Zero(1) || Zero(2);
+                    // With one number a whole row comes out of a list with several columns.
+                    return result || Zero(1) || Zero(2) || c.Args.Count == 2 && (c.Args[0] is CallNode { Function.ReturnsArray: true } || c.Args[0] is ArrayNode { Values: var v } && v.GetLength(0) > 1 && v.GetLength(1) > 1);
                 case "OFFSET":
                     return result || (c.Args.Count <= 3 ? Many(c.Args[0], true, manyNames) : !(c.Args[3] is NumberNode { Value: 1 } && (c.Args.Count < 5 || c.Args[4] is NumberNode { Value: 1 })));
                 case "INDIRECT":
@@ -356,10 +365,14 @@ public static class Typed
                         }
                     }
                     return result;
+                case "FILTERXML":
+                    // Excel counts it among the functions that give one value: in a plain formula even SUM gets no more than the first of them.
+                    need |= !array;
+                    return true;
                 case "TRANSPOSE" or "MMULT" or "MINVERSE":
                     return true;
                 case "REDUCE":
-                    return Many(c.Args[0], true, manyNames);
+                    return Many(c.Args[0], true, manyNames) || c.Args[^1] is CallNode { Name: "LAMBDA", Args: [.., var body] } && Many(body, true, manyNames);
                 default:
                     return result;
             }

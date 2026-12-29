@@ -46,8 +46,22 @@ public sealed partial class WorkbookViewModel
     private void MakeObjectCommands()
     {
         RelayCommand On(Action a) => new(a, () => IsWorksheet);
-        InsertCellsCommand = new RelayCommand(down => Do(() => Editor.InsertCells(Sheet, Place.Area, (bool)down!)), _ => IsWorksheet);
-        DeleteCellsCommand = new RelayCommand(up => Do(() => Editor.DeleteCells(Sheet, Place.Area, (bool)up!)), _ => IsWorksheet);
+        InsertCellsCommand = new RelayCommand(down => DoEach(sheet => Editor.InsertCells(sheet, Place.Area, (bool)down!)), _ => IsWorksheet);
+        DeleteCellsCommand = new RelayCommand(up =>
+        {
+            if (IsOutOfSight(all: true))
+            {
+                return;
+            }
+            var a = Place.Area;
+            if (a.IsWholeRows)
+            {
+                // That is what deleting rows is.
+                DeleteRowsCommand.Execute(null);
+                return;
+            }
+            ReplaceOnEach([a], sheet => Editor.DeleteCells(sheet, a, (bool)up!), loses: Loses.Contents | Loses.Notes | ((bool)up! && !a.IsWholeCols ? 0 : Loses.HiddenToo));
+        }, _ => IsWorksheet);
 
         NoteCommand = On(() => Open(new NotePanel(this)));
         DeleteNoteCommand = new RelayCommand(() => Do(() => Editor.DeleteNotes(Sheet, Place.Areas)), () => CurrentNote is not null);
@@ -151,7 +165,7 @@ public sealed partial class WorkbookViewModel
     private Area _chosenAt;
 
     /// <summary>The drawing that has been clicked and can be moved.</summary>
-    public PictureInfo? ChosenPicture => _chosen is { } c && c.Sheet == _sheet ? PicturesOf(_sheet).FirstOrDefault(p => p.Drawing.Index == c.Index && p.Name == c.Name) : null;
+    public PictureInfo? ChosenPicture => _chosen is { } c && c.Sheet == _sheet ? PicturesOf(_sheet).FirstOrDefault(p => p.Drawing.Index == c.Index && Editor.IsSameName(p.Name, c.Name)) : null;
 
     /// <param name="picture">The drawing, or null for none.</param>
     /// <param name="gone">The one chosen so far is no longer there, so nothing that was typed about it can be kept.</param>
@@ -164,7 +178,7 @@ public sealed partial class WorkbookViewModel
         }
         if (!gone)
         {
-            if (Panel is PicturesPanel or ChartPanel or SlicerPanel or ShapePanel)
+            if (Panel is PicturesPanel or ChartPanel or SlicerPanel or ShapePanel or DiagramPanel)
             {
                 Panel.Commit();
             }
@@ -189,7 +203,9 @@ public sealed partial class WorkbookViewModel
 
     internal void PlacePicture(PictureInfo picture, Rect to, bool resized)
     {
-        var place = SheetView.Grid.Room.PlaceOf(to);
+        // A turned shape may look out of the sheet already: it is not pushed back sideways when it is moved down.
+        var room = SheetView.Grid.Room;
+        var place = room.PlaceOf(to, mayLookOut: to.X < 0 || to.Y < 0);
         if (Do(() => Editor.PlaceDrawing(Sheet, picture.Drawing, place, resized)))
         {
             _view?.Grid.RedrawOverlay();
@@ -203,7 +219,7 @@ public sealed partial class WorkbookViewModel
             return;
         }
         var r = SheetView.Grid.Room.RectOf(p.Drawing);
-        var to = r with { X = Math.Max(0, r.X + right), Y = Math.Max(0, r.Y + down) };
+        var to = r with { X = Math.Max(Math.Min(0, r.X), r.X + right), Y = Math.Max(Math.Min(0, r.Y), r.Y + down) };
         if (to != r)
         {
             PlacePicture(p, to, false);
@@ -257,7 +273,7 @@ public sealed partial class WorkbookViewModel
 
     private void AddPictureFromFile()
     {
-        if (!FinishTyping() || Shell.Host.Picker.Open(Loc.Get("Picture_Filter") + "|" + string.Join(';', PictureFile.Endings.Select(e => "*" + e)), null) is not { } path)
+        if (!FinishTyping() || IsOnlyForOne() || Shell.Host.Picker.Open(Loc.Get("Picture_Filter") + "|" + string.Join(';', PictureFile.Endings.Select(e => "*" + e)), null) is not { } path)
         {
             return;
         }
@@ -332,6 +348,16 @@ public sealed partial class WorkbookViewModel
     // ---- What came from another program ----
 
     /// <summary>Pastes a table with its formats, or a plain text; null when there is neither.</summary>
+    /// <summary>What another program has put onto the clipboard as cells, and how many they are; null when there are none.</summary>
+    private static (HtmlTable? Table, int Rows, int Cols)? ReadForeign(byte[]? html, string? text)
+    {
+        if (html is not null && Common.Files.ClipboardHtml.Read(html) is { } page && HtmlTable.Read(page) is { } table)
+        {
+            return (table, table.Rows, table.Cols);
+        }
+        return text is { Length: > 0 } && Csv.Split(text, '\t') is { Count: > 0 } rows ? (null, rows.Count, Math.Max(1, rows.Max(r => r.Count))) : null;
+    }
+
     private Area? PasteForeign(byte[]? html, string? text)
     {
         if (html is not null && Common.Files.ClipboardHtml.Read(html) is { } page && HtmlTable.Read(page) is { } table)

@@ -81,7 +81,7 @@ public sealed partial class WorkbookViewModel
         ImportSettingsCommand = new RelayCommand(OpenImportSettings, () => CanReadAgain);
         GroupCommand = With(w => Group(w as string));
         UngroupCommand = With(w => Ungroup(w as string));
-        FoldCommand = new RelayCommand(on => FoldHere((bool)on!), on => IsWorksheet && (GroupHere((bool)on!) is not null || PivotFoldAt(Place.Active.Row, Place.Active.Col) is { } group && group.Folded != (bool)on!));
+        FoldCommand = new RelayCommand(on => FoldHere((bool)on!), on => IsWorksheet && on is bool up && (GroupHere(up) is not null || PivotFoldAt(Place.Active.Row, Place.Active.Col) is { } group && group.Folded != up));
         FoldAllCommand = new RelayCommand(on => FoldAll((bool)on!), _ => IsWorksheet && (_sheet.RowOutline.Depth > 0 || _sheet.ColumnOutline.Depth > 0));
     }
 
@@ -224,7 +224,7 @@ public sealed partial class WorkbookViewModel
     /// <summary>Reads a text file into a new sheet of this workbook.</summary>
     private async Task ImportAsync()
     {
-        if (!FinishTyping() || Shell.Host.Picker.Open($"{Loc.Get("Import_Files")}|*.csv;*.txt;*.tsv|{Loc.Get("Files_Any")}|*.*", Shell.FilePath is { } own ? Path.GetDirectoryName(own) : null) is not { } path)
+        if (!FinishTyping() || IsOnlyForOne() || Shell.Host.Picker.Open($"{Loc.Get("Import_Files")}|*.csv;*.txt;*.tsv|{Loc.Get("Files_Any")}|*.*", Shell.FilePath is { } own ? Path.GetDirectoryName(own) : null) is not { } path)
         {
             return;
         }

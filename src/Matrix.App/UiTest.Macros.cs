@@ -304,8 +304,12 @@ internal sealed partial class UiTest
         Same("", Shown("E1"), "let go beside it nothing happens");
         View.Grid.Press(at, false, 1, ModifierKeys.None);
         View.Grid.Release(at);
-        View.Grid.Press(at, false, 2, ModifierKeys.None);
-        View.Grid.Release(at);
+        // As with the mouse (SheetGrid.OnMouseDown): while the steps are done on another thread, a press is not listened to.
+        if (!Shell.IsAway)
+        {
+            View.Grid.Press(at, false, 2, ModifierKeys.None);
+            View.Grid.Release(at);
+        }
         await Played();
         Same("Összesen|4500", $"{Shown("E1")}|{Shown("E2")}", "pressed it does its steps");
         Shell.UndoCommand.Execute(null);

@@ -187,7 +187,7 @@ public sealed partial class Editor
                     Book.Put(s, r, c, WithLettersOf(s.Cells.Get(r, c), Read(s, r, c, text, true)));
                     changed++;
                 }
-                catch (Exception e) when (e is FormulaException or EditRefusedException)
+                catch (Exception e) when (e is FormulaException or EditRefusedException { Key: not "refused.outside" })
                 {
                     failed++;
                 }

@@ -39,6 +39,26 @@ public class PivotPlanTests
         return Picture(table.Sheet).Trim('\n');
     }
 
+    /// <summary>Quarters beside a column whose days a timeline went by once: when that is gone, and days have gone from the list as well, the items are still found by their numbers.</summary>
+    [Fact]
+    public void ItemsKeepTheirNumbersBesideGroups()
+    {
+        var c = new Calc("hu-HU").Fill("A1", List);
+        var table = c.Ed.AddPivot(c.Ed.PivotSourceOf(c.Ed.ListAt(c.S, Area.Of(1, 1))), new PivotPlan { Rows = [new(1)], Columns = [new(0, PivotUnit.Quarters)], Values = [new(3), new(3, PivotFunction.Count)], ValuesDown = true }, "K").Table;
+        c.Ed.AddSlicer(table, "Nap", true, new DrawingPlace(new CellPos(12, 1), (0, 0), new CellPos(20, 6), (0, 0), (0, 0), (400, 200)));
+        PivotTable Now() => Only(c.Book);
+        c.Ed.ChangePivot(Now(), c.Ed.PlanOf(Now(), c.Ed.SourceOf(Now()))! with { LargestFirst = true });
+        c.Ed.DeleteSlicer(c.Book.Slicers.All.Single());
+        c.Ed.DeleteRows(c.S, 1, 4);
+        var plan = c.Ed.PlanOf(Now(), c.Ed.SourceOf(Now()))!;
+        c.Ed.ChangePivot(Now(), plan with { LargestFirst = false });
+        Assert.Equal("", Reason(c.Ed, Now()));
+        Saved(c.Book);
+        c.Ed.ChangePivot(Now(), plan with { Columns = [], Rows = [new(0)], Values = [new(3)], ValuesDown = false });
+        Assert.Equal("Nap|Összeg / Ár\n46113|60\n46157|40\nVégösszeg|100", Picture(Now().Sheet).Trim('\n'));
+        Saved(c.Book);
+    }
+
     private static PivotPlan By(int row, PivotShow show, PivotFunction function = PivotFunction.Sum) => new() { Rows = [new PivotBy(row)], Values = [new PivotAsk(3, function, show)] };
 
     [Theory]
@@ -113,7 +133,7 @@ public class PivotPlanTests
         Assert.Equal("", Reason(c.Ed, table));
         Saved(c.Book);
         // No unit of its own making, no step of nothing.
-        foreach (var by in new PivotBy[] { new(0, PivotUnit.Hours), new(0, PivotUnit.Days, 3), new(3, PivotUnit.Ranges), new(3, PivotUnit.Ranges, double.NaN), new(3, PivotUnit.Ranges, -1) })
+        foreach (var by in new PivotBy[] { new(0, PivotUnit.Hours, 2), new(0, PivotUnit.Days, 1.5), new(0, PivotUnit.Years) { Alone = true }, new(0, PivotUnit.Months) { Hand = "x" }, new(3, PivotUnit.Ranges), new(3, PivotUnit.Ranges, double.NaN), new(3, PivotUnit.Ranges, -1) })
         {
             Assert.Equal("pivot.cannot.groups", Assert.Throws<EditRefusedException>(() => c.Ed.AddPivot(source, new PivotPlan { Rows = [by], Values = [new(3)] }, "K")).Key);
         }

@@ -22,11 +22,33 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Box
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public Box Whole, Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
     public MainWindow(ShellViewModel vm)
     {
         Spoken.Begin();
         InitializeComponent();
         ViewModel = vm;
+        Ahead = new KeysAhead(this);
         DataContext = vm;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -34,18 +56,8 @@ public partial class MainWindow : Window
         vm.Host.Settings.Changed += OnSettingsChanged;
         vm.PropertyChanged += OnViewModelChanged;
         vm.CloseWindow = Close;
-        vm.PageShown += () => Dispatcher.BeginInvoke(() =>
-        {
-            // While the page before it is still drawn, its button would seem to be on this one.
-            PageHost.UpdateLayout();
-            // A page may have chosen something better itself.
-            if (!vm.IsDocumentShown && !vm.HasDialog && !vm.IsCovered && !HasFocus(PageHost))
-            {
-                FocusFirst(PageHost);
-                // A page is read from its beginning, even if its first button stands at the end.
-                ScrollerOf(PageHost)?.ScrollToTop();
-            }
-        }, DispatcherPriority.Input);
+        vm.Stopped = Ahead.Drop;
+        vm.PageShown += () => Dispatcher.BeginInvoke(FindKeyboardAPlace, DispatcherPriority.Input);
         Header = new KeyWalk(HeaderBar, () =>
         {
             if (ViewModel.IsDocumentShown)
@@ -54,6 +66,7 @@ public partial class MainWindow : Window
             }
         }) { JoinsIn = true };
         HeaderBar.SizeChanged += (_, _) => ArrangeHeader();
+        Root.SizeChanged += (_, _) => ArrangeHeader();
         PreviewKeyDown += OnPreviewKey;
         PreviewMouseDown += (_, _) => vm.LastInput = DateTime.UtcNow;
         PreviewMouseDown += OnPreviewPress;
@@ -65,6 +78,9 @@ public partial class MainWindow : Window
     }
 
     public ShellViewModel ViewModel { get; }
+
+    /// <summary>What was typed before anybody could know that the window is busy.</summary>
+    internal KeysAhead Ahead { get; }
 
     /// <summary>The bar at the top, for going about with the keys.</summary>
     public KeyWalk Header { get; }
@@ -94,6 +110,78 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    // ---- The whole screen ----
+
+    /// <summary>What the window was like before it covered the screen.</summary>
+    private (WindowState State, double Left, double Top, double Width, double Height)? _window;
+
+    /// <summary>
+    /// Without its frame, and as large as the screen it is on: Windows takes its own bar away from such a window by itself. The screen stays as it is, only this window is another one. It is not
+    /// maximized for that: a window comes to the front then, and it would leave room for the bar.
+    /// </summary>
+    private void CoverScreen(bool on)
+    {
+        if (on == _window is not null)
+        {
+            return;
+        }
+        if (on)
+        {
+            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+            _window = (WindowState, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+            WindowState = WindowState.Normal;
+            (WindowStyle, ResizeMode) = (WindowStyle.None, ResizeMode.NoResize);
+            FitScreen();
+            return;
+        }
+        var before = _window!.Value;
+        _window = null;
+        (WindowStyle, ResizeMode) = (WindowStyle.SingleBorderWindow, ResizeMode.CanResize);
+        (Left, Top, Width, Height) = (before.Left, before.Top, before.Width, before.Height);
+        if (before.State == WindowState.Maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void FitScreen()
+    {
+        const uint Nearest = 2, NoZOrder = 0x0004, NoActivate = 0x0010, FrameChanged = 0x0020;
+        var handle = new WindowInteropHelper(this).Handle;
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (_window is not null && handle != IntPtr.Zero && GetMonitorInfo(MonitorFromWindow(handle, Nearest), ref info))
+        {
+            var r = info.Whole;
+            SetWindowPos(handle, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, NoZOrder | NoActivate | FrameChanged);
+        }
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        (PresentationSource.FromVisual(this) as HwndSource)?.AddHook((IntPtr _, int message, IntPtr _, IntPtr _, ref bool _) =>
+        {
+            const int DisplayChange = 0x007E, DpiChanged = 0x02E0;
+            if (_window is not null && message is DisplayChange or DpiChanged)
+            {
+                // Another screen, or one of another size: it covers that one now.
+                Dispatcher.BeginInvoke(FitScreen, DispatcherPriority.Background);
+            }
+            return IntPtr.Zero;
+        });
+    }
+
+    /// <summary>Whatever has not used the key itself lets it lead out of the whole screen.</summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled && e.Key == Key.Escape && ViewModel is { IsFullScreen: true, HasDialog: false, IsBusy: false, IsCovered: false })
+        {
+            ViewModel.IsFullScreen = false;
+            e.Handled = true;
+        }
+    }
+
     private void OnSettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(ApplyText);
 
     private void ApplyText() => Appearance.ApplyText(Root, this, ViewModel.Host.Settings.Current);
@@ -103,9 +191,13 @@ public partial class MainWindow : Window
         ViewModel.LastInput = DateTime.UtcNow;
         if (ViewModel.IsBusy)
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && ViewModel.StopCommand is { } stop)
             {
-                ViewModel.StopCommand?.Execute(null);
+                stop.Execute(null);
+            }
+            else
+            {
+                Ahead.Take(e, ViewModel.BusySince);
             }
             e.Handled = true;
             return;
@@ -243,19 +335,42 @@ public partial class MainWindow : Window
     }
 
     /// <summary>With large letters the name of the file needs the room of the help button; the menu has one as well, and F1 is there.</summary>
-    private void ArrangeHeader() =>
-        HelpButton.Visibility = ViewModel.IsHelpShown || ViewModel.IsDocumentShown && HeaderBar.ActualWidth < 700 ? Visibility.Collapsed : Visibility.Visible;
+    private void ArrangeHeader()
+    {
+        var full = ViewModel.IsFullScreen;
+        HelpButton.Visibility = ViewModel.IsHelpShown || ViewModel.IsDocumentShown && HeaderBar.ActualWidth < (full ? 1000 : 700) ? Visibility.Collapsed : Visibility.Visible;
+        // The way out of the whole screen comes before the menu and the name of the file; undoing and saving stay.
+        var tight = full && HeaderBar.ActualWidth < 1000;
+        MenuRoom.Visibility = full && HeaderBar.ActualWidth < 800 ? Visibility.Collapsed : Visibility.Visible;
+        RedoButton.Visibility = full && HeaderBar.ActualWidth < 620 ? Visibility.Collapsed : Visibility.Visible;
+        LeaveFullText.Visibility = tight ? Visibility.Collapsed : Visibility.Visible;
+        LeaveFullShort.Visibility = tight ? Visibility.Visible : Visibility.Collapsed;
+        // With the largest letters in a small window, what is empty here is a row less of the document.
+        HeaderBar.Padding = Root.ActualHeight is > 0 and < 290 ? new Thickness(10, 0, 10, 0) : new Thickness(10, 6, 10, 6);
+    }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is null or "" or nameof(ShellViewModel.IsDocumentShown) or nameof(ShellViewModel.IsHelpShown))
+        if (e.PropertyName is null or "" or nameof(ShellViewModel.IsDocumentShown) or nameof(ShellViewModel.IsHelpShown) or nameof(ShellViewModel.IsFullScreen))
         {
             ArrangeHeader();
+        }
+        if (e.PropertyName == nameof(ShellViewModel.IsFullScreen))
+        {
+            CoverScreen(ViewModel.IsFullScreen);
+        }
+        if (e.PropertyName == nameof(ShellViewModel.IsBusy) && !ViewModel.IsBusy)
+        {
+            Ahead.GiveBack();
         }
         if (e.PropertyName == nameof(ShellViewModel.IsCovered) && !ViewModel.IsCovered && !HasFocus(PageHost) && !HasFocus(HeaderBar))
         {
             // What had the keyboard is gone; the sheet gets it next, also when this is not the active window.
             FocusManager.SetFocusedElement(this, null);
+            if (!ViewModel.IsDocumentShown && !ViewModel.HasDialog)
+            {
+                FocusFirst(PageHost);
+            }
         }
         if (e.PropertyName == nameof(ShellViewModel.Dialog) && ViewModel.HasDialog)
         {
@@ -278,7 +393,7 @@ public partial class MainWindow : Window
                 if ((!ViewModel.IsDocumentShown || ViewModel.IsCovered) && _before is UIElement { IsVisible: true, IsEnabled: true } back)
                 {
                     // The page behind the question goes on where it was, or its keys would reach nobody.
-                    back.Focus();
+                    Give(back);
                 }
                 _before = null;
             }
@@ -322,7 +437,7 @@ public partial class MainWindow : Window
         }
         if (dialog.HasField)
         {
-            DialogField.Focus();
+            Give(DialogField);
             DialogField.SelectAll();
             DialogField.BringIntoView();
             ShowReason();
@@ -352,6 +467,28 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>The keyboard is on the page that has come: where the page wants it, or else on its first button.</summary>
+    public void FindKeyboardAPlace()
+    {
+        // While the page before it is still drawn, its button would seem to be on this one.
+        PageHost.UpdateLayout();
+        if (FocusManager.GetFocusedElement(this) is Visual gone && PresentationSource.FromVisual(gone) is null)
+        {
+            // As long as it is held to have the keyboard, a page cannot give it to anything in a window that is not the active one.
+            FocusManager.SetFocusedElement(this, null);
+        }
+        // A page may choose something better itself, which it does when it is loaded: under load that comes after this, and what is found here would be left as it is.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!ViewModel.IsDocumentShown && !ViewModel.HasDialog && !ViewModel.IsCovered && !HasFocus(PageHost))
+            {
+                FocusFirst(PageHost);
+                // A page is read from its beginning, even if its first button stands at the end.
+                ScrollerOf(PageHost)?.ScrollToTop();
+            }
+        }, DispatcherPriority.Input);
+    }
+
     /// <summary>
     /// The keyboard is there, or will be as soon as the window is the active one again. (IsKeyboardFocusWithin still says yes for a moment after the
     /// button that had it is gone; a page that believed that was left without the keyboard.)
@@ -367,12 +504,20 @@ public partial class MainWindow : Window
         {
             return false;
         }
-        if (!first.Focus())
-        {
-            // The window is not the active one. When it is again, the keyboard goes where this says, and not to what has just gone.
-            FocusManager.SetFocusedElement(FocusManager.GetFocusScope(first), first);
-        }
+        Give(first);
         return true;
+    }
+
+    /// <summary>
+    /// Gives the keyboard to something. When this is not the active window, it gets there as soon as it is again; and when the user is working in another window of the program, it is not
+    /// taken away from there, which would bring this one to the front in the middle of a word.
+    /// </summary>
+    private static void Give(UIElement element)
+    {
+        if (Application.Current.Windows.OfType<MainWindow>().Any(w => w.IsActive && !w.IsAncestorOf(element)) || !element.Focus())
+        {
+            FocusManager.SetFocusedElement(FocusManager.GetFocusScope(element), element);
+        }
     }
 
     private static ScrollViewer? ScrollerOf(DependencyObject root)

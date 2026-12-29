@@ -160,7 +160,7 @@ public static partial class FunctionTable
     {
         foreach (var a in args)
         {
-            if (a.IsSingle)
+            if (a.IsSingle && !a.IsListed)
             {
                 var n = e.ToNumber(a.Single);
                 if (!n.IsNumber)
@@ -196,6 +196,9 @@ public static partial class FunctionTable
         }
         return null;
     }
+
+    /// <summary>For functions that take whatever they get for a list.</summary>
+    private static Val Listed(Val v) => v.IsSingle && !v.Single.IsError ? new Val(new ArrayVal(1, 1, [v.Single])) : v;
 
     /// <summary>For functions that want numbers only: anything else is an error, empty cells do not count.</summary>
     private static CellValue? OnlyNumbers(Eval e, IEnumerable<Val> args, List<double> into)
@@ -318,6 +321,10 @@ public static partial class FunctionTable
         }
         // SUMIF adds a range as large as the tested one, starting where the given one starts.
         var sumArea = sum is null ? default : new Area(sum.Area.Row1, sum.Area.Col1, Math.Min(A1.MaxRows - 1, sum.Area.Row1 + shape.Rows - 1), Math.Min(A1.MaxCols - 1, sum.Area.Col1 + shape.Cols - 1));
+        if (sum is not null && !e.Knows(sum.Sheet, sumArea))
+        {
+            return e.Keep();
+        }
         int rows = 1, cols = 1;
         foreach (var (sheet, area) in tests.Select(t => (t.Ref.Sheet, t.Ref.Area)).Concat(sum is null ? [] : [(sum.Sheet, sumArea)]))
         {

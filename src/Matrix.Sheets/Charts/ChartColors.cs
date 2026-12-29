@@ -44,6 +44,8 @@ internal sealed class ChartColors(Palette palette, int style = 2)
             FillOf(line), double.TryParse((string?)line.Attribute("w"), NumberStyles.Float, CultureInfo.InvariantCulture, out var w) && w is > 0 and < 1e8 ? w / 12700 : null, Chart.Word(line, "prstDash") is { } dash and not "solid" ? dash : ""));
     }
 
+    private static double Pale(ChartColor c) => Hsl.Of(c.Value ?? Rgb.White).L;
+
     private ChartColor FillOf(XElement e)
     {
         foreach (var x in e.Elements())
@@ -53,9 +55,9 @@ internal sealed class ChartColors(Palette palette, int style = 2)
                 case "noFill": return ChartColor.None;
                 case "solidFill": return ColorIn(x);
                 case "gradFill":
-                    // One colour stands for the whole passage: the one in its middle.
+                    // One colour stands for the whole passage: the one in its middle; when that is so pale that nothing would be seen of the mark, the darkest one.
                     var stops = Chart.Child(x, "gsLst")?.Elements().Select(ColorIn).Where(c => !c.IsAuto).ToList() ?? [];
-                    return stops.Count > 0 ? stops[stops.Count / 2] : default;
+                    return stops.Count == 0 ? default : Pale(stops[stops.Count / 2]) > 0.85 ? stops.MinBy(Pale) : stops[stops.Count / 2];
                 case "pattFill": return Chart.Child(x, "fgClr") is { } fg ? ColorIn(fg) : default;
             }
         }

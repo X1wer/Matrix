@@ -109,64 +109,6 @@ public sealed partial class NumberFormat
         return parts;
     }
 
-    /// <summary>
-    /// A code from elsewhere may go into a file: spreadsheets take the whole file for damaged when they do not understand one.
-    /// Stricter than what is shown here, where a wrong code does no harm.
-    /// </summary>
-    public static bool IsWellFormed(string code)
-    {
-        if (code.Length is 0 or > 255 || Split(code).Count > 4)
-        {
-            return false;
-        }
-        for (var i = 0; i < code.Length; i++)
-        {
-            var rest = code.AsSpan(i);
-            switch (code[i])
-            {
-                case '"':
-                    i = code.IndexOf('"', i + 1);
-                    if (i < 0)
-                    {
-                        return false;
-                    }
-                    break;
-                case '\\' or '_' or '*':
-                    if (++i >= code.Length)
-                    {
-                        return false;
-                    }
-                    break;
-                case '[':
-                    var close = code.IndexOf(']', i);
-                    if (close < 0 || !Bracket().IsMatch(code[(i + 1)..close]))
-                    {
-                        return false;
-                    }
-                    i = close;
-                    break;
-                case 'G' or 'g' when rest.StartsWith("General", StringComparison.OrdinalIgnoreCase):
-                    i += 6;
-                    break;
-                case 'A' or 'a' when rest.StartsWith("AM/PM", StringComparison.OrdinalIgnoreCase):
-                    i += 4;
-                    break;
-                case 'A' or 'a' when rest.StartsWith("A/P", StringComparison.OrdinalIgnoreCase):
-                    i += 2;
-                    break;
-                case 'E' or 'e' when rest.Length > 1 && rest[1] is '+' or '-':
-                    i++;
-                    break;
-                case var c when !(char.IsAsciiDigit(c) || "#?.,%/@ $-+():;yYmMdDhHsS".Contains(c) || c >= 160 && !char.IsLetter(c) && !char.IsControl(c)):
-                    return false;
-            }
-        }
-        return true;
-    }
-
-    [GeneratedRegex(@"^(h+|m+|s+|\$[^\[\]""]{0,20}|(<|>|=|<=|>=|<>)-?\d{1,15}(\.\d{1,10})?|black|blue|cyan|green|magenta|red|white|yellow|color ?([1-9]|[1-4]\d|5[0-6]))$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Bracket();
-
     private static Section Compile(string code)
     {
         var s = new Section();
@@ -794,23 +736,38 @@ public sealed partial class NumberFormat
     // ---- General ----
 
     /// <summary>A number as text joined to other texts sees it: up to 15 digits.</summary>
-    public static string General(double n, CultureInfo culture)
+    /// <param name="n">The number; 15 digits of it are told, the last one rounded by all that follow.</param>
+    /// <param name="culture">For the decimal sign.</param>
+    /// <param name="room">So many characters a number may have before it is told with an exponent; one more in complex numbers.</param>
+    public static string General(double n, CultureInfo culture, int room = 20)
     {
         if (n == 0)
         {
             return "0";
         }
-        var a = Math.Abs(n);
-        string s;
-        if (a >= 1e21 || a < 1e-9)
+        if (!double.IsFinite(n))
         {
-            s = Scientific(n, 14);
+            return n.ToString(culture);
+        }
+        var s = Math.Abs(n).ToString("E14", CultureInfo.InvariantCulture);
+        var digits = (s[0] + s[2..16]).TrimEnd('0');
+        var power = int.Parse(s.AsSpan(17), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        var decimals = Math.Max(0, digits.Length - 1 - power);
+        string text;
+        if (power >= room || decimals > room - 2)
+        {
+            text = digits[0] + (digits.Length > 1 ? culture.NumberFormat.NumberDecimalSeparator + digits[1..] : "") + (power < 0 ? "E-" : "E+") + Math.Abs(power).ToString("00", CultureInfo.InvariantCulture);
+        }
+        else if (decimals == 0)
+        {
+            text = digits.PadRight(power + 1, '0');
         }
         else
         {
-            s = a < 7e27 ? ((decimal)n).ToString("0.####################", CultureInfo.InvariantCulture) : n.ToString("R", CultureInfo.InvariantCulture);
+            var all = digits.PadLeft(decimals + 1, '0');
+            text = all[..^decimals] + culture.NumberFormat.NumberDecimalSeparator + all[^decimals..];
         }
-        return s.Replace(".", culture.NumberFormat.NumberDecimalSeparator);
+        return n < 0 ? "-" + text : text;
     }
 
     private static string Scientific(double n, int decimals)

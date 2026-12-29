@@ -22,8 +22,9 @@ public sealed record ValueScale(double Min, double Max, double Step, double? Log
     /// <param name="axis">What the file prescribes.</param>
     /// <param name="full">The values are parts of a whole.</param>
     /// <param name="intervals">The most intervals that can be labelled readably.</param>
-    /// <param name="tight">No room beyond the values: around a radar chart nothing is cut off, and Excel leaves none there either.</param>
-    public static ValueScale For(double low, double high, ChartAxis axis, bool full, int intervals, bool tight = false)
+    /// <param name="tight">No room beyond the values: around a radar chart nothing is cut off, and Excel leaves none there either; nor over a surface.</param>
+    /// <param name="near">The room beyond the values is a part of their own spread, also when the axis begins at zero: so it is in a box chart.</param>
+    public static ValueScale For(double low, double high, ChartAxis axis, bool full, int intervals, bool tight = false, bool near = false)
     {
         intervals = Math.Clamp(intervals, 1, 20);
         if (axis.LogBase is { } b)
@@ -49,15 +50,16 @@ public sealed record ValueScale(double Min, double Max, double Step, double? Log
         var beyond = tight ? 0 : 0.05;
         // Where the axis would have to begin and end without rounding.
         double bottom, top;
+        // Where it begins at zero, the spread is counted from there (measured on 2026-12-28: 8, 24, 10 end at 30, not at 25).
         if (low >= 0)
         {
             bottom = high > 0 && spread > 0 && spread / high <= 1.0 / 6 ? low - (spread / 2) : 0;
-            top = high + (beyond * (spread > 0 ? spread : high));
+            top = high + (beyond * (spread > 0 && (near || bottom > 0) ? spread : high));
         }
         else if (high <= 0)
         {
             top = spread > 0 && spread / -low <= 1.0 / 6 ? high + (spread / 2) : 0;
-            bottom = low - (beyond * (spread > 0 ? spread : -low));
+            bottom = low - (beyond * (spread > 0 && (near || top < 0) ? spread : -low));
         }
         else
         {

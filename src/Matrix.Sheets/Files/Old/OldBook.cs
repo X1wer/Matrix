@@ -223,7 +223,7 @@ internal sealed class OldBook : IOldNames
             case 0x31: Fonts.Add(OldFont.Read(r)); break;
             case 0x41E:
                 var number = r.Short();
-                Formats[number] = r.Text();
+                Formats[number] = Matrix.Sheets.Formats.FormatRules.Healed(r.Text());
                 break;
             case 0xE0: Looks.Add(OldLook.Read(r)); break;
             case 0x87D: OldLook.ReadMore(r, Looks); break;

@@ -30,6 +30,8 @@ public sealed record NameItem(DefinedName Name, string What, string Value, strin
 /// <summary>The names of the workbook: for cells, for numbers and for formulas.</summary>
 public sealed class NamesPanel : PanelViewModel
 {
+    public override bool IsEntered => true;
+
     private const int MostShown = 100;
     private const int Many = 12;
 

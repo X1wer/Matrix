@@ -549,29 +549,6 @@ public class SlicerTests
 
     // ---- The size on the sheet ----
 
-    /// <summary>Rows of 20 and columns of 60 units.</summary>
-    private sealed class PlainLayout : ILayout
-    {
-        private const double Emu = 9525;
-
-        private static double Before(Sheet s, int row) => Enumerable.Range(0, row).Sum(r => s.Cells.Props(r).Hidden ? 0 : 20.0);
-
-        public double? BestWidth(Sheet sheet, int col) => null;
-
-        public DrawingPlace Place(Sheet sheet, DrawingPlace place)
-        {
-            var bottom = Before(sheet, place.From.Row) + (place.FromOffset.Y / Emu) + (place.Size.Y / Emu);
-            var row = place.From.Row;
-            while (Before(sheet, row + 1) <= bottom)
-            {
-                row++;
-            }
-            return place with { To = place.To with { Row = row }, ToOffset = place.ToOffset with { Y = (bottom - Before(sheet, row)) * Emu } };
-        }
-
-        public (double X, double Y) SizeOf(Sheet sheet, Drawing d) => ((d.To!.Value.Col - d.From.Col) * 60 * Emu, (Before(sheet, d.To.Value.Row) - Before(sheet, d.From.Row)) * Emu + d.ToOffset.Y - d.FromOffset.Y);
-    }
-
     [Fact]
     public void ItDoesNotShrinkWithTheRowsItHides()
     {

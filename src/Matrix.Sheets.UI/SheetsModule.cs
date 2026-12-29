@@ -22,16 +22,43 @@ public sealed class SheetsSettings
     /// The contents (<see cref="Macros.Recording.Digest"/>) of the recordings made at this computer or agreed to by the user,
     /// the latest ones last. All others are only played after a question.
     /// </summary>
-    public List<string> KnownRecordings { get; set; } = [];
+    public List<string> KnownRecordings { get; set => field = Sound(value); } = [];
 
     /// <summary>The orders of words the user has made for sorting, the latest one last; a word in a line.</summary>
-    public List<string> SortOrders { get; set; } = [];
+    public List<string> SortOrders { get; set => field = Sound(value); } = [];
 
     /// <summary>The lists of words the user has made for filling; a word in a line.</summary>
-    public List<string> FillLists { get; set; } = [];
+    public List<string> FillLists { get; set => field = Sound(value); } = [];
 
     /// <summary>Words the user has said are right, whatever the dictionary says.</summary>
-    public List<string> KnownWords { get; set; } = [];
+    public List<string> KnownWords { get; set => field = Sound(value); } = [];
+
+    /// <summary>Cells that look like a slip have a mark.</summary>
+    public bool MarksSuspects { get; set; } = true;
+
+    /// <summary>Words that look wrong have a line under them.</summary>
+    public bool MarksWords { get; set; } = true;
+
+    /// <summary>Slips are put right by themselves when they have been typed.</summary>
+    public bool CorrectsWords { get; set; } = true;
+
+    /// <summary>So are two capitals at the beginning of a word.</summary>
+    public bool CorrectsCapitals { get; set; } = true;
+
+    /// <summary>The language of the words ("hu-HU"); empty for that of the program.</summary>
+    public string SpellLanguage { get; set => field = value ?? ""; } = "";
+
+    /// <summary>What the user wants to have replaced: the word, a tab, what comes in its place.</summary>
+    public List<string> WordPairs { get; set => field = Sound(value); } = [];
+
+    /// <summary>Words the user has taken back after they had been put right: that is not done again.</summary>
+    public List<string> LeftWords { get; set => field = Sound(value); } = [];
+
+    /// <summary>Languages of which the user has been told that there is no dictionary for them.</summary>
+    public List<string> ToldMissing { get; set => field = Sound(value); } = [];
+
+    /// <summary>A file that somebody has changed by hand may have nothing where a list or a word should be.</summary>
+    private static List<string> Sound(IEnumerable<string?>? list) => list is null ? [] : [.. list.OfType<string>()];
 }
 
 /// <summary>A workbook made of a text file or a web page, which could be read in another way, too.</summary>
@@ -69,7 +96,35 @@ public sealed class SheetsModule : IDocumentModule
     public void ChangeSettings(Action<SheetsSettings> change)
     {
         change(Settings);
+        (_knownWords, _leftWords, _pairs) = (null, null, null);
         (_host ?? ShellHost.Current)?.Settings.UpdateModule(Id, Settings);
+    }
+
+    private HashSet<string>? _knownWords;
+    private HashSet<string>? _leftWords;
+    private Dictionary<string, string>? _pairs;
+
+    /// <summary>The user has said that this word is right.</summary>
+    public bool IsKnownWord(string word) => (_knownWords ??= Settings.KnownWords.ToHashSet(StringComparer.OrdinalIgnoreCase)).Contains(word);
+
+    /// <summary>The user has taken it back once: it stays as it is typed.</summary>
+    public bool IsLeftWord(string word) => (_leftWords ??= Settings.LeftWords.ToHashSet(StringComparer.OrdinalIgnoreCase)).Contains(word);
+
+    /// <summary>What the user wants to have replaced.</summary>
+    public IReadOnlyDictionary<string, string> WordPairs
+    {
+        get
+        {
+            if (_pairs is null)
+            {
+                _pairs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in Settings.WordPairs.Select(p => p.Split('\t')).Where(p => p.Length == 2 && Editing.AutoCorrect.IsPair(p[0], p[1])))
+                {
+                    _pairs[p[0]] = p[1];
+                }
+            }
+            return _pairs;
+        }
     }
 
     private const int MostKnown = 500;

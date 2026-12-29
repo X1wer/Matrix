@@ -501,7 +501,7 @@ public sealed partial class Editor
                 if (known < 0)
                 {
                     known = groups.Count;
-                    groups.Add((at, g, FreeAmong(taken, string.Equals(f.Source, names[at], StringComparison.OrdinalIgnoreCase) ? g.Unit is PivotUnit.Ranges ? f.Source + " " : UnitName(g.Unit!.Value) : f.Source)));
+                    groups.Add((at, g, FreeAmong(taken, string.Equals(f.Source, names[at], StringComparison.OrdinalIgnoreCase) ? g.Unit is PivotUnit.Ranges ? f.Source + " " : UnitName(g.Unit!.Value, g.Step) : f.Source)));
                 }
                 maps[i][f.Number] = names.Count + known;
             }

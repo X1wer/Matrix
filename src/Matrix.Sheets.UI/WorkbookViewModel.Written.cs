@@ -153,7 +153,7 @@ public sealed partial class WorkbookViewModel
     /// <param name="page">The page it is tried from; null when it is run from the sheet.</param>
     internal async Task RunMacroAsync(StoredRecording stored, MacroPage? page)
     {
-        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || stored.Macro is not { } macro)
+        if (Shell.HasDialog || Shell.IsBusy || _isPlaying || stored.Macro is not { } macro || IsOnlyForOne())
         {
             return;
         }
@@ -268,6 +268,7 @@ public sealed partial class WorkbookViewModel
                 Show(last);
             }
             GrowColumns([.. runner.Touched.Where(t => t.Sheet == _sheet).Select(t => t.Area)]);
+            MakeWay(Editor.TakeStood());
             if (page is not null)
             {
                 _trial = (page, Book.History.Position, before, stored.Name);

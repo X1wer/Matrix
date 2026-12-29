@@ -22,6 +22,10 @@ public class ExcelFunctionTests
     [Theory]
     [InlineData("functions-by-excel.txt")]
     [InlineData("finance-by-excel.txt")]
+    [InlineData("lists-by-excel.txt")]
+    [InlineData("complex-by-excel.txt")]
+    [InlineData("xml-by-excel.txt")]
+    [InlineData("texts-by-excel.txt")]
     public void ResultsAreThoseOfExcel(string sample)
     {
         var lines = Sample(sample);

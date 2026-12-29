@@ -104,7 +104,7 @@ public sealed record PageStep(PageSettings Page) : MacroStep
     internal override bool IsSound() => base.IsSound() && Page.Paper is >= 1 and <= 200 && Page.Scale is >= 10 and <= 400 && new[] { Page.Left, Page.Right, Page.Top, Page.Bottom, Page.HeaderAt, Page.FooterAt }.All(m => m is >= 0 and <= 40)
         && new[] { Page.Header, Page.Footer, Page.FirstHeader, Page.FirstFooter, Page.EvenHeader, Page.EvenFooter }.All(t => t is { Length: <= 1000 })
         && (Page.TitleRows is not { } t || t.First >= 0 && t.First <= t.Last && t.Last < A1.MaxRows) && (Page.TitleCols is not { } c || c.First >= 0 && c.First <= c.Last && c.Last < A1.MaxCols)
-        && Page.Wide is >= 1 and <= 32_767 && Page.Tall is >= 1 and <= 32_767 && Enum.IsDefined(Page.Notes) && Enum.IsDefined(Page.Errors) && Page.FirstNumber is null or (>= -32_768 and <= 32_767)
+        && Page.Wide is >= 1 and <= 32_767 && Page.Tall is >= 1 and <= 32_767 && Enum.IsDefined(Page.Notes) && Enum.IsDefined(Page.Errors)
         && (Page.PrintAreas is not { } list || Page.PrintArea is not null && list.Length <= 1000 && list.Split(',').All(a => A1.TryRange(a, out _)));
 }
 
@@ -116,6 +116,23 @@ public sealed record PageBreakStep(bool Rows, bool Set) : MacroStep
         var (sheet, area) = p.Place(this);
         p.Editor.BreakPage(sheet, area, Rows, Set);
     }
+}
+
+/// <summary>A page begins with another row or column than before.</summary>
+public sealed record MoveBreakStep(bool Rows, int From, int To) : MacroStep
+{
+    public int? Scale { get; init; }
+
+    internal override bool NeedsPlace => false;
+
+    internal override void Play(Player p)
+    {
+        // Along with the break itself, which is made in the selected place.
+        var (sheet, from) = p.Place(this, On, Rows ? new Area(From, 0, From, A1.MaxCols - 1) : new Area(0, From, A1.MaxRows - 1, From));
+        p.Editor.MoveBreak(sheet, Rows, Rows ? from.Row1 : from.Col1, To + (Rows ? from.Row1 : from.Col1) - From, Scale);
+    }
+
+    internal override bool IsSound() => base.IsSound() && From is >= 0 and < A1.MaxRows && To is > 0 and < A1.MaxRows && Scale is null or (>= 10 and <= 400);
 }
 
 public sealed record ClearBreaksStep : MacroStep
@@ -137,6 +154,41 @@ public sealed record AddSheetStep(string? Name, string Made) : MacroStep
     internal override void Play(Player p) => p.Made(Made, p.Editor.AddSheet(p.Book.Sheets.IndexOf(p.Sheet(this)) + 1, Name));
 
     internal override bool IsSound() => base.IsSound() && Made.Length is > 0 and <= 31 && Name is not { Length: 0 or > 31 };
+}
+
+/// <summary>The numbers of several sheets on one.</summary>
+/// <param name="From">The names of the sheets.</param>
+/// <param name="By">What belongs together on them.</param>
+/// <param name="Kind">Sum, average, count, largest or smallest.</param>
+/// <param name="IsLive">With formulas.</param>
+/// <param name="Name">What a new sheet was to be called.</param>
+/// <param name="Made">The sheet the result was put on: a new one, or with <see cref="ToAt"/> one that was there.</param>
+public sealed record GatherStep(IReadOnlyList<string> From, GatherBy By, TotalKind Kind, bool IsLive, string Name, string Made) : MacroStep
+{
+    /// <summary>The first cell, on a sheet that was there; null for a new sheet.</summary>
+    public CellPos? ToAt { get; init; }
+
+    public bool? Overwrite { get; init; }
+
+    /// <summary>The head of the column with the names of the rows, when somebody has chosen it.</summary>
+    public string? NamesFrom { get; init; }
+
+    internal override bool NeedsPlace => false;
+
+    internal override void Play(Player p)
+    {
+        var plan = new GatherPlan([.. From.Select(p.SheetOf).Distinct()], By, Kind, IsLive) { NamesFrom = NamesFrom };
+        if (ToAt is { } at)
+        {
+            var (sheet, to) = p.Place(this, Made, Area.Of(at.Row, at.Col), wider: false);
+            p.Editor.Gather(plan, Name, (sheet, to.TopLeft), Overwrite == true);
+            return;
+        }
+        p.Made(Made, p.Editor.Gather(plan, Name));
+    }
+
+    internal override bool IsSound() => base.IsSound() && From is { Count: > 0 and <= 250 } && From.All(n => n is { Length: > 0 and <= 31 }) && Enum.IsDefined(By) && GatherPlan.Kinds.Contains(Kind) && Name is { Length: > 0 and <= 31 } && Made is { Length: > 0 and <= 31 }
+        && NamesFrom is not { Length: 0 or > MaxText } && ToAt is not ({ Row: < 0 or >= A1.MaxRows } or { Col: < 0 or >= A1.MaxCols });
 }
 
 public sealed record RenameSheetStep(string Name) : MacroStep

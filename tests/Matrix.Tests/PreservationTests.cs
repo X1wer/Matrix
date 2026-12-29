@@ -33,6 +33,8 @@ public class PreservationTests
             .Where(e => !(e.Path?.XPath.Contains("mc:Fallback[1]/xdr:sp[1]/xdr:nvSpPr[1]/xdr:cNvPr[1]", StringComparison.Ordinal) == true && e.Description.Contains("unique", StringComparison.Ordinal)))
             // The size of the steps of a histogram: the validator wants it as a text, and that Excel takes for damaged (tried on 2026-12-26).
             .Where(e => !(e.Node is { LocalName: "binSize" or "binCount" } && e.Node.GetAttributes().Any(a => a.LocalName == "val") && (e.Description.Contains("'val' attribute is not declared", StringComparison.Ordinal) || e.Description.Contains("text value cannot be empty", StringComparison.Ordinal))))
+            // What Excel writes into every chart it makes (that #N/A is a gap); the validator knows only the half of it.
+            .Where(e => !(e.Node is { LocalName: "ext" } && e.Node.InnerXml.Contains("dataDisplayOptions16", StringComparison.Ordinal)))
             // Texts and days in one filter: Excel writes it so (tried on 2026-12-25), and so does the standard; only the validator does not know.
             .Where(e => !(e.Description.Contains("main:dateGroupItem", StringComparison.Ordinal) && e.Node?.FirstChild?.LocalName == "filter")).Select(e => $"{e.Part?.Uri} {e.Path?.XPath}: {e.Description} {(e.Node?.OuterXml is { } x ? x[..Math.Min(700, x.Length)] : "")}").ToList();
         Assert.True(errors.Count == 0, string.Join("\n", errors.Take(10)));
@@ -377,6 +379,9 @@ public class SampleFiles
             File.WriteAllBytes(Path.Combine(folder, "vba-calm.xlsm"), VbaSample.Calm());
             File.WriteAllBytes(Path.Combine(folder, "vba-alarm.xlsm"), VbaSample.Alarm());
             File.WriteAllBytes(Path.Combine(folder, "vba-run.xlsm"), VbaSample.Running());
+            File.WriteAllBytes(Path.Combine(folder, "vba-starts.xlsm"), VbaSample.Starting());
+            File.WriteAllBytes(Path.Combine(folder, "vba-corners.xlsm"), VbaSample.Corners());
+            File.WriteAllBytes(Path.Combine(folder, "vba-corners-form.xlsm"), VbaSample.CornersWithWindow());
             File.WriteAllBytes(Path.Combine(folder, "vba-forms.xlsm"), VbaFormTests.Workbook());
             File.WriteAllBytes(Path.Combine(folder, "vba-windows.xlsm"), VbaWindowTests.Workbook());
             File.WriteAllBytes(Path.Combine(folder, "vba-large.xlsm"), VbaSample.Large());
@@ -385,6 +390,8 @@ public class SampleFiles
             File.WriteAllBytes(Path.Combine(folder, "charts.xlsx"), ChartSample.Build());
             File.WriteAllBytes(Path.Combine(folder, "pivots.xlsx"), PivotSample.Build(PivotSample.Compact));
             File.WriteAllBytes(Path.Combine(folder, "pivots-excel.xlsx"), PivotExcelTests.Sample("pivots-by-excel.xlsx"));
+            File.WriteAllBytes(Path.Combine(folder, "pivot-charts-excel.xlsx"), PivotChartExcelTests.Sample("places.xlsx"));
+            File.WriteAllBytes(Path.Combine(folder, "pivot-chart-odd.xlsx"), PivotChartTests.NotUnderstood());
             File.WriteAllBytes(Path.Combine(folder, "slicers-excel.xlsx"), PivotExcelTests.Sample("slicers-by-excel.xlsx"));
             File.WriteAllBytes(Path.Combine(folder, "pivot-other.xlsx"), PivotSample.Build(PivotSample.Compact with { Definition = PivotSample.Compact.Definition.Replace("fld=\"3\" baseField", "fld=\"3\" showDataAs=\"percentOfTotal\" baseField", StringComparison.Ordinal) }));
             File.WriteAllBytes(Path.Combine(folder, "sparks.xlsx"), SparklineTests.Sample());
@@ -397,6 +404,8 @@ public class SampleFiles
             File.WriteAllBytes(Path.Combine(folder, "shapes-looks.xlsx"), ShapeExcelTests.Workbook("looks"));
             File.WriteAllBytes(Path.Combine(folder, "shapes-groups.xlsx"), ShapeExcelTests.Workbook("groups"));
             File.WriteAllBytes(Path.Combine(folder, "shapes-damaged.xlsx"), ShapeDamageTests.Workbook(400));
+            File.WriteAllBytes(Path.Combine(folder, "drawings-smart.xlsx"), TiedLineTests.Sample()["smart-02.xlsx"]);
+            File.WriteAllBytes(Path.Combine(folder, "drawings-group.xlsx"), TiedLineTests.Sample()["smart-03.xlsx"]);
             var foreign = ForeignExcelTests.Files();
             File.WriteAllBytes(Path.Combine(folder, "foreign.ods"), foreign["hand-libre.ods"]);
             File.WriteAllBytes(Path.Combine(folder, "foreign-xml.xls"), foreign["hand-program.xls"]);

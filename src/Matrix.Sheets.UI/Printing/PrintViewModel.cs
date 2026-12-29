@@ -21,9 +21,9 @@ public enum PrintMargins { Normal, Narrow, Wide, Own }
 public enum PrintWhat { Sheet, Selection, Book }
 
 /// <summary>One of the sheets when the whole workbook is printed.</summary>
-public sealed class SheetChoice(Sheet sheet, Action changed) : ObservableObject
+public sealed class SheetChoice(Sheet sheet, bool isChosen, Action changed) : ObservableObject
 {
-    private bool _isChosen = true;
+    private bool _isChosen = isChosen;
 
     public Sheet Sheet => sheet;
 
@@ -119,7 +119,9 @@ public sealed class PrintViewModel : ObservableObject
         _book = book;
         RelayCommand.MadeFor(book.Shell);
         _sheet = book.Sheet;
-        Sheets = [.. _sheet.Book.Sheets.Where(s => s.State == SheetState.Visible && (s.IsWorksheet || book.PicturesOf(s).Any(p => p.Chart is not null))).Select(s => new SheetChoice(s, Recount))];
+        Sheets = [.. _sheet.Book.Sheets.Where(s => s.State == SheetState.Visible && (s.IsWorksheet || book.PicturesOf(s).Any(p => p.Chart is not null))).Select(s => new SheetChoice(s, !book.IsTogether || book.Editor.Together.Contains(s), Recount))];
+        // Sheets that are worked on together are printed together, unless something else is chosen here.
+        _what = book.IsTogether ? PrintWhat.Book : PrintWhat.Sheet;
         Ends = [.. new[] { false, true }.SelectMany(f => Enumerable.Range(0, 3).Select(i => new EndField(this, f, i)))];
         (HeaderEnds, FooterEnds) = ([.. Ends.Take(3)], [.. Ends.Skip(3)]);
         NextCommand = new RelayCommand(() => Shown++, () => Shown < _pages.PageCount - 1);
@@ -178,7 +180,8 @@ public sealed class PrintViewModel : ObservableObject
         }
         if (changed.Count > 0)
         {
-            _book.Do(() => _book.Editor.SetPages(changed));
+            // Which sheets it is for is chosen here, also while some are worked on together.
+            _book.Do(() => _book.Editor.WithinTogether(() => _book.Editor.SetPages(changed)));
         }
         Recount();
     }
@@ -239,6 +242,25 @@ public sealed class PrintViewModel : ObservableObject
 
     /// <summary>The rarer charts and shapes come out as a box with a caption: the user should know before the paper is used up.</summary>
     public bool HasMissing => Printed.Any(s => _book.PicturesOf(s).Any(p => p is { Image: null, Chart: null, Slicer: null, Shape: null, IsButton: false } && p.Drawing.Prints));
+
+    /// <summary>So are colours that are not shown because their rule takes too long.</summary>
+    public bool HasSlowRules => Printed.Any(s => s.IsWorksheet && s.Rules.All.Any(s.Rules.IsSlow));
+
+    /// <summary>As long as the page is seen: that may come out only while it is drawn.</summary>
+    internal void Follow(bool on)
+    {
+        void Tell() => Raise(nameof(HasSlowRules));
+        _following?.Invoke();
+        _following = null;
+        if (on)
+        {
+            _book.ContentChanged += Tell;
+            _following = () => _book.ContentChanged -= Tell;
+            Tell();
+        }
+    }
+
+    private Action? _following;
 
     // ---- What ----
 
@@ -424,7 +446,7 @@ public sealed class PrintViewModel : ObservableObject
     public bool RepeatTop
     {
         get => Page.TitleRows is not null;
-        set => Change((s, p) => p with { TitleRows = value ? s.FrozenRows > 0 ? (0, s.FrozenRows - 1) : (p.PrintArea?.Row1 ?? 0, p.PrintArea?.Row1 ?? 0) : null });
+        set => Change((s, p) => p with { TitleRows = value ? s.FrozenRows > 0 ? (s.FrozenFrom.Row, s.FrozenFrom.Row + s.FrozenRows - 1) : (p.PrintArea?.Row1 ?? 0, p.PrintArea?.Row1 ?? 0) : null });
     }
 
     public string RepeatText => Page.TitleRows is { } t ? Loc.F("Print_RepeatRows", t.First == t.Last ? $"{t.First + 1}" : $"{t.First + 1}–{t.Last + 1}") : Loc.Get("Print_Repeat");
@@ -433,7 +455,7 @@ public sealed class PrintViewModel : ObservableObject
     public bool RepeatLeft
     {
         get => Page.TitleCols is not null;
-        set => Change((s, p) => p with { TitleCols = value ? s.FrozenCols > 0 ? (0, s.FrozenCols - 1) : (p.PrintArea?.Col1 ?? 0, p.PrintArea?.Col1 ?? 0) : null });
+        set => Change((s, p) => p with { TitleCols = value ? s.FrozenCols > 0 ? (s.FrozenFrom.Col, s.FrozenFrom.Col + s.FrozenCols - 1) : (p.PrintArea?.Col1 ?? 0, p.PrintArea?.Col1 ?? 0) : null });
     }
 
     public string RepeatLeftText => Page.TitleCols is { } t ? Loc.F("Print_RepeatColsNow", t.First == t.Last ? A1.Col(t.First) : $"{A1.Col(t.First)}–{A1.Col(t.Last)}") : Loc.Get("Print_RepeatCols");
@@ -468,7 +490,7 @@ public sealed class PrintViewModel : ObservableObject
 
     private void ClearBreaks()
     {
-        _book.Do(() => _book.Editor.ClearBreaks(Printed));
+        _book.Do(() => _book.Editor.WithinTogether(() => _book.Editor.ClearBreaks(Printed)));
         _known.Clear();
         Recount();
     }

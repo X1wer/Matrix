@@ -1005,7 +1005,7 @@ public sealed class HtmlTable
             "medium date" => "d-mmm-yy",
             "short time" => "h:mm",
             "long time" => "h:mm:ss",
-            _ => IsWritten(value) && value.Length <= 255 && NumberFormat.IsWellFormed(value) ? value : null,
+            _ => IsWritten(value) && value.Length <= 255 ? FormatRules.Mended(value) : null,
         };
     }
 

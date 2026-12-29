@@ -145,6 +145,9 @@ public class MacroFenceTests
             || name is "System.Diagnostics.Process" or "System.Diagnostics.ProcessStartInfo" or "System.Activator" or "System.AppDomain" or "System.Reflection.Assembly" or "System.Reflection.MethodInfo" or "System.Reflection.MethodBase" or "System.Reflection.PropertyInfo" or "System.Reflection.FieldInfo"
             || name == "System.Environment" && m.Name is not ("get_NewLine" or "get_CurrentManagedThreadId" or "get_ProcessorCount" or "get_TickCount64" or "get_TickCount")
             || name == "System.Type" && m.Name is "GetType" or "InvokeMember" or "GetTypeFromProgID" or "GetTypeFromCLSID" && m is MethodInfo { IsStatic: true }
+            // The libraries for XML open an address when they are given one as a text, or have somebody who fetches what a document names.
+            || space.StartsWith("System.Xml", StringComparison.Ordinal) && (type.Name.EndsWith("Resolver", StringComparison.Ordinal) || space.StartsWith("System.Xml.Xsl", StringComparison.Ordinal) && type.Name != "XsltContext" || space == "System.Xml.Schema"
+                || m is MethodBase { Name: "Create" or "Load" or ".ctor" } opens && opens.GetParameters() is [{ ParameterType: var first, Name: var given }, ..] && first == typeof(string) && given is "inputUri" or "uri" or "url" or "filename" or "fileName" or "outputFileName")
             || m is MethodInfo { Attributes: var how } && how.HasFlag(MethodAttributes.PinvokeImpl) && type.Assembly.GetName().Name!.StartsWith("Matrix", StringComparison.Ordinal);
     }
 
@@ -160,6 +163,31 @@ public class MacroFenceTests
         Assert.True(found.Count == 0, string.Join("\n", found.Take(20)));
         // The test itself: it does see a file when there is one.
         Assert.NotEmpty(Reachable([typeof(WayOut)], out _));
+        Assert.Equal(6, typeof(WaysOfXml).GetMethods(BindingFlags.Static | BindingFlags.Public).Count(m => Reachable([typeof(WaysOfXml)], out _).Any(f => f.Contains("WaysOfXml." + m.Name + " ", StringComparison.Ordinal))));
+    }
+
+    /// <summary>The same for everything a formula can call: no function reads a file or goes to the network, whatever is typed into a cell or comes in a workbook.</summary>
+    [Fact]
+    public void NothingAFormulaCallsLeadsOut()
+    {
+        var found = Reachable([typeof(FunctionTable), typeof(Calculator), typeof(Eval), typeof(XmlFilter), typeof(Grouping)], out var count);
+        Assert.True(count > 1000, $"Only {count} methods were looked at: the test does not see enough.");
+        Assert.True(found.Count == 0, string.Join("\n", found.Take(20)));
+    }
+
+    private static class WaysOfXml
+    {
+        public static object Reader() => System.Xml.XmlReader.Create("http://example.org/a.xml");
+
+        public static object Settings() => System.Xml.XmlReader.Create("a.xml", new System.Xml.XmlReaderSettings());
+
+        public static object Path() => new System.Xml.XPath.XPathDocument("a.xml");
+
+        public static object Element() => System.Xml.Linq.XElement.Load("a.xml");
+
+        public static object Resolver() => new System.Xml.XmlUrlResolver();
+
+        public static void Document() => new System.Xml.XmlDocument().Load("a.xml");
     }
 
     private static class WayOut

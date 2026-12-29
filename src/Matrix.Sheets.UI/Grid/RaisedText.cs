@@ -28,6 +28,9 @@ public sealed class RaisedText
 
     private readonly DrawingGroup _picture = new();
     private readonly double _down;
+    private readonly Source _source;
+    private readonly Paragraph _paragraph;
+    private readonly double _width;
 
     /// <param name="text">The text.</param>
     /// <param name="parts">Its parts, one after the other.</param>
@@ -38,20 +41,35 @@ public sealed class RaisedText
     /// <param name="pixelsPerDip">How fine the screen is.</param>
     public RaisedText(string text, IReadOnlyList<LetterPart> parts, LetterPart usual, double? width, TextAlignment align, CultureInfo culture, double pixelsPerDip)
     {
-        var source = new Source(text, parts, usual, culture, pixelsPerDip);
-        var paragraph = new Paragraph(source.Usual, width is null ? TextAlignment.Left : align, width is null ? TextWrapping.NoWrap : TextWrapping.Wrap);
-        using var formatter = TextFormatter.Create();
+        _source = new Source(text, parts, usual, culture, pixelsPerDip);
+        _paragraph = new Paragraph(_source.Usual, width is null ? TextAlignment.Left : align, width is null ? TextWrapping.NoWrap : TextWrapping.Wrap);
+        _width = width ?? 0;
         using var dc = _picture.Open();
-        TextLineBreak? before = null;
         double? baseline = null;
-        for (var at = 0; at <= text.Length;)
+        Lay((line, _, top) =>
         {
-            using var line = formatter.FormatLine(source, at, width ?? 0, paragraph, before);
-            line.Draw(dc, new Point(0, Height), InvertAxes.None);
+            line.Draw(dc, new Point(0, top), InvertAxes.None);
             Width = Math.Max(Width, line.Width);
             FullWidth = Math.Max(FullWidth, line.WidthIncludingTrailingWhitespace);
             Height += line.Height;
             baseline ??= line.Baseline;
+        });
+        // Where nothing stands on the line itself, they are still above or below the place where it would be.
+        _down = Math.Max(0, (usual.Face.FontFamily.Baseline * usual.Size) - (baseline ?? 0));
+        Height = Math.Max(Height + _down, usual.Face.FontFamily.LineSpacing * usual.Size);
+    }
+
+    /// <summary>Goes through the lines: each with its first letter and its top.</summary>
+    private void Lay(Action<TextLine, int, double> act)
+    {
+        using var formatter = TextFormatter.Create();
+        TextLineBreak? before = null;
+        var top = 0.0;
+        for (var at = 0; at <= _source.Length;)
+        {
+            using var line = formatter.FormatLine(_source, at, _width, _paragraph, before);
+            act(line, at, top);
+            top += line.Height;
             before = line.GetTextLineBreak();
             if (line.Length == 0)
             {
@@ -59,9 +77,22 @@ public sealed class RaisedText
             }
             at += line.Length;
         }
-        // Where nothing stands on the line itself, they are still above or below the place where it would be.
-        _down = Math.Max(0, (usual.Face.FontFamily.Baseline * usual.Size) - (baseline ?? 0));
-        Height = Math.Max(Height + _down, usual.Face.FontFamily.LineSpacing * usual.Size);
+    }
+
+    /// <summary>Where some of the letters are, line by line.</summary>
+    public List<Rect> PlacesOf(int start, int length)
+    {
+        var all = new List<Rect>();
+        Lay((line, at, top) =>
+        {
+            int from = Math.Max(start, at), to = Math.Min(start + length, at + line.Length);
+            if (to > from)
+            {
+                var r = line.GetTextBounds(from, to - from).Select(b => b.Rectangle).Aggregate(Rect.Union);
+                all.Add(new Rect(r.Left, top + _down, r.Width, line.Height));
+            }
+        });
+        return all;
     }
 
     public double Width { get; private set; }
@@ -92,6 +123,8 @@ public sealed class RaisedText
         }
 
         public Letter Usual { get; }
+
+        public int Length => _text.Length;
 
         public override TextRun GetTextRun(int textSourceCharacterIndex)
         {

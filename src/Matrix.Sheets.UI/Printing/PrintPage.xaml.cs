@@ -17,6 +17,8 @@ public partial class PrintPage : UserControl, IPage
         InitializeComponent();
         DataContext = ViewModel = new PrintViewModel(book);
         SizeChanged += (_, _) => Arrange();
+        Loaded += (_, _) => ViewModel.Follow(true);
+        Unloaded += (_, _) => ViewModel.Follow(false);
         // A button that takes away all breaks takes itself away with them.
         _keys = new KeyKeeper(Options, () => IsVisible);
         if (pdf)

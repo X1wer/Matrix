@@ -216,7 +216,8 @@ public static class FormatEdit
             var wanted = Math.Clamp(now + by, 0, 15);
             return wanted == 0 ? "0" : "0." + new string('0', wanted);
         }
-        return string.Join(';', Sections(code).Select(s => Change(s, by)));
+        // An odd code stays as it is rather than becoming one Excel does not take.
+        return string.Join(';', Sections(code).Select(s => Change(s, by))) is var made && FormatRules.IsTaken(made) ? made : code;
     }
 
     private static string Change(string section, int by)
